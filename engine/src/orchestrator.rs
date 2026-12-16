@@ -121,6 +121,8 @@ impl Store {
     fn finish(&self, position: usize, attempt: u32, outcome: &str, limit: u32) -> Result<()> {
         let status = if outcome == "passed" {
             "passed"
+        } else if outcome == "cancelled" {
+            "cancelled"
         } else if attempt < limit {
             "pending"
         } else {
@@ -355,6 +357,10 @@ fn orchestrate(repo: &Path, plan: Plan, root: &Path) -> Result<bool> {
             thread::sleep(POLL_INTERVAL);
             continue;
         }
+        if root.join("cancel.request").exists() {
+            store.sql("UPDATE tasks SET status='cancelled' WHERE status='pending'")?;
+            return Ok(false);
+        }
         if let Some(policy) = &run.plan.integration {
             process_promotions(&root, &run, policy, &store)?;
         }
@@ -443,6 +449,7 @@ fn read_outcome(dir: &Path, fallback: &'static str) -> &'static str {
         Ok("worker_failed") => "worker_failed",
         Ok("acceptance_failed") => "acceptance_failed",
         Ok("timed_out") => "timed_out",
+        Ok("cancelled") => "cancelled",
         _ => fallback,
     }
 }
@@ -451,6 +458,7 @@ pub(crate) enum ProcessResult {
     Passed,
     Failed,
     TimedOut,
+    Cancelled,
 }
 
 pub(crate) fn run_process(
@@ -469,6 +477,11 @@ fn run_process_at(
     name: &str,
     deadline: Instant,
 ) -> Result<ProcessResult> {
+    let cancellation = dir.parent().map(|root| root.join("cancel.request"));
+    let cancelled = || cancellation.as_ref().is_some_and(|path| path.exists());
+    if cancelled() {
+        return Ok(ProcessResult::Cancelled);
+    }
     if Instant::now() >= deadline {
         return Ok(ProcessResult::TimedOut);
     }
@@ -481,6 +494,9 @@ fn run_process_at(
         .spawn()?;
     // Each attempt owns a process group. Kill remaining members before evaluating artifacts.
     let result = loop {
+        if cancelled() {
+            break ProcessResult::Cancelled;
+        }
         if let Some(status) = child.try_wait()? {
             break if status.success() {
                 ProcessResult::Passed
@@ -572,12 +588,14 @@ fn supervise(dir: &Path, freeze: Option<(&str, u32)>) -> Result<bool> {
                         }
                         ProcessResult::Failed => "acceptance_failed",
                         ProcessResult::TimedOut => "timed_out",
+                        ProcessResult::Cancelled => "cancelled",
                     }
                 }
             }
         }
         ProcessResult::Failed => "worker_failed",
         ProcessResult::TimedOut => "timed_out",
+        ProcessResult::Cancelled => "cancelled",
     };
     let mut file = File::create(dir.join("outcome.tmp"))?;
     file.write_all(outcome.as_bytes())?;

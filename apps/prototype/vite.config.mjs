@@ -72,20 +72,22 @@ export default defineConfig(async () => {
   const studio = process.env.FORGENTIC_STUDIO_ROOT
   let studioPlugin
   if (studio) {
-    const repository = process.env.FORGENTIC_STUDIO_REPOSITORY
+    const listed = process.env.FORGENTIC_STUDIO_REPOSITORIES
+    const configured = listed ? JSON.parse(listed) : [process.env.FORGENTIC_STUDIO_REPOSITORY]
     const engine = process.env.FORGENTIC_STUDIO_ENGINE
-    if (![studio, repository, engine].every(value => value && isAbsolute(value)) || !existsSync(engine) ||
-        resolve(studio) === resolve(repository) || resolve(studio).startsWith(resolve(repository) + sep)) {
-      throw new Error('Studio requires an installed engine, an allowed repository and an external state directory')
+    if (!Array.isArray(configured) || !configured.length ||
+        ![studio, engine, ...configured].every(value => typeof value === 'string' && isAbsolute(value)) ||
+        !existsSync(engine)) {
+      throw new Error('Studio requires an installed engine, allowed repositories and an external state directory')
     }
+    const repositories = [...new Set(configured.map(path => realpathSync(path)))]
+    const matchesRepository = path => repositories.some(repo => path === repo || path.startsWith(repo + sep))
+    if (matchesRepository(resolve(studio))) throw new Error('Studio state must be outside its managed repositories')
     mkdirSync(studio, { recursive: true, mode: 0o700 })
     const stateRoot = realpathSync(studio)
-    const repositoryRoot = realpathSync(repository)
-    if (stateRoot === repositoryRoot || stateRoot.startsWith(repositoryRoot + sep)) {
-      throw new Error('Studio state must resolve outside its managed repository')
-    }
+    if (matchesRepository(stateRoot)) throw new Error('Studio state must resolve outside its managed repositories')
     const { studioBridge } = await import('./studio-bridge.mjs')
-    studioPlugin = studioBridge({ stateRoot, repository: repositoryRoot, engine })
+    studioPlugin = studioBridge({ stateRoot, repositories, engine })
   }
   return { plugins: [
     ...(executable ? [evaluatorBridge(executable)] : []),

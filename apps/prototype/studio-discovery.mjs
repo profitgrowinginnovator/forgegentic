@@ -48,6 +48,12 @@ export async function startDiscovery({ engine, stateRoot, idea, product, runId }
   }
 }
 
+export async function stopDiscovery(stateRoot, runId) {
+  const state = join(stateRoot, 'discovery', runId, 'state')
+  await mkdir(state, { recursive: true, mode: 0o700 })
+  await writeFile(join(state, 'cancel.request'), 'Stopped in Product Studio\n', { mode: 0o600 })
+}
+
 export async function discoveryStatus(stateRoot, discovery) {
   const run = join(stateRoot, 'discovery', discovery.runId)
   try {
@@ -55,6 +61,7 @@ export async function discoveryStatus(stateRoot, discovery) {
       '-readonly', '-batch', '-init', '/dev/null', join(run, 'state', 'run.sqlite'),
       'SELECT status FROM tasks WHERE position=0;',
     ], { timeout: 1500, maxBuffer: 4096 })
+    if (stdout.trim() === 'cancelled') return { ...discovery, status: 'cancelled' }
     if (stdout.trim() === 'passed') {
       const { inspectDiscovery } = await import('./studio-verify.mjs')
       try {

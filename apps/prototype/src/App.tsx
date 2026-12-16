@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import {
   Activity, ArrowDown, ArrowRight, Braces, Check, CircleDashed, Clock3,
   LockKeyhole, Play, RotateCcw, Workflow as WorkflowIcon, X,
 } from 'lucide-react'
 import { evaluate, parseWorkflow } from './evaluate'
 import type { Adapter, Decision, Snapshot, State, Workflow } from './evaluate'
+import { StudioNavigation } from './studio-navigation'
 import WorkspaceShell from './WorkspaceShell'
 import { ReviewGate } from './ReviewGate'
 import { initialWorkflow, lifecycle, lifecycleWorkflow, nextWorkflow } from './scenarios'
@@ -30,6 +31,7 @@ const scenarios = {
 const format = (value: unknown) => JSON.stringify(value, null, 2)
 
 export default function App({ adapter = evaluate, engine = false, reviewMode = false, startLifecycle = false }: { adapter?: Adapter; engine?: boolean; reviewMode?: boolean; startLifecycle?: boolean }) {
+  const navigation = useContext(StudioNavigation)
   const [active, setActive] = useState<{ workflow: Workflow; snapshot: Snapshot; decisions: Record<string, Decision>; scenario: Scenario }>()
   const [draft, setDraft] = useState(format(initialWorkflow))
   const [editor, setEditor] = useState(false)
@@ -93,7 +95,8 @@ export default function App({ adapter = evaluate, engine = false, reviewMode = f
 
   return (
     <WorkspaceShell engine={engine} busy={busy} selection={scenario === 'example' ? 'example' : isLifecycle ? 'lifecycle' : undefined}
-      onExample={() => void load('example')} onLifecycle={() => void load('lifecycle')}>
+      onExample={() => navigation ? location.assign('/?workflow=example') : void load('example')}
+      onLifecycle={() => navigation ? location.assign('/?workflow=lifecycle') : void load('lifecycle')}>
         <main aria-busy={busy}>
           <div className="page-heading">
             <div><h1>{scenarios[scenario].title}</h1><p>{scenarios[scenario].description}</p></div>

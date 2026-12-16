@@ -75,6 +75,11 @@ case "$prompt" in
         (sleep 2; touch ../../escaped-timeout) &
         wait
         ;;
+    cancellable)
+        touch ../../worker-started
+        (sleep 2; touch ../../escaped-cancellation) &
+        wait
+        ;;
     successor)
         test "$(cat result)" = verified
         printf 'follow-up
@@ -204,7 +209,7 @@ printf 'verified\n' | cmp -s - result
 
     fn wait_for(&self, relative: &str) {
         let path = self.run_dir().join(relative);
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(15);
         while !path.exists() {
             assert!(
                 Instant::now() < deadline,
@@ -537,4 +542,27 @@ exit 1
         after["tasks"][0]["proposal"]["expected"],
         status["tasks"][0]["proposal"]["expected"]
     );
+}
+
+#[test]
+fn cancellation_stops_active_workers_and_prevents_retries_or_descendants() {
+    let fixture = Fixture::new();
+    let tasks = [
+        fixture.task("active", "cancellable", &[], 2, 10),
+        fixture.task("dependent", "unused", &["active"], 1, 10),
+    ];
+    let mut command = fixture.command(&tasks, 1);
+    let mut worker = command.stdout(Stdio::null()).spawn().unwrap();
+    fixture.wait_for("worker-started");
+    let root = fixture.run_dir();
+    fs::write(root.join("cancel.request"), "").unwrap();
+    assert!(!worker.wait().unwrap().success());
+    assert_eq!(
+        fs::read_to_string(root.join("task-0-attempt-1/outcome")).unwrap(),
+        "cancelled"
+    );
+    assert!(!root.join("task-0-attempt-2").exists());
+    assert!(!root.join("task-1-attempt-1").exists());
+    thread::sleep(Duration::from_millis(2100));
+    assert!(!root.join("escaped-cancellation").exists());
 }

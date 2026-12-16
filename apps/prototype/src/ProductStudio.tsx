@@ -1,230 +1,251 @@
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
+import { ArrowRight, Check, ChevronRight, Circle, Clock3, GitBranch, Plus, RotateCcw, Square } from 'lucide-react'
+import { StudioNavigation, workspaceUrl } from './studio-navigation'
+import type { ManagedWorkspace } from './studio-navigation'
 
 type DiscoveryResult = {
-  requirements: string[]
-  assumptions: string[]
-  questions: string[]
-  acceptance: string[]
+  requirements: string[]; assumptions: string[]; questions: string[]; acceptance: string[]
 }
-
 type Idea = {
-  id: string
-  productId: string
-  title: string
-  description: string
-  createdAt: string
-  discovery?: { status: string; runId: string; result?: DiscoveryResult; error?: string }
+  id: string; productId: string; title: string; description: string; createdAt: string
+  lifecycle?: 'stopped' | 'rework'; reason?: string; history?: { reason?: string }[]
+  discovery?: { status: 'running' | 'passed' | 'failed' | 'cancelled'; runId: string; result?: DiscoveryResult; error?: string }
   answers?: string[]
 }
-
-type Studio = {
-  repository: string
-  products: { id: string; name: string; repository: string; createdAt: string }[]
-  ideas: Idea[]
-}
-
+type Studio = { repositories: string[]; products: ManagedWorkspace[]; ideas: Idea[]; selectedProductId?: string }
 type Action =
-  | { action: 'register'; name: string }
+  | { action: 'register'; name: string; repository: string }
   | { action: 'submit-idea'; productId: string; title: string; description: string }
   | { action: 'discover'; ideaId: string }
   | { action: 'answer'; ideaId: string; runId: string; answers: string[] }
+  | { action: 'stop'; ideaId: string; reason: string }
+  | { action: 'rework'; ideaId: string; reason: string; description: string }
 
 const endpoint = '/api/v1/studio'
-const activeStatuses = new Set(['pending', 'queued', 'running', 'active', 'in_progress'])
-const resultSections: { key: keyof DiscoveryResult; label: string }[] = [
-  { key: 'requirements', label: 'Requirements' },
-  { key: 'assumptions', label: 'Assumptions' },
-  { key: 'questions', label: 'Questions' },
-  { key: 'acceptance', label: 'Acceptance criteria' },
-]
+const stages = ['Idea', 'Discover', 'Prototype', 'Plan', 'Build', 'Verify', 'Review', 'Deploy', 'Operate', 'Maintain', 'Evolve'] as const
+type Stage = typeof stages[number]
 
-function isActive(idea: Idea) {
-  return idea.discovery !== undefined && activeStatuses.has(idea.discovery.status)
+function ideaStatus(idea: Idea) {
+  if (idea.lifecycle === 'stopped') return 'Stopped'
+  if (idea.lifecycle === 'rework') return 'Rework'
+  if (idea.discovery?.status === 'running') return 'Discovering'
+  if (idea.discovery?.status === 'failed') return 'Discovery failed'
+  if (idea.discovery?.status === 'passed') return idea.answers?.length ? 'Discovery complete' : 'Needs answers'
+  return 'Ready for discovery'
 }
 
-async function requireSuccess(response: Response) {
-  if (response.ok) return
-  const body = await response.json().catch(() => null)
-  throw new Error(typeof body?.error === 'string' ? body.error : `Request failed (HTTP ${response.status}).`)
-}
-
-function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : 'Request failed.'
-}
-
-function ClarificationForm({ idea, questions, disabled, submit }: {
-  idea: Idea
-  questions: string[]
-  disabled: boolean
-  submit: (action: Action) => Promise<boolean>
+function StagePanel({ idea, busy, mutate }: {
+  idea: Idea; busy: boolean; mutate: (action: Action) => Promise<Studio | undefined>
 }) {
-  const [draft, setDraft] = useState<Partial<Record<number, string>>>({})
+  const discovery = idea.discovery
+  const result = discovery?.result
+  const stopped = idea.lifecycle === 'stopped'
+  const active = discovery?.status === 'running'
+  const [selection, setSelection] = useState<Stage>()
+  const stage = selection ?? (discovery ? 'Discover' : 'Idea')
+  const [change, setChange] = useState<'stop' | 'rework'>()
+  const [reason, setReason] = useState('')
+  const [brief, setBrief] = useState(idea.description)
+  const [draft, setDraft] = useState<{ runId: string; values: string[] }>()
+  const runId = discovery?.runId ?? ''
+  const answers = draft?.runId === runId ? draft.values : idea.answers ?? result?.questions.map(() => '') ?? []
+  const discoveryAction = result ? 'Refine discovery' : discovery?.status === 'failed' ? 'Retry discovery' : 'Start discovery'
 
-  async function save(event: FormEvent<HTMLFormElement>) {
+  async function saveChange(event: FormEvent) {
     event.preventDefault()
-    const answers = questions.map((_, index) => (draft[index] ?? idea.answers?.[index] ?? '').trim())
-    if (answers.some(answer => !answer)) return
-    if (await submit({ action: 'answer', ideaId: idea.id, runId: idea.discovery?.runId ?? '', answers })) setDraft({})
+    if (!change || !reason.trim()) return
+    const action: Action = change === 'stop' ? { action: 'stop', ideaId: idea.id, reason }
+      : { action: 'rework', ideaId: idea.id, reason, description: brief }
+    if (await mutate(action)) {
+      setChange(undefined)
+      setSelection(change === 'rework' ? 'Idea' : undefined)
+      setReason('')
+    }
   }
 
-  return <form onSubmit={save} aria-label={`Clarifications for ${idea.title}`}>
-    <h3>Clarification answers</h3>
-    {questions.map((question, index) => <label key={index}>
-      {question}
-      <textarea required disabled={disabled} value={draft[index] ?? idea.answers?.[index] ?? ''}
-        onChange={event => {
-          const value = event.target.value
-          setDraft(previous => ({ ...previous, [index]: value }))
-        }} />
-    </label>)}
-    <button className="button primary" disabled={disabled || questions.some((_, index) =>
-      !(draft[index] ?? idea.answers?.[index] ?? '').trim())}>Save answers</button>
-  </form>
+  return <section className="panel studio-delivery" aria-label="Idea delivery lifecycle">
+    <div className="panel-heading studio-delivery-heading"><div>
+      <h2>{idea.title}</h2><p>{ideaStatus(idea)}</p>
+    </div><div className="actions">
+      <button className="button" disabled={busy} onClick={() => { setChange('rework'); setBrief(idea.description); setReason('') }}><RotateCcw size={15} /> Rework idea</button>
+      {!stopped && <button className="button studio-stop" disabled={busy} onClick={() => { setChange('stop'); setReason('') }}><Square size={14} /> Stop idea</button>}
+    </div></div>
+    <div className="stages studio-stages" aria-label="Delivery stages">
+      {stages.map(item => {
+        const complete = item === 'Idea' || item === 'Discover' && discovery?.status === 'passed'
+        const running = item === 'Discover' && active
+        const Icon = complete ? Check : running ? Clock3 : Circle
+        return <button key={item} className={'stage' + (stage === item ? ' current' : '')} aria-pressed={stage === item}
+          onClick={() => setSelection(item)}><Icon className={complete ? 'succeeded' : running ? 'awaiting_approval' : 'muted'} size={14} />{item}</button>
+      })}
+    </div>
+    <div className="studio-stage-body">
+      {change && <form className="studio-form studio-decision" onSubmit={saveChange}>
+        <h3>{change === 'stop' ? 'Stop this idea' : 'Send this idea for rework'}</h3>
+        <p>{change === 'stop' ? 'Stop active work and keep its history. You can rework the idea later.' : 'Keep the previous work in history and return the revised brief to Idea.'}</p>
+        <label>Reason<textarea required maxLength={500} rows={2} value={reason} onChange={e => setReason(e.target.value)} /></label>
+        {change === 'rework' && <label>Revised brief<textarea required maxLength={4000} rows={4} value={brief} onChange={e => setBrief(e.target.value)} /></label>}
+        <div className="actions">
+          <button type="button" className="button" onClick={() => setChange(undefined)}>Cancel</button>
+          <button className="button primary" disabled={busy || !reason.trim() || (change === 'rework' && !brief.trim())}>{change === 'stop' ? 'Confirm stop' : 'Save rework'}</button>
+        </div>
+      </form>}
+      {idea.reason && <p className="studio-note"><strong>{stopped ? 'Stopped' : 'Rework notes'}</strong> · {idea.reason}</p>}
+      {stage === 'Idea' && <div className="studio-stage-section">
+        <h3>Idea brief</h3><p>{idea.description}</p>
+        {!stopped && !discovery && <button className="button primary" disabled={busy} onClick={() => {
+          setSelection('Discover')
+          void mutate({ action: 'discover', ideaId: idea.id })
+        }}>Start discovery <ArrowRight size={15} /></button>}
+      </div>}
+      {stage === 'Discover' && <div className="studio-stage-section">
+        <h3>Discovery</h3>
+        <p role="status">{ideaStatus(idea)}{discovery && <> · Run <code>{discovery.runId}</code></>}</p>
+        {discovery?.error && <p className="error">{discovery.error}</p>}
+        {active && <p>Forgentic is examining the repository and drafting requirements.</p>}
+        {!stopped && !active && (!result || Boolean(idea.answers?.length)) &&
+          <button className="button primary" disabled={busy} onClick={() => void mutate({ action: 'discover', ideaId: idea.id })}>{discoveryAction}</button>}
+        {result && <>
+          <div className="studio-evidence">
+            {([['Requirements', result.requirements], ['Assumptions', result.assumptions], ['Acceptance criteria', result.acceptance]] as const).map(([label, values]) =>
+              <div key={label}><h4>{label}</h4>{values.length ? <ul>{values.map((value, index) => <li key={index}>{value}</li>)}</ul> : <p>None recorded.</p>}</div>)}
+          </div>
+          <form className="studio-form" onSubmit={async event => {
+            event.preventDefault()
+            if (await mutate({ action: 'answer', ideaId: idea.id, runId, answers })) setDraft(undefined)
+          }}>
+            <h4>Clarification questions</h4>
+            {result.questions.map((question, index) => <label key={index}>{question}
+              <textarea required maxLength={500} rows={2} disabled={busy || stopped} value={answers[index] ?? ''}
+                onChange={event => setDraft({ runId, values: result.questions.map((_, i) => i === index ? event.target.value : answers[i] ?? '') })} />
+            </label>)}
+            {!stopped && <button className="button primary" disabled={busy || result.questions.some((_, i) => !answers[i]?.trim())}>Save answers</button>}
+          </form>
+        </>}
+      </div>}
+      {stage !== 'Idea' && stage !== 'Discover' && <div className="studio-stage-section">
+        <h3>{stage}</h3><p>{stopped ? 'This idea is stopped.' : 'No work has started at this stage.'}</p>
+      </div>}
+      {!!idea.history?.length && <details className="studio-history"><summary>Idea history ({idea.history.length})</summary>
+        <ul>{idea.history.map((entry, index) => <li key={index}>{entry.reason ?? 'Previous discovery run retained'}</li>)}</ul>
+      </details>}
+    </div>
+  </section>
 }
 
-export default function ProductStudio() {
+export default function ProductStudio({ workspace }: { workspace: string | null }) {
+  const navigation = useContext(StudioNavigation)
+  const updateNavigation = navigation?.update
   const [studio, setStudio] = useState<Studio>()
-  const [loadError, setLoadError] = useState('')
-  const [actionError, setActionError] = useState('')
+  const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [refresh, setRefresh] = useState(0)
+  const [ideaId, setIdeaId] = useState<string>()
+  const [newIdea, setNewIdea] = useState(false)
   const [name, setName] = useState('')
-  const [productId, setProductId] = useState('')
+  const [repository, setRepository] = useState('')
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
-  const selectedProduct = studio?.products.find(product => product.id === productId) ?? studio?.products[0]
+  const products = studio?.products ?? []
+  const product = workspace === 'new' ? undefined : !workspace || workspace === 'products'
+    ? products[0] : products.find(item => item.id === workspace)
+  const ideas = (studio?.ideas ?? []).filter(item => item.productId === product?.id).reverse()
+  const idea = ideas.find(item => item.id === ideaId) ?? ideas.find(item => item.discovery?.status === 'running') ?? ideas[0]
 
   useEffect(() => {
     const controller = new AbortController()
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let poll = false
-
+    let timer: ReturnType<typeof setTimeout>
     async function load() {
+      let shouldPoll = false
       try {
         const response = await fetch(endpoint, { signal: controller.signal })
-        await requireSuccess(response)
+        if (!response.ok) throw new Error('Workspace service is unavailable.')
         const data: Studio = await response.json()
-        if (controller.signal.aborted) return
         setStudio(data)
-        setLoadError('')
-        poll = data.ideas.some(isActive)
-      } catch (error) {
-        if (controller.signal.aborted) return
-        setLoadError(errorMessage(error))
-        poll = true
+        updateNavigation?.(data.products)
+        shouldPoll = data.ideas.some(item => item.discovery?.status === 'running')
+      } catch {
+        if (!controller.signal.aborted) setError('Workspace service is unavailable.')
       }
-      if (poll) timer = setTimeout(load, 1500)
+      if (shouldPoll && !controller.signal.aborted) timer = setTimeout(load, 1500)
     }
-
     void load()
-    return () => {
-      controller.abort()
-      clearTimeout(timer)
-    }
-  }, [refresh])
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [updateNavigation, busy])
 
-  async function submit(action: Action) {
-    if (busy) return false
+  async function mutate(action: Action) {
     setBusy(true)
-    setActionError('')
+    setError('')
     try {
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(action),
-      })
-      await requireSuccess(response)
-      setRefresh(previous => previous + 1)
-      return true
+      const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action) })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'Workspace action failed.')
+      setStudio(data)
+      updateNavigation?.(data.products)
+      return data as Studio
     } catch (error) {
-      setActionError(errorMessage(error))
-      return false
+      setError(error instanceof Error ? error.message : 'Workspace action failed.')
     } finally {
       setBusy(false)
     }
   }
 
+  const repo = repository || studio?.repositories?.[0] || ''
   return <main className="studio-page">
-    <div className="page-heading">
-      <div><h1>Product studio</h1>{studio && <p>Repository {studio.repository}</p>}</div>
-    </div>
-    {loadError && <p className="error" role="alert">Could not load the studio. {loadError}</p>}
-    {actionError && <p className="error" role="alert">{actionError}</p>}
-    {!studio && !loadError && <p role="status">Loading studio…</p>}
-    {studio && <>
-      <section className="panel studio-panel" aria-label="Products">
-        <h2 className="panel-heading">Products</h2>
-        {studio.products.length > 0 && <ul>{studio.products.map(product => <li key={product.id}>
-          <strong>{product.name}</strong> · {product.repository} · Registered <time dateTime={product.createdAt}>{product.createdAt}</time>
-        </li>)}</ul>}
-        <div className="gate-review">
-          <form aria-label="Register product" onSubmit={async event => {
-            event.preventDefault()
-            if (name.trim() && await submit({ action: 'register', name: name.trim() })) setName('')
-          }}>
-            <label>Product name <input required disabled={busy} value={name} onChange={event => setName(event.target.value)} /></label>
-            <button className="button primary" disabled={busy || !name.trim()}>Register product</button>
-          </form>
-        </div>
-      </section>
-
-      <section className="panel studio-panel" aria-label="Idea intake">
-        <h2 className="panel-heading">Submit an idea</h2>
-        {selectedProduct ? <div className="gate-review">
-          <form aria-label="Submit an idea" onSubmit={async event => {
-            event.preventDefault()
-            if (!title.trim() || !description.trim()) return
-            if (await submit({ action: 'submit-idea', productId: selectedProduct.id, title: title.trim(), description: description.trim() })) {
-              setTitle('')
-              setDescription('')
-            }
-          }}>
-            <label>Product <select value={selectedProduct.id} disabled={busy} onChange={event => setProductId(event.target.value)}>
-              {studio.products.map(product => <option key={product.id} value={product.id}>{product.name}</option>)}
-            </select></label>
-            <label>Idea title <input required value={title} disabled={busy} onChange={event => setTitle(event.target.value)} /></label>
-            <label>Description <textarea required value={description} disabled={busy} onChange={event => setDescription(event.target.value)} /></label>
-            <button className="button primary" disabled={busy || !title.trim() || !description.trim()}>Submit idea</button>
-          </form>
-        </div> : <p>Register a product to submit an idea.</p>}
-      </section>
-
-      <section className="panel studio-panel" aria-label="Recorded ideas">
-        <h2 className="panel-heading">Recorded ideas</h2>
-        {!studio.ideas.length && <p>No ideas recorded yet.</p>}
-        {studio.ideas.map(idea => {
-          const discovery = idea.discovery
-          const result = discovery?.result
-          return <article className="gate-review" key={idea.id}>
-            <h3>{idea.title}</h3>
-            <p>{studio.products.find(product => product.id === idea.productId)?.name ?? idea.productId}
-              {' · Submitted '}<time dateTime={idea.createdAt}>{idea.createdAt}</time></p>
-            <p>{idea.description}</p>
-            {!!idea.answers?.length && <div>
-              <h4>Recorded clarification answers</h4>
-              <ol>{idea.answers.map((answer, index) => <li key={index}>
-                {result?.questions[index] && <strong>{result.questions[index]} </strong>}{answer}
-              </li>)}</ol>
-            </div>}
-            <div className="approval">
-              <p role="status">Discovery status: {discovery?.status ?? 'Not started'}
-                {discovery && <> · Run {discovery.runId}</>}</p>
-              {discovery?.error && <p className="error" role="alert">{discovery.error}</p>}
-              {!isActive(idea) && (!result || Boolean(idea.answers?.length)) && <button className="button" disabled={busy}
-                onClick={() => void submit({ action: 'discover', ideaId: idea.id })}>
-                {result ? 'Refine discovery' : discovery ? 'Retry discovery' : 'Discover'}<span> for {idea.title}</span>
-              </button>}
-            </div>
-            {result && resultSections.map(({ key, label }) => <div key={key}>
-              <h4>{label}</h4>
-              {result[key].length > 0 ? <ul>{result[key].map((item, index) => <li key={index}>{item}</li>)}</ul> : <p>None recorded.</p>}
-            </div>)}
-            {discovery && result && result.questions.length > 0 && <ClarificationForm key={discovery.runId}
-              idea={idea} questions={result.questions} disabled={busy || isActive(idea)} submit={submit} />}
-          </article>
-        })}
-      </section>
+    <div className="page-heading"><div>
+      <h1>{product?.name ?? (studio ? 'Add workspace' : 'Workspaces')}</h1>
+      <p>{product ? <><GitBranch size={14} /> <code>{product.repository}</code></> : 'Choose a local Git repository for this workspace.'}</p>
+    </div>{product && <button className="button primary" onClick={() => setNewIdea(value => !value)}><Plus size={16} /> New idea</button>}</div>
+    {error && <p className="error" role="alert">{error}</p>}
+    {!studio && !error && <p role="status">Loading workspace…</p>}
+    {studio && !product && <section className="panel" aria-label="Add workspace">
+      <div className="panel-heading"><h2>Workspace details</h2></div>
+      <form className="studio-form studio-create" onSubmit={async event => {
+        event.preventDefault()
+        const added = await mutate({ action: 'register', name, repository: repo })
+        if (added?.selectedProductId) location.assign(workspaceUrl(added.selectedProductId))
+      }}>
+        <label>Workspace name<input value={name} required maxLength={100} onChange={e => setName(e.target.value)} /></label>
+        <label>Git repository<select value={repo} required onChange={e => setRepository(e.target.value)}>
+          {(studio.repositories ?? []).map(path => <option key={path} value={path}>{path}</option>)}
+        </select></label>
+        <button className="button primary" disabled={busy || !name.trim() || !repo}>Create workspace</button>
+      </form>
+    </section>}
+    {product && <>
+      <div className="summary" aria-label="Workspace overview">
+        <div><small>Ideas</small><strong>{ideas.length}</strong></div>
+        <div><small>In progress</small><strong>{ideas.filter(item => item.discovery?.status === 'running').length}</strong></div>
+        <div><small>Needs attention</small><strong>{ideas.filter(item => ['Needs answers', 'Discovery failed', 'Rework'].includes(ideaStatus(item))).length}</strong></div>
+        <div><small>Stopped</small><strong>{ideas.filter(item => item.lifecycle === 'stopped').length}</strong></div>
+      </div>
+      {newIdea && <section className="panel" aria-label="Submit a new idea">
+        <div className="panel-heading"><h2>New idea</h2></div>
+        <form className="studio-form studio-create" onSubmit={async event => {
+          event.preventDefault()
+          const updated = await mutate({ action: 'submit-idea', productId: product.id, title, description })
+          if (updated) {
+            setIdeaId(updated.ideas.at(-1)?.id)
+            setTitle(''); setDescription(''); setNewIdea(false)
+          }
+        }}>
+          <label>Idea title<input required maxLength={160} value={title} onChange={e => setTitle(e.target.value)} /></label>
+          <label>Idea brief<textarea required maxLength={4000} rows={4} value={description} onChange={e => setDescription(e.target.value)} /></label>
+          <div className="actions"><button className="button" type="button" onClick={() => setNewIdea(false)}>Cancel</button>
+            <button className="button primary" disabled={busy || !title.trim() || !description.trim()}>Submit idea</button></div>
+        </form>
+      </section>}
+      <div className="studio-workspace">
+        <section className="panel" aria-label="Workspace ideas">
+          <div className="panel-heading"><h2>Ideas</h2></div>
+          {ideas.length ? <ul className="studio-ideas">{ideas.map(item => <li key={item.id}>
+            <button type="button" aria-pressed={item.id === idea?.id} onClick={() => setIdeaId(item.id)}>
+              <span><strong>{item.title}</strong><small>{ideaStatus(item)}</small></span><ChevronRight size={16} />
+            </button>
+          </li>)}</ul> : <p className="studio-empty">Submit your first idea to start discovery.</p>}
+        </section>
+        {idea && <StagePanel key={idea.id} idea={idea} busy={busy} mutate={mutate} />}
+      </div>
     </>}
   </main>
 }
