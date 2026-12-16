@@ -62,6 +62,7 @@ try {
   ]) {
     await editor.fill(input)
     await button('Apply workflow').click()
+    await page.getByRole('alert').waitFor()
     assert.match(await page.getByRole('alert').innerText(), new RegExp(code))
     assert.match(await page.locator('tbody').innerText(), /solo/)
   }
@@ -70,7 +71,7 @@ try {
   await checkSnapshot('waiting')
   await button('Forgentic builds itself').click()
   await button('Reject approve-release').click()
-  assert.match(await page.getByRole('row').filter({ hasText: 'deploy-release' }).first().innerText(), /Blocked/)
+  await page.getByRole('row').filter({ hasText: 'deploy-release' }).first().getByText('Blocked', { exact: true }).waitFor()
   await button('Forgentic builds itself').click()
   await button('Approve approve-release').click()
   for (const [stage, expected] of [
@@ -80,11 +81,18 @@ try {
     ['Maintain', 'prioritised'], ['Evolve', 'explain which prerequisite blocked each step'],
   ]) {
     await button(stage).click()
+    await page.locator('.stage-detail .output').waitFor()
     assert.match(await page.locator('.stage-detail .output').innerText(), new RegExp(expected, 'i'))
   }
   await button('Start next iteration').click()
   await page.getByRole('heading', { name: 'Explain blocked steps', exact: true }).waitFor()
   assert.equal(await button('Approve approve-release').count(), 1)
+  if (new URL(page.url()).searchParams.get('adapter') === 'engine') {
+    await page.route('**/api/v1/evaluate', route => route.abort())
+    await button('Reset').click()
+    await page.getByRole('alert').getByText(/Transport failure/).waitFor()
+    await page.getByRole('heading', { name: 'Explain blocked steps', exact: true }).waitFor()
+  }
   assert.deepEqual(pageErrors, [])
   console.log('Browser acceptance passed: golden snapshots, keyboard, JSON editing, refresh, lifecycle and next iteration.')
 } finally {

@@ -1,6 +1,6 @@
 # Acceptance criteria
 
-Run each section from the root of the relevant track worktree. Review committed paths with `git diff --name-only master...HEAD` while the coordinator branch still points to the common foundation. Review local changes separately with `git status --short`. The branch diff must contain only the track's owned paths.
+Run each section from the root of the relevant track worktree. Review committed paths with `git diff --name-only 8e7d5d3...HEAD` from a standalone track branch. Review local changes separately with `git status --short`. The branch diff must contain only the track's owned paths.
 
 ## Track A
 

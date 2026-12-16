@@ -1,0 +1,536 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "pilot-sql",
+      "wave": 0,
+      "depends_on": [],
+      "paths": [
+        "docs/bootstrap/PILOT-SQL.md"
+      ],
+      "scope": "Write an operator cheat sheet for inspecting scheduler status and attempts without mutating the run.",
+      "interface": "Use the v0.1 SQLite tasks and attempts tables. Explain that positions are zero-based.",
+      "review_checks": [
+        "sqlite3 -readonly RUN/state/run.sqlite 'SELECT position,status,tries FROM tasks ORDER BY position;'",
+        "sqlite3 -readonly RUN/state/run.sqlite 'SELECT position,number,outcome FROM attempts ORDER BY position,number;'"
+      ],
+      "attempts": 1,
+      "timeout_secs": 240,
+      "approval": [
+        "pilot-launch"
+      ],
+      "pilot_evidence": [
+        "sqlite3 -readonly",
+        "SELECT position,status,tries FROM tasks",
+        "SELECT position,number,outcome FROM attempts",
+        "zero-based"
+      ]
+    },
+    {
+      "id": "pilot-wire",
+      "wave": 0,
+      "depends_on": [],
+      "paths": [
+        "docs/bootstrap/PILOT-WIRE.md"
+      ],
+      "scope": "Document a one-step approval request and its waiting and rejected responses, with shell examples.",
+      "interface": "Use CLI stdin v1; approval rejection remains a successful evaluation.",
+      "review_checks": [
+        "Pipe both copied requests through the installed forgentic binary and compare the documented responses"
+      ],
+      "attempts": 1,
+      "timeout_secs": 240,
+      "approval": [
+        "pilot-launch"
+      ],
+      "pilot_evidence": [
+        "\"version\":1",
+        "\"kind\":\"approval\"",
+        "\"status\":\"waiting\"",
+        "\"status\":\"rejected\"",
+        "awaiting_approval",
+        "exit 0"
+      ]
+    },
+    {
+      "id": "pilot-browser",
+      "wave": 0,
+      "depends_on": [],
+      "paths": [
+        "docs/bootstrap/PILOT-BROWSER.md"
+      ],
+      "scope": "Write a troubleshooting card for the existing prototype browser acceptance walkthrough.",
+      "interface": "Preserve both existing adapters and the approved screen. Use Node 24 and the existing Playwright script.",
+      "review_checks": [
+        "Run node scripts/review-browser.mjs once per adapter with app cwd and FORGENTIC_URL set"
+      ],
+      "attempts": 1,
+      "timeout_secs": 240,
+      "approval": [
+        "pilot-launch"
+      ],
+      "pilot_evidence": [
+        "Node 24",
+        "FORGENTIC_CHROME_PATH",
+        "FORGENTIC_URL",
+        "?adapter=engine",
+        "node scripts/review-browser.mjs"
+      ]
+    },
+    {
+      "id": "blocked-prototype",
+      "wave": 1,
+      "depends_on": [],
+      "paths": [
+        "apps/prototype/experiments/blocked/"
+      ],
+      "scope": "Create an interactive prototype exploring immediate blockers, competing prerequisites and deterministic ordering.",
+      "interface": "Use fixture-only data and preserve the approved baseline route.",
+      "review_checks": [
+        "Review the waiting/rejected/blocked examples in the browser"
+      ],
+      "attempts": 1,
+      "timeout_secs": 600,
+      "approval": [
+        "roadmap-wave"
+      ]
+    },
+    {
+      "id": "execution-boundary",
+      "wave": 1,
+      "depends_on": [],
+      "paths": [
+        "docs/design/execution-boundary.md"
+      ],
+      "scope": "Propose isolated check execution, scoped writes, controlled environment and artifact trust before richer checks run.",
+      "interface": "Preserve current Codex workspace-write and operator-controlled release. Specify how future test execution is isolated.",
+      "review_checks": [
+        "Review a threat model including verifier tampering, Git scope escapes and candidate code execution"
+      ],
+      "attempts": 1,
+      "timeout_secs": 600,
+      "approval": [
+        "roadmap-wave"
+      ]
+    },
+    {
+      "id": "idea-prototype",
+      "wave": 1,
+      "depends_on": [],
+      "paths": [
+        "apps/prototype/experiments/idea/"
+      ],
+      "scope": "Prototype Idea and Plan screens showing editable brief, DAG, dependencies, budgets, acceptance and owners.",
+      "interface": "Prototype data stays local, and Plan is inspectable before any actual task starts.",
+      "review_checks": [
+        "Walk from editable idea to valid plan and see an invalid dependency rejected"
+      ],
+      "attempts": 1,
+      "timeout_secs": 600,
+      "approval": [
+        "roadmap-wave"
+      ]
+    },
+    {
+      "id": "run-prototype",
+      "wave": 1,
+      "depends_on": [],
+      "paths": [
+        "apps/prototype/experiments/run/"
+      ],
+      "scope": "Prototype Build, Verify and Review views with ready/running/retried/blocked states, logs and artifact review.",
+      "interface": "Use fixture data for real-engine concepts. Show human review separately from worker acceptance.",
+      "review_checks": [
+        "Walk through three concurrent tasks, retry, independent failure and rejected promotion"
+      ],
+      "attempts": 1,
+      "timeout_secs": 600,
+      "approval": [
+        "roadmap-wave"
+      ]
+    },
+    {
+      "id": "release-prototype",
+      "wave": 1,
+      "depends_on": [],
+      "paths": [
+        "apps/prototype/experiments/release/"
+      ],
+      "scope": "Prototype Deploy, Operate, Maintain and Evolve with rollout, health, rollback and feedback-to-next-idea.",
+      "interface": "Use fixture releases and require review before rollout or next iteration.",
+      "review_checks": [
+        "Walk through rejected deployment, healthy rollout, degraded health, rollback and next idea"
+      ],
+      "attempts": 1,
+      "timeout_secs": 600,
+      "approval": [
+        "roadmap-wave"
+      ]
+    },
+    {
+      "id": "check-isolation",
+      "wave": 2,
+      "depends_on": [
+        "execution-boundary"
+      ],
+      "paths": [
+        "engine/src/orchestrator.rs",
+        "engine/tests/orchestration.rs"
+      ],
+      "scope": "Isolate independent test execution and constrain acceptance inputs using the approved design.",
+      "interface": "Keep v0.1 plans compatible or publish an approved migration.",
+      "review_checks": [
+        "cargo test --manifest-path engine/Cargo.toml --locked",
+        "Demonstrate worker and check cannot modify trusted control files"
+      ],
+      "attempts": 1,
+      "timeout_secs": 600,
+      "approval": [
+        "roadmap-wave",
+        "isolation-design"
+      ]
+    },
+    {
+      "id": "blocked-contract",
+      "wave": 2,
+      "depends_on": [
+        "blocked-prototype"
+      ],
+      "paths": [
+        "contracts/blocked/"
+      ],
+      "scope": "Specify and fixture the approved blocked-cause representation.",
+      "interface": "Preserve v1 wire responses. Specify compatible negotiation or a new version.",
+      "review_checks": [
+        "Validate golden examples for competing, direct and transitive blockers"
+      ],
+      "attempts": 1,
+      "timeout_secs": 600,
+      "approval": [
+        "roadmap-wave",
+        "blocked-ux",
+        "blocked-contract"
+      ]
+    },
+    {
+      "id": "plan-contract",
+      "wave": 2,
+      "depends_on": [
+        "idea-prototype"
+      ],
+      "paths": [
+        "contracts/plans/"
+      ],
+      "scope": "Specify the brief-to-reviewed-plan handoff and deterministic mapping to native execution plans.",
+      "interface": "Keep approval metadata and executable plan format explicit; the Rust scheduler owns execution.",
+      "review_checks": [
+        "Validate accepted and invalid plans and compare native plan output"
+      ],
+      "attempts": 1,
+      "timeout_secs": 600,
+      "approval": [
+        "roadmap-wave",
+        "idea-ux",
+        "plan-contract"
+      ]
+    },
+    {
+      "id": "run-contract",
+      "wave": 2,
+      "depends_on": [
+        "run-prototype"
+      ],
+      "paths": [
+        "contracts/runs/"
+      ],
+      "scope": "Specify read-only run snapshots, attempt timestamps, status and bounded artifact/log references.",
+      "interface": "Keep scheduler state separate from stateless evaluator snapshots.",
+      "review_checks": [
+        "Validate chronological attempt, retry, interrupted and blocked fixtures"
+      ],
+      "attempts": 1,
+      "timeout_secs": 600,
+      "approval": [
+        "roadmap-wave",
+        "run-ux",
+        "run-contract"
+      ]
+    },
+    {
+      "id": "release-contract",
+      "wave": 2,
+      "depends_on": [
+        "release-prototype"
+      ],
+      "paths": [
+        "contracts/releases/"
+      ],
+      "scope": "Specify evidence-bound review, deployment/rollback events, health observations and feedback provenance.",
+      "interface": "External providers and credentials remain operator-configured.",
+      "review_checks": [
+        "Validate release rejected/approved/rollback and feedback examples"
+      ],
+      "attempts": 1,
+      "timeout_secs": 600,
+      "approval": [
+        "roadmap-wave",
+        "release-ux",
+        "release-contract"
+      ]
+    },
+    {
+      "id": "blocked-engine",
+      "wave": 3,
+      "depends_on": [
+        "blocked-contract"
+      ],
+      "paths": [
+        "engine/src/lib.rs",
+        "engine/src/wire.rs",
+        "engine/tests/wire.rs"
+      ],
+      "scope": "Expose deterministic blocked explanations using the approved contract.",
+      "interface": "Keep v1 golden cases unchanged.",
+      "review_checks": [
+        "cargo test --manifest-path engine/Cargo.toml --locked"
+      ],
+      "attempts": 1,
+      "timeout_secs": 600,
+      "approval": [
+        "roadmap-wave"
+      ]
+    },
+    {
+      "id": "brief-authoring",
+      "wave": 3,
+      "depends_on": [
+        "plan-contract"
+      ],
+      "paths": [
+        "apps/prototype/src/idea/"
+      ],
+      "scope": "Implement the approved Idea and Plan workflow, validation and native plan export.",
+      "interface": "Keep dispatch a distinct human operation until authorized wiring is approved.",
+      "review_checks": [
+        "npm test from apps/prototype",
+        "Compare exported plan to the approved contract fixtures"
+      ],
+      "attempts": 1,
+      "timeout_secs": 600,
+      "approval": [
+        "roadmap-wave"
+      ]
+    },
+    {
+      "id": "run-projection",
+      "wave": 3,
+      "depends_on": [
+        "run-contract",
+        "check-isolation"
+      ],
+      "paths": [
+        "engine/src/orchestrator.rs",
+        "engine/tests/orchestration.rs"
+      ],
+      "scope": "Implement read-only persisted attempt/run projection, presented through a narrowly scoped local command.",
+      "interface": "Store run data outside worktrees and keep v0.1 recovery semantics.",
+      "review_checks": [
+        "cargo test --manifest-path engine/Cargo.toml --locked",
+        "Replay a crash and verify projected history"
+      ],
+      "attempts": 1,
+      "timeout_secs": 600,
+      "approval": [
+        "roadmap-wave"
+      ]
+    },
+    {
+      "id": "release-adapter",
+      "wave": 3,
+      "depends_on": [
+        "release-contract",
+        "check-isolation"
+      ],
+      "paths": [
+        "engine/src/release/",
+        "engine/tests/release.rs"
+      ],
+      "scope": "Build a dry-run release and rollback adapter against a local fixture provider.",
+      "interface": "Explicit promotion binds reviewed candidate, evidence and environment.",
+      "review_checks": [
+        "cargo test --manifest-path engine/Cargo.toml --locked",
+        "Show rejected artifact never reaches provider"
+      ],
+      "attempts": 1,
+      "timeout_secs": 600,
+      "approval": [
+        "roadmap-wave",
+        "promotion-policy"
+      ]
+    },
+    {
+      "id": "blocked-view",
+      "wave": 4,
+      "depends_on": [
+        "blocked-engine"
+      ],
+      "paths": [
+        "apps/prototype/src/App.tsx",
+        "apps/prototype/src/App.test.tsx"
+      ],
+      "scope": "Integrate the approved blocked explanation in the existing step view.",
+      "interface": "Render the approved cause and retain baseline behavior with v1.",
+      "review_checks": [
+        "npm test from apps/prototype",
+        "Run the approved browser walkthrough"
+      ],
+      "attempts": 1,
+      "timeout_secs": 600,
+      "approval": [
+        "roadmap-wave"
+      ]
+    },
+    {
+      "id": "run-view",
+      "wave": 4,
+      "depends_on": [
+        "run-projection",
+        "brief-authoring"
+      ],
+      "paths": [
+        "apps/prototype/src/run/"
+      ],
+      "scope": "Connect Build and Verify to read-only run data with log and artifact inspection.",
+      "interface": "Review remains a human action and network access to the run service stays local.",
+      "review_checks": [
+        "npm test from apps/prototype",
+        "Check concurrent run, retry and restart status in browser"
+      ],
+      "attempts": 1,
+      "timeout_secs": 600,
+      "approval": [
+        "roadmap-wave"
+      ]
+    },
+    {
+      "id": "release-view",
+      "wave": 4,
+      "depends_on": [
+        "release-adapter"
+      ],
+      "paths": [
+        "apps/prototype/src/release/"
+      ],
+      "scope": "Integrate approved Review and Deploy with human confirmation and rollback evidence.",
+      "interface": "No implicit production publish. Outbound provider access requires separate approval.",
+      "review_checks": [
+        "npm test from apps/prototype",
+        "Exercise staged release and rollback against a fixture provider"
+      ],
+      "attempts": 1,
+      "timeout_secs": 600,
+      "approval": [
+        "roadmap-wave"
+      ]
+    },
+    {
+      "id": "feedback-flow",
+      "wave": 5,
+      "depends_on": [
+        "release-view",
+        "run-view"
+      ],
+      "paths": [
+        "apps/prototype/src/feedback/",
+        "engine/src/feedback/"
+      ],
+      "scope": "Connect Operate, Maintain and Evolve to recorded observations, triage and draft next iteration.",
+      "interface": "Preserve source run/release provenance. Create a draft awaiting plan review.",
+      "review_checks": [
+        "Walk from recorded health degradation through rollback and maintenance to a draft idea",
+        "Run the engine and browser acceptance suites"
+      ],
+      "attempts": 1,
+      "timeout_secs": 600,
+      "approval": [
+        "roadmap-wave",
+        "feedback-policy"
+      ]
+    },
+    {
+      "id": "workflow-history",
+      "wave": 5,
+      "depends_on": [
+        "run-contract",
+        "run-projection",
+        "brief-authoring"
+      ],
+      "paths": [
+        "apps/prototype/src/history/",
+        "engine/src/history/"
+      ],
+      "scope": "After interactive UX approval, retain reviewed workflow revisions and decisions for operator replay.",
+      "interface": "Use stable run and workflow IDs, preserve read-only replay, and use an approved retention policy.",
+      "review_checks": [
+        "Reopen a stored waiting/rejected run, compare ordered events and exercise retention rules"
+      ],
+      "attempts": 1,
+      "timeout_secs": 600,
+      "approval": [
+        "roadmap-wave",
+        "workflow-history-ux",
+        "retention-policy"
+      ]
+    },
+    {
+      "id": "reviewed-dispatch",
+      "wave": 5,
+      "depends_on": [
+        "run-view",
+        "check-isolation",
+        "plan-contract"
+      ],
+      "paths": [
+        "apps/prototype/src/dispatch/",
+        "engine/src/dispatch/"
+      ],
+      "scope": "After interactive UX approval, connect reviewed plans to trusted local dispatch, bounded cancellation and progress.",
+      "interface": "Reuse the native scheduler; bind dispatch to approved plan, baseline, actor and budget. Keep unattended publishing disabled.",
+      "review_checks": [
+        "Submit a reviewed plan, reject an unapproved plan, cancel a bounded fixture run and check its state"
+      ],
+      "attempts": 1,
+      "timeout_secs": 600,
+      "approval": [
+        "roadmap-wave",
+        "dispatch-ux",
+        "dispatch-policy"
+      ]
+    },
+    {
+      "id": "candidate-promotion",
+      "wave": 5,
+      "depends_on": [
+        "run-view",
+        "check-isolation",
+        "release-contract"
+      ],
+      "paths": [
+        "apps/prototype/src/promotion/",
+        "engine/src/promotion/"
+      ],
+      "scope": "After interactive UX approval, prepare one reviewable patch per passing candidate and record human promotion.",
+      "interface": "Bind source baseline, diff, verifier result and reviewer; keep remote PR publishing explicitly authorized.",
+      "review_checks": [
+        "Reject failed and drifted candidates, then promote one reviewed fixture patch and verify its recorded provenance"
+      ],
+      "attempts": 1,
+      "timeout_secs": 600,
+      "approval": [
+        "roadmap-wave",
+        "promotion-ux",
+        "promotion-policy"
+      ]
+    }
+  ]
+}

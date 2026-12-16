@@ -27,7 +27,7 @@ const scenarios = {
 }
 const format = (value: unknown) => JSON.stringify(value, null, 2)
 
-export default function App({ adapter = evaluate }: { adapter?: Adapter }) {
+export default function App({ adapter = evaluate, engine = false }: { adapter?: Adapter; engine?: boolean }) {
   const [active, setActive] = useState<{ workflow: Workflow; snapshot: Snapshot; decisions: Record<string, Decision>; scenario: Scenario }>()
   const [draft, setDraft] = useState(format(initialWorkflow))
   const [editor, setEditor] = useState(false)
@@ -87,7 +87,7 @@ export default function App({ adapter = evaluate }: { adapter?: Adapter }) {
           <button className={scenario === 'example' ? 'selected' : ''} aria-current={scenario === 'example' ? 'page' : undefined} disabled={busy} onClick={() => void load('example')}><WorkflowIcon size={17} /> Release example</button>
           <button className={isLifecycle ? 'selected' : ''} aria-current={isLifecycle ? 'page' : undefined} disabled={busy} onClick={() => void load('lifecycle')}><GitBranch size={17} /> Forgentic builds itself</button>
         </nav>
-        <div className="environment"><span className="live-dot" /><div>Local simulator<small>Prototype workspace</small></div></div>
+        <div className="environment"><span className="live-dot" /><div>{engine ? 'Rust evaluator' : 'Local simulator'}<small>Prototype workspace</small></div></div>
       </aside>
 
       <div className="workspace">

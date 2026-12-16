@@ -1,5 +1,7 @@
 # Integration
 
+B-01 completed this sequence for the first two tracks. See the [release runbook](B-01.md) and [verification evidence](B-01-EVIDENCE.md).
+
 Start after both branches pass their independent [acceptance checks](ACCEPTANCE.md) and the coordinator verifies their ownership boundaries.
 
 1. Create an integration branch from the pinned foundation on `master` using `git switch -c integration/v1 master`. Merge `track-a/prototype` and `track-b/engine` there, one at a time. Run both acceptance suites against the merged baseline.

@@ -42,4 +42,4 @@ if model := os.environ.get("FORGENTIC_CODEX_MODEL"):
 Path(plan_file).write_text(json.dumps({"parallelism": len(tasks), "tasks": tasks}))
 PY
 
-exec "$engine/target/debug/forgentic" run "$repo" "$root/plan.json" "$root"
+exec "${FORGENTIC_DEMO_BIN:-$engine/target/debug/forgentic}" run "$repo" "$root/plan.json" "$root"
