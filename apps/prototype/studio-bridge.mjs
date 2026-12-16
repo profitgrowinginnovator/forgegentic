@@ -124,7 +124,7 @@ export function studioBridge({ repositories, stateRoot, engine, docker }) {
           } catch {
             await changeStudio(stateRoot, state => {
               const idea = state.ideas.find(item => item.id === data.ideaId)
-              if (idea?.discovery?.runId === runId) idea.discovery = { ...idea.discovery, status: 'failed', error: 'Forgentic could not start discovery.' }
+              if (idea?.discovery?.runId === runId) idea.discovery = { ...idea.discovery, status: 'failed', error: 'Forgegentic could not start discovery.' }
             })
           }
         } else if (data.action === 'stop' || data.action === 'rework') {
@@ -176,5 +176,5 @@ export function studioBridge({ repositories, stateRoot, engine, docker }) {
       }
     })
   }
-  return { name: 'forgentic-studio', configureServer: install, configurePreviewServer: install }
+  return { name: 'forgegentic-studio', configureServer: install, configurePreviewServer: install }
 }

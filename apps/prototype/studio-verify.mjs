@@ -9,7 +9,7 @@ const exec = promisify(execFile)
 const fields = ['acceptance', 'assumptions', 'questions', 'requirements']
 
 export async function inspectDiscovery(root, name) {
-  if (name !== 'forgentic-discovery.json') throw new Error('Unexpected output path')
+  if (name !== 'forgegentic-discovery.json') throw new Error('Unexpected output path')
   const { stdout } = await exec('git', [
     '--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain=v1', '--untracked-files=all', '-z',
   ], { cwd: root, maxBuffer: 8192, timeout: 3000 })

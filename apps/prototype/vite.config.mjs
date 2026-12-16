@@ -57,24 +57,29 @@ function evaluatorBridge(executable) {
       }
     })
   }
-  return { name: 'forgentic-evaluator', configureServer: install, configurePreviewServer: install }
+  return { name: 'forgegentic-evaluator', configureServer: install, configurePreviewServer: install }
+}
+
+// Accept old local launch settings while installed bootstrap releases are still in use.
+function setting(name) {
+  return process.env['FORGEGENTIC_' + name] ?? process.env['FORGENTIC_' + name]
 }
 
 export default defineConfig(async () => {
-  const executable = process.env.FORGENTIC_ENGINE
-  if (executable && !isAbsolute(executable)) throw new Error('FORGENTIC_ENGINE must be an absolute path')
-  const reviewRun = process.env.FORGENTIC_REVIEW_RUN
-  if (reviewRun && !isAbsolute(reviewRun)) throw new Error('FORGENTIC_REVIEW_RUN must be an absolute path')
-  const integrationRun = process.env.FORGENTIC_INTEGRATION_RUN
+  const executable = setting('ENGINE')
+  if (executable && !isAbsolute(executable)) throw new Error('FORGEGENTIC_ENGINE must be an absolute path')
+  const reviewRun = setting('REVIEW_RUN')
+  if (reviewRun && !isAbsolute(reviewRun)) throw new Error('FORGEGENTIC_REVIEW_RUN must be an absolute path')
+  const integrationRun = setting('INTEGRATION_RUN')
   if (integrationRun && (!isAbsolute(integrationRun) || !executable)) {
-    throw new Error('FORGENTIC_INTEGRATION_RUN requires an absolute path and FORGENTIC_ENGINE')
+    throw new Error('FORGEGENTIC_INTEGRATION_RUN requires an absolute path and FORGEGENTIC_ENGINE')
   }
-  const studio = process.env.FORGENTIC_STUDIO_ROOT
+  const studio = setting('STUDIO_ROOT')
   let studioPlugin
   if (studio) {
-    const listed = process.env.FORGENTIC_STUDIO_REPOSITORIES
-    const configured = listed ? JSON.parse(listed) : [process.env.FORGENTIC_STUDIO_REPOSITORY]
-    const engine = process.env.FORGENTIC_STUDIO_ENGINE
+    const listed = setting('STUDIO_REPOSITORIES')
+    const configured = listed ? JSON.parse(listed) : [setting('STUDIO_REPOSITORY')]
+    const engine = setting('STUDIO_ENGINE')
     if (!Array.isArray(configured) || !configured.length ||
         ![studio, engine, ...configured].every(value => typeof value === 'string' && isAbsolute(value)) ||
         !existsSync(engine)) {
@@ -87,7 +92,7 @@ export default defineConfig(async () => {
     const stateRoot = realpathSync(studio)
     if (matchesRepository(stateRoot)) throw new Error('Studio state must resolve outside its managed repositories')
     const { studioBridge } = await import('./studio-bridge.mjs')
-    studioPlugin = studioBridge({ stateRoot, repositories, engine, docker: process.env.FORGENTIC_STUDIO_DOCKER === '1' })
+    studioPlugin = studioBridge({ stateRoot, repositories, engine, docker: setting('STUDIO_DOCKER') === '1' })
   }
   return { plugins: [
     ...(executable ? [evaluatorBridge(executable)] : []),

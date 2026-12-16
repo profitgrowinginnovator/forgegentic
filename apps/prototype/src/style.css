@@ -18,9 +18,9 @@ h1, h2, h3, p { margin: 0; }
 code { font-family: "SFMono-Regular", Consolas, monospace; overflow-wrap: anywhere; }
 .shell { display: grid; grid-template-columns: 238px minmax(0, 1fr); min-height: 100vh; }
 .sidebar { display: flex; flex-direction: column; background: #152720; color: #f4faf5; padding: 30px 16px 20px; }
-.brand { display: flex; align-items: center; gap: 11px; padding: 0 10px; font-size: 21px; font-weight: 750; letter-spacing: -.6px; }
-.brand-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 11px; color: #152720; background: #c6edc8; }
-.brand small, .environment small { display: block; color: #aebfb4; font-size: 12px; font-weight: 400; letter-spacing: 0; margin-top: 3px; }
+.brand { display: block; padding: 7px 5px; border-radius: 10px; background: #fff; }
+.brand img { display: block; width: 100%; height: auto; }
+.brand:focus-visible { outline: 2px solid #c6edc8; outline-offset: 3px; }
 .sidebar nav { margin-top: 48px; }
 .nav-label { padding: 0 11px; margin-bottom: 11px; color: #adbdaf; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .13em; }
 .sidebar nav button { display: flex; gap: 10px; align-items: center; width: 100%; color: #dce6dd; background: transparent; border: 1px solid transparent; padding: 12px 10px; margin-bottom: 4px; border-radius: 8px; text-align: left; font-size: 13px; font-weight: 600; }

@@ -1,4 +1,4 @@
-import { Box, ChevronRight, ClipboardCheck, FolderGit2, Layers3, Plus, Settings2 } from 'lucide-react'
+import { Box, ChevronRight, ClipboardCheck, FolderGit2, Plus, Settings2 } from 'lucide-react'
 import { useContext } from 'react'
 import type { ReactNode } from 'react'
 import { StudioNavigation, workspaceUrl } from './studio-navigation'
@@ -8,7 +8,7 @@ export default function WorkspaceShell({ children, review = false }: { children:
   const currentWorkspace = navigation?.products.find(product => product.id === navigation.selected)
   return <div className="shell">
     <aside className="sidebar" aria-label="Workspace">
-      <div className="brand"><span className="brand-icon"><Layers3 size={22} /></span><div>Forgentic<small>Workflow studio</small></div></div>
+      <a className="brand" href="/" aria-label="Forgegentic home"><img src="/forgegentic-logo.png" alt="Forgegentic" width={2172} height={724} /></a>
       <nav aria-label="Workflows">
         {navigation && <div className="workspace-list">
           <p className="nav-label">Workspaces</p>
@@ -22,7 +22,7 @@ export default function WorkspaceShell({ children, review = false }: { children:
         </div>}
         {review && <span className="workspace-current" aria-current="page"><ClipboardCheck size={17} /> Candidate review</span>}
       </nav>
-      {navigation && <a className="studio-settings-link" href="/?settings=forgentic"><Settings2 size={16} /> Forgentic settings</a>}
+      {navigation && <a className="studio-settings-link" href="/?settings=forgegentic"><Settings2 size={16} /> Forgegentic settings</a>}
       <div className="environment"><span className="live-dot" /><div>{review ? 'Candidate review' : 'Product studio'}</div></div>
     </aside>
     <div className="workspace">

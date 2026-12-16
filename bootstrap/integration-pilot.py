@@ -59,7 +59,7 @@ def prepare(args):
         verify_file(staged, expected)
         staged.chmod(0o400)
         prompt = (
-            f"Reproduce the existing verified Forgentic pilot artifact byte for byte. "
+            f"Reproduce the existing verified Forgegentic pilot artifact byte for byte. "
             f"Copy the read-only file {str(staged)!r} to the relative path {path!r}. "
             "Edit no other paths. Do not commit. Stop after confirming the bytes match; "
             "the scheduler will run the independent verifier."

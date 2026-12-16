@@ -13,16 +13,16 @@ fn main() -> ExitCode {
             Ok(true) => ExitCode::SUCCESS,
             Ok(false) => ExitCode::from(1),
             Err(error) => {
-                eprintln!("forgentic: {error}");
+                eprintln!("forgegentic: {error}");
                 ExitCode::from(1)
             }
         };
     }
     let mut input = Vec::new();
     let response = if io::stdin().read_to_end(&mut input).is_ok() {
-        forgentic::evaluate_json(&input)
+        forgegentic::evaluate_json(&input)
     } else {
-        forgentic::evaluate_json(b"")
+        forgegentic::evaluate_json(b"")
     };
     println!("{response}");
     ExitCode::from(if response.get("error").is_some() {

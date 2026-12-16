@@ -1,4 +1,4 @@
-"""Render one reviewed batch as the native Forgentic run plan. This never starts workers."""
+"""Render one reviewed batch as the native Forgegentic run plan. This never starts workers."""
 
 import argparse
 import json

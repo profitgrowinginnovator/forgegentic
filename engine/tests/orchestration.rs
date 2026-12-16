@@ -149,7 +149,7 @@ printf 'verified\n' | cmp -s - result
         .unwrap();
         let mut search = vec![root.to_path_buf()];
         search.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
-        let mut command = Command::new(env!("CARGO_BIN_EXE_forgentic"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_forgegentic"));
         command
             .env("PATH", std::env::join_paths(search).unwrap())
             .arg("run")
@@ -162,7 +162,7 @@ printf 'verified\n' | cmp -s - result
     fn cli(&self, mode: &str) -> Command {
         let mut search = vec![self.dir.path().to_owned()];
         search.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
-        let mut command = Command::new(env!("CARGO_BIN_EXE_forgentic"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_forgegentic"));
         command
             .env("PATH", std::env::join_paths(search).unwrap())
             .arg(mode)

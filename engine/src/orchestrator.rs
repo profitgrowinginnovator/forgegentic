@@ -145,7 +145,7 @@ fn validate(plan: &Plan) -> Result<()> {
         .collect();
     if !(1..=16).contains(&plan.parallelism)
         || ids.is_empty()
-        || forgentic::visit_order(&ids, &dependencies).is_none()
+        || forgegentic::visit_order(&ids, &dependencies).is_none()
         || plan.tasks.iter().any(|task| {
             task.prompt.trim().is_empty()
                 || task
@@ -823,6 +823,6 @@ pub fn dispatch(args: &[OsString]) -> Result<bool> {
             let run = load_run(root)?;
             orchestrate(&run.repo, run.plan, root)
         }
-        _ => Err("usage: forgentic run <git-repo> <plan.json> <run-directory> | integration-status|integration-decision|advance <run-directory>".into()),
+        _ => Err("usage: forgegentic run <git-repo> <plan.json> <run-directory> | integration-status|integration-decision|advance <run-directory>".into()),
     }
 }

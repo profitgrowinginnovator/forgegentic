@@ -36,7 +36,7 @@
       "scope": "Document a one-step approval request and its waiting and rejected responses, with shell examples.",
       "interface": "Use CLI stdin v1; approval rejection remains a successful evaluation.",
       "review_checks": [
-        "Pipe both copied requests through the installed forgentic binary and compare the documented responses"
+        "Pipe both copied requests through the installed forgegentic binary and compare the documented responses"
       ],
       "attempts": 1,
       "timeout_secs": 240,
@@ -62,7 +62,7 @@
       "scope": "Write a troubleshooting card for the existing prototype browser acceptance walkthrough.",
       "interface": "Preserve both existing adapters and the approved screen. Use Node 24 and the existing Playwright script.",
       "review_checks": [
-        "Run node scripts/review-browser.mjs once per adapter with app cwd and FORGENTIC_URL set"
+        "Run node scripts/review-browser.mjs once per adapter with app cwd and FORGEGENTIC_URL set"
       ],
       "attempts": 1,
       "timeout_secs": 240,
@@ -71,8 +71,8 @@
       ],
       "pilot_evidence": [
         "Node 24",
-        "FORGENTIC_CHROME_PATH",
-        "FORGENTIC_URL",
+        "FORGEGENTIC_CHROME_PATH",
+        "FORGEGENTIC_URL",
         "?adapter=engine",
         "node scripts/review-browser.mjs"
       ]

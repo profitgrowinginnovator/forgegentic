@@ -1,13 +1,15 @@
 # Product Studio candidate
 
-Product workspaces are the first live slice of the [walking skeleton](WALKING-SKELETON.md). The sidebar lists registered workspaces alongside the examples. Each workspace has its own ideas and delivery stage view. Codex discovery uses the Forgentic scheduler and persists independently verified results and clarification answers. A user can refine discovery using the recorded answers. No task graph or Codex prompt is needed in the browser.
+Product workspaces are the first live slice of the [walking skeleton](WALKING-SKELETON.md). The sidebar lists registered workspaces alongside the examples. Each workspace has its own ideas and delivery stage view. Codex discovery uses the Forgegentic scheduler and persists independently verified results and clarification answers. A user can refine discovery using the recorded answers. No task graph or Codex prompt is needed in the browser.
 
 ## Local verification
+
+The repository, executable and active configuration names use **Forgegentic**. Existing installed bootstrap releases and their absolute-path approval records retain their original identifiers. Old Studio environment variables and Docker ownership labels remain readable for existing local state.
 
 From the repo root:
 
 ```sh
-./forgentic dev
+./forgegentic dev
 ```
 
 Open the loopback URL printed by Vite and choose **Add workspace**. The launcher permits the current Git repository, builds a checkout-local engine, and keeps its durable state outside the repository. One studio process owns that private state directory. The capability is loopback-only. Write requests must use the same origin and a JSON content type. Every discovery task is limited to one attempt, 300 seconds, one output file and a checked result schema. The app re-reads scheduler state to recover discovery results after a browser or app restart while the installed scheduler continues independently. The per-run directories preserve worker output and acceptance evidence.
@@ -18,7 +20,7 @@ Product Studio dispatches discovery only. It does not create engineering plans, 
 
 ## Implementation evidence
 
-Stable Forgentic ran the Product Studio UI and durable store tasks in parallel in `runs/lifecycle-intake.WdTSQm`. The UI passed. The store was rejected because the worker selected an unexpected filename. Forgentic reran the task with the exact path in `runs/lifecycle-store-retry.59vW2d` and the candidate passed. The coordinator assembled the accepted outputs, wired the existing shell and stable-engine discovery bridge, and added bounded input checks, result revalidation, and clarification version binding. The v0.1.0 binaries and pilot destination were untouched by this work.
+Stable Forgegentic ran the Product Studio UI and durable store tasks in parallel in `runs/lifecycle-intake.WdTSQm`. The UI passed. The store was rejected because the worker selected an unexpected filename. Forgegentic reran the task with the exact path in `runs/lifecycle-store-retry.59vW2d` and the candidate passed. The coordinator assembled the accepted outputs, wired the existing shell and stable-engine discovery bridge, and added bounded input checks, result revalidation, and clarification version binding. The v0.1.0 binaries and pilot destination were untouched by this work.
 
 The live registration and idea submission originated in browser controls. The candidate reused the existing Git source and installed scheduler. Product and idea state are outside the repo in `lifecycle-studio/studio.json`.
 
@@ -26,18 +28,18 @@ Discovery run `27f38440-7067-4220-b4a8-9ca06644f377` passed on its first attempt
 
 ## Live workspace views
 
-The workspace opens on **Overview** with real delivery and approval records. **Features** tracks functionality independently of ideas, and **Work** keeps the delivery stages. Feature retirement changes the catalogue and leaves the running release unchanged. In **Settings**, archive a workspace to remove it from the sidebar. Restore or delete it in **Forgentic settings**. Deletion requires its exact name and a workspace with no managed containers or pending deployment. Workspace records are removed without deleting its Git repository or run artifacts.
+The workspace opens on **Overview** with real delivery and approval records. **Features** tracks functionality independently of ideas, and **Work** keeps the delivery stages. Feature retirement changes the catalogue and leaves the running release unchanged. In **Settings**, archive a workspace to remove it from the sidebar. Restore or delete it in **Forgegentic settings**. Deletion requires its exact name and a workspace with no managed containers or pending deployment. Workspace records are removed without deleting its Git repository or run artifacts.
 
 After discovery passes and its questions have answers, open **Work → Prototype**. Generate a revision-bound interactive walkthrough from the recorded requirements, open it on its own page, and finish or cancel the test. Approval and change requests are tied to that revision. A requested change can be applied by revising the walkthrough steps. This is a real persisted walkthrough, not an implementation of the proposed feature or a general generated application.
 
 ### Release provider
 
-Run `FORGENTIC_STUDIO_DOCKER=1 ./forgentic dev` to enable Docker in the loopback studio with an operator-owned Docker context backed by a local Unix socket. Only explicitly registered local images are eligible. The image must carry a revision label matching a commit in the workspace repository. The deployment runs by image ID, not a mutable tag. The provider exposes the container on a loopback port with a resource limit and no credentials or workspace mounts configured by Forgentic. A vanilla browser preview and the production Docker workflow are separate.
+Run `FORGEGENTIC_STUDIO_DOCKER=1 ./forgegentic dev` to enable Docker in the loopback studio with an operator-owned Docker context backed by a local Unix socket. Only explicitly registered local images are eligible. The image must carry a revision label matching a commit in the workspace repository. The deployment runs by image ID, not a mutable tag. The provider exposes the container on a loopback port with a resource limit and no credentials or workspace mounts configured by Forgegentic. A vanilla browser preview and the production Docker workflow are separate.
 
-For an independently reviewed Forgentic UI revision, build a local static UI artifact:
+For an independently reviewed Forgegentic UI revision, build a local static UI artifact:
 
 ```sh
-sh deploy/local/build-ui.sh "$PWD" REVIEWED_GIT_REF forgentic-local:VERSION
+sh deploy/local/build-ui.sh "$PWD" REVIEWED_GIT_REF forgegentic-local:VERSION
 ```
 
 That script archives the committed source and builds the static UI image. It requires Node 24, Go and local Docker. The static artifact includes an HTTP health endpoint and does not include the workspace service or a running Codex engine. For another application, register an existing local image whose `org.opencontainers.image.revision` label identifies its Git commit.
@@ -51,4 +53,4 @@ This slice does not automatically generate implementation plans, produce a gener
 
 ### Verification
 
-The Docker adapter was produced by the stable Forgentic sandboxed worker in `runs/workspace-releases.R0xVFi` and independently passed its scope and syntax checks. The coordinator assembled the real workspace UI and operations, reviewed the adapter, and restricted images declaring persistent volumes. Two images built from Forgentic source commits `7fab0b3` and `105da39` were tested, explicitly approved, and deployed into a disposable local workspace. Chrome drove the rollback to the first image, which returned HTTP 200. The disposable test and deployment containers were removed. The existing workspace and installed bootstrap releases were preserved.
+The Docker adapter was produced by the stable Forgegentic sandboxed worker in `runs/workspace-releases.R0xVFi` and independently passed its scope and syntax checks. The coordinator assembled the real workspace UI and operations, reviewed the adapter, and restricted images declaring persistent volumes. Two images built from Forgegentic source commits `7fab0b3` and `105da39` were tested, explicitly approved, and deployed into a disposable local workspace. Chrome drove the rollback to the first image, which returned HTTP 200. The disposable test and deployment containers were removed. The existing workspace and installed bootstrap releases were preserved.

@@ -128,9 +128,9 @@ fn commit(repo: &Path, tree: &str, parents: &[&str], message: &str) -> Result<St
     let mut cmd = git_at(repo);
     cmd.args([
         "-c",
-        "user.name=Forgentic",
+        "user.name=Forgegentic",
         "-c",
-        "user.email=forgentic@localhost",
+        "user.email=forgegentic@localhost",
         "commit-tree",
         tree,
     ]);
@@ -158,7 +158,7 @@ pub(crate) fn freeze(tree: &Path, base: &str, scope: &[String], task: &str) -> R
         tree,
         &hash,
         &[base],
-        &format!("Forgentic candidate: {task}"),
+        &format!("Forgegentic candidate: {task}"),
     )?;
     git(git_at(tree).args(["reset", "--mixed", &id]))?;
     Ok(Snapshot {
@@ -295,6 +295,7 @@ pub(crate) fn publish(
 ) -> Result<String> {
     let common =
         git(git_at(repo).args(["rev-parse", "--path-format=absolute", "--git-common-dir"]))?;
+    // Older installed schedulers must contend on the same publication lock.
     let locks = Path::new(&common).join("forgentic-locks");
     fs::create_dir_all(&locks)?;
     let lock = OpenOptions::new()

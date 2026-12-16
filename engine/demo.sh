@@ -36,10 +36,10 @@ for name in names:
         "attempts": 1,
         "timeout_secs": 120,
     })
-if model := os.environ.get("FORGENTIC_CODEX_MODEL"):
+if model := os.environ.get("FORGEGENTIC_CODEX_MODEL"):
     for task in tasks:
         task["model"] = model
 Path(plan_file).write_text(json.dumps({"parallelism": len(tasks), "tasks": tasks}))
 PY
 
-exec "${FORGENTIC_DEMO_BIN:-$engine/target/debug/forgentic}" run "$repo" "$root/plan.json" "$root"
+exec "${FORGEGENTIC_DEMO_BIN:-$engine/target/debug/forgegentic}" run "$repo" "$root/plan.json" "$root"

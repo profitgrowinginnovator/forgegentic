@@ -1,4 +1,4 @@
-# Forgentic v1 wire contract
+# Forgegentic v1 wire contract
 
 ## Request
 

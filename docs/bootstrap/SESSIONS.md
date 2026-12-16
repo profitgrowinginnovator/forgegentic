@@ -3,7 +3,7 @@
 The coordinator creates the worktrees under the primary repository's ignored `.worktrees/` directory. Open each worktree directly in a separate VS Code window:
 
 ```sh
-cd /Users/maarten/Documents/GitHub/forgentic
+cd /Users/maarten/Documents/GitHub/forgegentic
 git worktree list
 code --new-window "$PWD/.worktrees/track-a"
 code --new-window "$PWD/.worktrees/track-b"

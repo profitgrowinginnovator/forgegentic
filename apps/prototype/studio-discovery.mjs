@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 
 const exec = promisify(execFile)
 const verifier = fileURLToPath(new URL('./studio-verify.mjs', import.meta.url))
-const discoveryFile = 'forgentic-discovery.json'
+const discoveryFile = 'forgegentic-discovery.json'
 const budgetSeconds = 300
 
 export async function startDiscovery({ engine, stateRoot, idea, product, runId }) {
@@ -20,7 +20,7 @@ export async function startDiscovery({ engine, stateRoot, idea, product, runId }
       acceptance: [process.execPath, verifier, discoveryFile],
       prompt: [
         'Act as a product discovery analyst. Read the committed repository to understand this product.',
-        'Write only forgentic-discovery.json at the checkout root and leave it uncommitted.',
+        'Write only forgegentic-discovery.json at the checkout root and leave it uncommitted.',
         'The output must be an object with exactly four arrays of concise strings:',
         'requirements, assumptions, questions, and acceptance. Include at least one requirement,',
         'one meaningful clarification question, and one independently testable acceptance criterion.',

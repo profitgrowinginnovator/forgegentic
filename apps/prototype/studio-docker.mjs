@@ -4,8 +4,8 @@ import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
 const imageIdPattern = /^sha256:[a-f0-9]{64}$/;
 const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-const productLabel = 'io.forgentic.studio.product';
-const deploymentLabel = 'io.forgentic.studio.deployment';
+const productLabel = 'io.forgegentic.studio.product';
+const deploymentLabel = 'io.forgegentic.studio.deployment';
 
 async function docker(args) {
   let endpoint = process.env.DOCKER_CONTEXT ? undefined : process.env.DOCKER_HOST;
@@ -56,7 +56,7 @@ function studioName(productId, id) {
       || typeof id !== 'string' || !uuidPattern.test(id)) {
     throw new TypeError('Expected UUIDs for productId and id');
   }
-  return `forgentic-studio-${id.toLowerCase()}`;
+  return `forgegentic-studio-${id.toLowerCase()}`;
 }
 
 function validatePort(port) {
@@ -66,14 +66,19 @@ function validatePort(port) {
 }
 
 async function ownedContainer(name, productId, id) {
-  const container = await inspect('container', name);
+  const current = await inspect('container', name);
+  const legacyName = `forgentic-studio-${id.toLowerCase()}`;
+  const container = current ?? await inspect('container', legacyName);
   if (!container) return null;
 
   const labels = container.Config?.Labels;
-  if (container.Name !== `/${name}` || labels?.[productLabel] !== productId
-      || labels?.[deploymentLabel] !== id
+  const expectedName = current ? name : legacyName;
+  const requiredProduct = current ? productLabel : 'io.forgentic.studio.product';
+  const requiredDeployment = current ? deploymentLabel : 'io.forgentic.studio.deployment';
+  if (container.Name !== `/${expectedName}` || labels?.[requiredProduct] !== productId
+      || labels?.[requiredDeployment] !== id
       || typeof container.Id !== 'string' || !/^[a-f0-9]{64}$/.test(container.Id)) {
-    throw new Error(`Docker container ownership mismatch for ${name}`);
+    throw new Error(`Docker container ownership mismatch for ${expectedName}`);
   }
   return container;
 }

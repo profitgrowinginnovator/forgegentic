@@ -20,7 +20,7 @@ it('opens a real workspace with no example content or invented deployment', asyn
   expect(screen.getByText('No release is running.')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'New idea' })).toBeTruthy()
   expect(screen.queryByText('Release example')).toBeNull()
-  expect(screen.queryByText('Forgentic builds itself')).toBeNull()
+  expect(screen.queryByText('Forgegentic builds itself')).toBeNull()
 })
 
 it('surfaces the service setup message when the deployed UI has no backend', async () => {

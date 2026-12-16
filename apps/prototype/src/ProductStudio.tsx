@@ -114,7 +114,7 @@ function StagePanel({ idea, product, busy, mutate }: {
         <h3>Discovery</h3>
         <p role="status">{ideaStatus(idea)}{discovery && <> · Run <code>{discovery.runId}</code></>}</p>
         {discovery?.error && <p className="error">{discovery.error}</p>}
-        {active && <p>Forgentic is examining the repository and drafting requirements.</p>}
+        {active && <p>Forgegentic is examining the repository and drafting requirements.</p>}
         {!stopped && !active && (!result || Boolean(idea.answers?.length)) &&
           <button className="button primary" disabled={busy} onClick={() => void mutate({ action: 'discover', ideaId: idea.id })}>{discoveryAction}</button>}
         {result && <>
@@ -272,7 +272,7 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
   if (globalSettings) {
     const archived = studio?.products.filter(item => item.archivedAt) ?? []
     return <main className="studio-page">
-      <div className="page-heading"><div><h1>Forgentic settings</h1><p>Manage archived workspaces.</p></div></div>
+      <div className="page-heading"><div><h1>Forgegentic settings</h1><p>Manage archived workspaces.</p></div></div>
       {error && <p className="error" role="alert">{error}</p>}
       <section className="wp-panel">
         <div className="wp-panel-head"><h2>Archived workspaces ({archived.length})</h2></div>
@@ -285,7 +285,7 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
             event.preventDefault()
             if (await mutate({ action: 'delete-workspace', productId: item.id, confirmation })) setTarget(undefined)
           }}>
-            <p>This removes workspace records from Forgentic. The Git repository and run artifacts are kept.</p>
+            <p>This removes workspace records from Forgegentic. The Git repository and run artifacts are kept.</p>
             <label>Type {item.name} to confirm<input required value={confirmation} onChange={event => setConfirmation(event.target.value)} /></label>
             <div className="actions"><button type="button" className="button" onClick={() => setTarget(undefined)}>Cancel</button>
               <button className="button studio-stop" disabled={busy || confirmation !== item.name}>Confirm delete</button></div>
@@ -388,11 +388,11 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
       {view === 'Releases & environments' && <StudioReleasePanel product={product} ideas={ideas} docker={Boolean(studio?.docker)} busy={busy} mutate={mutate} />}
       {view === 'Settings' && <section className="wp-panel">
         <div className="wp-panel-head"><h2>Workspace settings</h2></div>
-        <div className="wp-settings-row"><div><h3>Archive workspace</h3><p>Move this workspace to Forgentic settings. Its records and deployments are retained.</p></div>
+        <div className="wp-settings-row"><div><h3>Archive workspace</h3><p>Move this workspace to Forgegentic settings. Its records and deployments are retained.</p></div>
           {!archive ? <button className="wp-button" onClick={() => setArchive(true)}>Archive workspace</button> : <div className="actions">
             <button className="button" onClick={() => setArchive(false)}>Cancel</button>
             <button className="button primary" disabled={busy} onClick={async () => {
-              if (await mutate({ action: 'archive-workspace', productId: product.id })) location.assign('/?settings=forgentic')
+              if (await mutate({ action: 'archive-workspace', productId: product.id })) location.assign('/?settings=forgegentic')
             }}>Confirm archive</button>
           </div>}
         </div>

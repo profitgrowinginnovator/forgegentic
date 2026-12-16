@@ -1,4 +1,4 @@
-# Forgentic manages Forgentic
+# Forgegentic manages Forgegentic
 
 ## Current boundary
 
@@ -14,7 +14,7 @@ The bootstrap destination is currently `pilot/v0.1.1` at `80c34cd`. Wire and Bro
 
 ## Proposed first feature
 
-An operator registers Forgentic and submits an idea for turning a local candidate release health failure into a tracked engineering request. Discovery asks which signal qualifies as unhealthy and what remediation is permitted. The approved interactive revision shows the local release, its real health evidence, the incident, and the linked request. The first controlled failure stops only the candidate container. The operator can follow the incident into a corrective request and see evidence that rollback or repair restored health. The feature and workflow details are pending a human decision.
+An operator registers Forgegentic and submits an idea for turning a local candidate release health failure into a tracked engineering request. Discovery asks which signal qualifies as unhealthy and what remediation is permitted. The approved interactive revision shows the local release, its real health evidence, the incident, and the linked request. The first controlled failure stops only the candidate container. The operator can follow the incident into a corrective request and see evidence that rollback or repair restored health. The feature and workflow details are pending a human decision.
 
 ## Draft engineering mandate
 
@@ -22,8 +22,8 @@ The unit of authorization is a versioned mandate bound to the managed repository
 
 | Control | Proposed boundary |
 | --- | --- |
-| Product | Forgentic's local walking skeleton and the single feature above. Existing Track A navigation and review layout remain the reference. |
-| Repository | This local Forgentic repository. Source starts from the human-promoted stable bootstrap commit. Integrate only into a dedicated, unchecked `lifecycle/walking-skeleton` branch. No writes to `master`, remote branches, release tags or unrelated repositories. |
+| Product | Forgegentic's local walking skeleton and the single feature above. Existing Track A navigation and review layout remain the reference. |
+| Repository | This local Forgegentic repository. Source starts from the human-promoted stable bootstrap commit. Integrate only into a dedicated, unchecked `lifecycle/walking-skeleton` branch. No writes to `master`, remote branches, release tags or unrelated repositories. |
 | Allowed changes | Workspace lifecycle UI, managed-product state and discovery, native-plan translation, mandate enforcement, local packaging and local Docker provider, and tests for those features. Each executable task declares exact paths. No edits to sandbox policy, operator credentials, existing historical evidence or stable release contents. |
 | Engineering budget | At most three simultaneous workers, two attempts per task, 300 seconds per attempt, and 60 aggregate worker-minutes for the first slice. Escalate before increasing a bound. Model/token charges are not hard-capped by the bootstrap. |
 | Acceptance | Trusted checks live outside worker checkouts. Verify exact candidate scope, frozen commit and acceptance digest, required browser and engine tests, provider smoke checks, and destination snapshot before publishing. Require independent post-integration verification. A worker's completion message is never acceptance. |

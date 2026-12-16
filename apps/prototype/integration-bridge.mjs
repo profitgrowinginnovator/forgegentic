@@ -55,5 +55,5 @@ export function integrationBridge(executable, run) {
       }
     })
   }
-  return { name: 'forgentic-integration', configureServer: install, configurePreviewServer: install }
+  return { name: 'forgegentic-integration', configureServer: install, configurePreviewServer: install }
 }

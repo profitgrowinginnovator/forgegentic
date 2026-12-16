@@ -120,10 +120,10 @@ export default function IntegrationReview({ taskId }: { taskId: string | null })
           <h2 id="integration-decision">Integration decision</h2>
           {task.proposal && <><p>Expected destination head <code>{task.proposal.expected}</code></p>
             <p>Scope <code>{task.proposal.scope.join(', ')}</code></p>
-            <p>Approval permits Forgentic to publish this candidate to <code>{run?.branch}</code> after post-integration checks pass.</p></>}
+            <p>Approval permits Forgegentic to publish this candidate to <code>{run?.branch}</code> after post-integration checks pass.</p></>}
           {task.integration_error && <p role="alert">{task.integration_error}</p>}
           {task.decision && <p>Decision recorded: {task.decision.action}{task.decision.feedback && ` · ${task.decision.feedback}`}</p>}
-          {task.key === submittedKey && !task.decision && <p role="status">Decision recorded. Waiting for Forgentic.</p>}
+          {task.key === submittedKey && !task.decision && <p role="status">Decision recorded. Waiting for Forgegentic.</p>}
           {task.key && task.key !== submittedKey && !task.decision && !task.integration_error && <div className="gate-review">
             {rejecting ? <form onSubmit={event => { event.preventDefault(); if (feedback.trim()) void decide('reject') }}>
               <label htmlFor="integration-feedback">What needs to change?</label>

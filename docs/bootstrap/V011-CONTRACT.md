@@ -24,7 +24,7 @@
   authorizes a changed tuple. A passing acceptance result leaves the task awaiting integration.
 - The destination is an existing, dedicated local integration branch under `refs/heads/`.
   It must be unchecked out in every worktree. Prepare the proposed result in isolation and
-  fail closed if the destination is checked out. Forgentic uses a repository-scoped branch lock
+  fail closed if the destination is checked out. Forgegentic uses a repository-scoped branch lock
   and rechecks checkout state before the compare-and-swap. Keep unrelated Git checkouts of the
   destination out of the operator workflow during publication.
 - Prepare a merge commit from the approved head and frozen candidate. Require the resulting

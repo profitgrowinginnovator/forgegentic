@@ -26,7 +26,7 @@ All commands must exit 0. CLI integration tests must read each shared golden cas
 A reviewer can also exercise the built executable directly:
 
 ```sh
-printf '%s\n' '{"version":1,"workflow":{"steps":[{"id":"review","kind":"approval","dependsOn":[]}]},"decisions":{}}' | engine/target/debug/forgentic
+printf '%s\n' '{"version":1,"workflow":{"steps":[{"id":"review","kind":"approval","dependsOn":[]}]},"decisions":{}}' | engine/target/debug/forgegentic
 ```
 
 Expect exit 0 and a `waiting` result with one `awaiting_approval` step and its event at sequence 1. This executable path assumes Cargo's default target directory.

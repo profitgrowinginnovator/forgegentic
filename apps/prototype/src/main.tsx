@@ -12,7 +12,7 @@ import './workspace.css'
 
 const options = new URLSearchParams(location.search)
 const workspace = options.get('workspace')
-const globalSettings = options.get('settings') === 'forgentic'
+const globalSettings = ['forgegentic', 'forgentic'].includes(options.get('settings') ?? '')
 const review = options.get('review')
 
 function Root() {

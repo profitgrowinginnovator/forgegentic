@@ -5,7 +5,7 @@ use std::{
 };
 
 fn cli(input: &[u8], code: i32) -> (Value, Vec<u8>) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_forgentic"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_forgegentic"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -35,7 +35,7 @@ fn all_shared_cases_match_library_and_actual_cli() {
         let code = case["exitCode"].as_i64().unwrap() as i32;
         let (response, stdout) = cli(&bytes, code);
         assert_eq!(&response, expected, "{}", case["name"]);
-        assert_eq!(&forgentic::evaluate(request), expected);
+        assert_eq!(&forgegentic::evaluate(request), expected);
         assert_eq!(cli(&bytes, code).1, stdout);
     }
 }

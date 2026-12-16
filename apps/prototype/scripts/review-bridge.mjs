@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
-const url = new URL('/api/v1/evaluate', process.env.FORGENTIC_URL ?? 'http://127.0.0.1:5173')
+const url = new URL('/api/v1/evaluate', process.env.FORGEGENTIC_URL ?? 'http://127.0.0.1:5173')
 const cases = JSON.parse(await readFile(new URL('../../../contracts/v1/cases.json', import.meta.url)))
 for (const { name, request, response: expected, exitCode } of cases) {
   const response = await fetch(url, { method: 'POST', body: JSON.stringify(request) })

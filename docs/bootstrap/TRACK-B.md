@@ -2,7 +2,7 @@
 
 Use branch `track-b/engine`. Write only under `engine/`. Read the [v1 contract](../../contracts/v1/README.md), [golden cases](../../contracts/v1/cases.json), and [Track B acceptance](ACCEPTANCE.md#track-b). Track A is independent and its tooling is unnecessary.
 
-Use the existing Rust 2024 crate and retain the executable name `forgentic`. Add the library target to the same crate. Use stable Rust, record the version verified, and commit the crate's Cargo.lock.
+Use the existing Rust 2024 crate and retain the executable name `forgegentic`. Add the library target to the same crate. Use stable Rust, record the version verified, and commit the crate's Cargo.lock.
 
 - Expose a pure library evaluator for structured requests. Keep parsing and process I/O at the wire boundary. Use an input representation that preserves enough type information to follow the contract's validation phases.
 - Replace the starter main with the one-shot CLI from the contract. Reject malformed input and duplicate JSON members as specified. Keep stdout machine-readable on both success and failure.

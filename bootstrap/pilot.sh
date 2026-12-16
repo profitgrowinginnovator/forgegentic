@@ -21,8 +21,8 @@ test -z "$(git -C "$repo" status --porcelain)"
 mkdir "$run"
 set -- "$release/controls/prepare.py" --baseline "$baseline" --approved pilot-launch \
   --task pilot-sql --task pilot-wire --task pilot-browser --output "$run/plan.json"
-if [ -n "${FORGENTIC_CODEX_MODEL:-}" ]; then
-  set -- "$@" --model "$FORGENTIC_CODEX_MODEL"
+if [ -n "${FORGEGENTIC_CODEX_MODEL:-}" ]; then
+  set -- "$@" --model "$FORGEGENTIC_CODEX_MODEL"
 fi
 python3 "$@"
-exec "$release/bin/forgentic" run "$repo" "$run/plan.json" "$run/state"
+exec "$release/bin/forgegentic" run "$repo" "$run/plan.json" "$run/state"

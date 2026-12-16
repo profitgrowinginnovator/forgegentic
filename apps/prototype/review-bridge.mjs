@@ -144,5 +144,5 @@ export function reviewBridge(runDirectory) {
       }
     })
   }
-  return { name: 'forgentic-candidate-review', configureServer: install, configurePreviewServer: install }
+  return { name: 'forgegentic-candidate-review', configureServer: install, configurePreviewServer: install }
 }

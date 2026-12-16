@@ -8,7 +8,7 @@ fi
 repo=$(git -C "$1" rev-parse --show-toplevel)
 revision=$(git -C "$repo" rev-parse --verify "$2^{commit}")
 recipe=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-if [ -n "${FORGENTIC_IMAGE_ARCH:-}" ]; then arch=$FORGENTIC_IMAGE_ARCH
+if [ -n "${FORGEGENTIC_IMAGE_ARCH:-}" ]; then arch=$FORGEGENTIC_IMAGE_ARCH
 else
 case "$(docker info --format '{{.Architecture}}')" in
   aarch64|arm64) arch=arm64 ;;
@@ -17,7 +17,7 @@ case "$(docker info --format '{{.Architecture}}')" in
 esac
 fi
 case "$arch" in amd64|arm64) ;; *) echo "Unsupported target architecture" >&2; exit 2;; esac
-base=${FORGENTIC_IMAGE_BASE:-scratch}
+base=${FORGEGENTIC_IMAGE_BASE:-scratch}
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 mkdir "$scratch/source" "$scratch/image"

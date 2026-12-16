@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local and Cloud Run entry points for Forgentic."""
+"""Local and Cloud Run entry points for Forgegentic."""
 
 import argparse
 from contextlib import contextmanager
@@ -20,8 +20,14 @@ import uuid
 ROOT = Path(__file__).resolve().parent
 STUDIO = ROOT / "apps" / "prototype"
 OWNER = hashlib.sha256(os.fsencode(ROOT)).hexdigest()[:24]
-STATE = Path(os.environ.get("FORGENTIC_HOME",
-                           Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state")) / "forgentic")).expanduser().resolve() / OWNER
+LEGACY_ROOT = ROOT.with_name("forgentic")
+LEGACY_OWNER = hashlib.sha256(os.fsencode(LEGACY_ROOT)).hexdigest()[:24]
+STATE_HOME = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state"))
+CONFIGURED_HOME = os.environ.get("FORGEGENTIC_HOME", os.environ.get("FORGENTIC_HOME"))
+STATE = Path(CONFIGURED_HOME or STATE_HOME / "forgegentic").expanduser().resolve() / OWNER
+LEGACY_STATE = Path(CONFIGURED_HOME or STATE_HOME / "forgentic").expanduser().resolve() / LEGACY_OWNER
+if not STATE.exists() and LEGACY_STATE.is_dir():
+    STATE = LEGACY_STATE
 DEPLOYMENT = STATE / "cloud-run.json"
 NOT_FOUND = re.compile(r"\bNOT_FOUND\b|Cannot find service \[|(?:^|\s)(?:repository|service) .* (?:was not found|does not exist)\b", re.I)
 
@@ -38,7 +44,7 @@ def lock(name):
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as error:
             if error.errno in (errno.EACCES, errno.EAGAIN):
-                raise ValueError("A Forgentic operation is already running for this checkout.") from error
+                raise ValueError("A Forgegentic operation is already running for this checkout.") from error
             raise
         yield handle
 
@@ -49,25 +55,26 @@ def dev(args):
             raise ValueError(f"Install {name} and put it on PATH before starting development.")
     node = command(["node", "--version"], capture_output=True, text=True).stdout.strip()
     if not node.startswith("v24."):
-        raise ValueError("Forgentic development requires Node.js 24.")
+        raise ValueError("Forgegentic development requires Node.js 24.")
     with lock("dev.lock") as handle:
         env = os.environ.copy()
         target = STATE / "target"
-        engine = target / "debug" / "forgentic"
+        engine = target / "debug" / "forgegentic"
         command(["cargo", "build", "--locked", "--manifest-path", ROOT / "engine/Cargo.toml",
                  "--target-dir", target])
-        marker = STUDIO / "node_modules/.forgentic-lock"
+        marker = STUDIO / "node_modules/.forgegentic-lock"
         digest = hashlib.sha256((STUDIO / "package-lock.json").read_bytes()).hexdigest()
         if (not marker.is_file() or marker.read_text() != digest
                 or not (STUDIO / "node_modules/.bin/vite").is_file()):
             command(["npm", "ci", "--ignore-scripts"], cwd=STUDIO)
             marker.write_text(digest)
-        env.update(FORGENTIC_ENGINE=str(engine), FORGENTIC_STUDIO_ENGINE=str(engine),
-                   FORGENTIC_STUDIO_ROOT=str(STATE / "studio"),
-                   FORGENTIC_STUDIO_REPOSITORY=str(ROOT))
+        env.update(FORGEGENTIC_ENGINE=str(engine), FORGEGENTIC_STUDIO_ENGINE=str(engine),
+                   FORGEGENTIC_STUDIO_ROOT=str(STATE / "studio"),
+                   FORGEGENTIC_STUDIO_REPOSITORY=str(ROOT))
         # The development checkout owns the workspace allowlist and its state.
-        for key in ("FORGENTIC_STUDIO_REPOSITORIES", "FORGENTIC_REVIEW_RUN", "FORGENTIC_INTEGRATION_RUN"):
-            env.pop(key, None)
+        for prefix in ("FORGEGENTIC_", "FORGENTIC_"):
+            for suffix in ("STUDIO_REPOSITORIES", "REVIEW_RUN", "INTEGRATION_RUN"):
+                env.pop(prefix + suffix, None)
         print(f"Development state: {STATE / 'studio'}", flush=True)
         os.chdir(STUDIO)
         os.set_inheritable(handle.fileno(), True)
@@ -75,7 +82,7 @@ def dev(args):
                             "--port", str(args.port)], env)
 
 
-def config_from(path):
+def config_from(path, legacy=False):
     path = path.expanduser().resolve(strict=True)
     data = json.loads(path.read_text())
     if not isinstance(data, dict):
@@ -97,8 +104,8 @@ def config_from(path):
     config = {
         "project": options.get("project", data.get("project_id")),
         "region": options.get("region", "us-central1"),
-        "service": options.get("service", "forgentic"),
-        "registry": options.get("registry", "forgentic"),
+        "service": options.get("service", "forgentic" if legacy else "forgegentic"),
+        "registry": options.get("registry", "forgentic" if legacy else "forgegentic"),
         "source_ref": options.get("source_ref", "HEAD"),
         "studio_url": options.get("studio_url", ""),
     }
@@ -122,7 +129,7 @@ def config_from(path):
 
 @contextmanager
 def cloud(credential):
-    with TemporaryDirectory(prefix="forgentic-cloud-") as tmp:
+    with TemporaryDirectory(prefix="forgegentic-cloud-") as tmp:
         env = os.environ.copy()
         for key in list(env):
             if key.startswith("CLOUDSDK_") or key in ("GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_PROJECT"):
@@ -147,8 +154,12 @@ def lookup(env, *args):
 
 
 def owner_of(env, config):
-    return lookup(env, "run", "services", "describe", config["service"], "--project", config["project"],
-                  "--region", config["region"], "--format=value(metadata.labels.forgentic-owner)")
+    labels = lookup(env, "run", "services", "describe", config["service"], "--project", config["project"],
+                    "--region", config["region"], "--format=json(metadata.labels)")
+    if labels is None:
+        return None
+    names = json.loads(labels).get("metadata", {}).get("labels", {})
+    return names.get("forgegentic-owner") or names.get("forgentic-owner", "")
 
 
 def remember(record):
@@ -166,10 +177,12 @@ def deploy(args):
     path, credential, config = config_from(args.config or Path("gcp-config.json"))
     target = {key: config[key] for key in ("project", "region", "service")}
     with lock("cloud-run.lock"), cloud(credential) as (env, tmp):
-        if DEPLOYMENT.exists() and json.loads(DEPLOYMENT.read_text())["target"] != target:
+        previous = json.loads(DEPLOYMENT.read_text()) if DEPLOYMENT.exists() else None
+        if previous and previous["target"] != target:
             raise ValueError("Undeploy the recorded service before switching this checkout to another destination.")
         owner = owner_of(env, config)
-        if owner is not None and owner != OWNER:
+        allowed = {OWNER, previous.get("owner", LEGACY_OWNER)} if previous else {OWNER}
+        if owner is not None and owner not in allowed:
             raise ValueError("A Cloud Run service already uses that name and belongs to a different deployment.")
         registry = config["registry"]
         project, region = config["project"], config["region"]
@@ -184,8 +197,8 @@ def deploy(args):
         image = f"{image_repo}:{revision[:12]}-{uuid.uuid4().hex[:12]}"
         # Build with the normal Docker context. Registry credentials only exist for the push.
         command(["sh", ROOT / "deploy/local/build-ui.sh", ROOT, revision, image],
-                env={**os.environ, "FORGENTIC_IMAGE_ARCH": "amd64",
-                     "FORGENTIC_IMAGE_BASE": "gcr.io/distroless/static-debian12:nonroot"})
+                env={**os.environ, "FORGEGENTIC_IMAGE_ARCH": "amd64",
+                     "FORGEGENTIC_IMAGE_BASE": "gcr.io/distroless/static-debian12:nonroot"})
         endpoint = os.environ.get("DOCKER_HOST") if not os.environ.get("DOCKER_CONTEXT") else None
         if not endpoint:
             endpoint = command(["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
@@ -200,16 +213,17 @@ def deploy(args):
         digests = re.findall(r"digest: (sha256:[0-9a-f]{64})", push.stdout)
         if not digests:
             raise RuntimeError("Docker did not report the pushed image digest.")
-        record = {"target": target, "config": str(path)}
+        record = {"target": target, "config": str(path), "owner": owner or OWNER}
         remember(record)
         upstream = config["studio_url"]
-        settings = (f"--update-env-vars=FORGENTIC_STUDIO_UPSTREAM={upstream}" if upstream
-                    else "--remove-env-vars=FORGENTIC_STUDIO_UPSTREAM")
+        settings = (f"--update-env-vars=FORGEGENTIC_STUDIO_UPSTREAM={upstream}" if upstream
+                    else "--remove-env-vars=FORGEGENTIC_STUDIO_UPSTREAM")
         gcloud(env, "run", "deploy", config["service"], "--project", project, "--region", region,
                "--image", f"{image_repo}@{digests[-1]}", "--port", "8080", "--scaling=auto",
                f"--min={args.min}", f"--max={args.max if args.max is not None else 0}",
                "--min-instances=default", "--max-instances=default", "--no-allow-unauthenticated",
-               "--invoker-iam-check", f"--update-labels=forgentic-owner={OWNER}", settings)
+               "--invoker-iam-check", f"--update-labels=forgegentic-owner={OWNER}", settings)
+        remember({**record, "owner": OWNER})
 
 
 def undeploy(args):
@@ -218,13 +232,16 @@ def undeploy(args):
             print("No Cloud Run deployment recorded for this checkout.")
             return
         record = json.loads(DEPLOYMENT.read_text())
-        _, credential, config = config_from(args.config or Path(record["config"]))
+        path = args.config or Path(record["config"])
+        if not path.exists() and path.is_relative_to(LEGACY_ROOT):
+            path = ROOT / path.relative_to(LEGACY_ROOT)
+        _, credential, config = config_from(path, legacy=record["target"]["service"] == "forgentic")
         if any(config[key] != value for key, value in record["target"].items()):
             raise ValueError("The config does not identify the recorded deployment.")
         with cloud(credential) as (env, _):
             owner = owner_of(env, config)
             if owner is not None:
-                if owner != OWNER:
+                if owner not in {OWNER, record.get("owner", LEGACY_OWNER)}:
                     raise ValueError("The service ownership label changed. The service was not removed.")
                 gcloud(env, "run", "services", "delete", config["service"],
                        "--project", config["project"], "--region", config["region"])
@@ -257,7 +274,7 @@ def main():
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
         # Do not print subprocess arguments that might include a credential path or token.
         detail = f"{error.cmd[0]} exited with status {error.returncode}" if isinstance(error, subprocess.CalledProcessError) else str(error)
-        parser.exit(1, f"forgentic: {detail}\n")
+        parser.exit(1, f"forgegentic: {detail}\n")
     except KeyboardInterrupt:
         parser.exit(130)
 

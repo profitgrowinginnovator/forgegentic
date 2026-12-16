@@ -17,14 +17,14 @@ func studioHandler(address string) http.Handler {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_ = json.NewEncoder(w).Encode(map[string]string{
-				"error": "Connect a product studio backend to this deployment, or run ./forgentic dev for a local workspace.",
+				"error": "Connect a product studio backend to this deployment, or run ./forgegentic dev for a local workspace.",
 			})
 		})
 	}
 	target, err := url.Parse(address)
 	if err != nil || target.Scheme != "https" || target.Host == "" || target.User != nil ||
 		(target.Path != "" && target.Path != "/") || target.RawQuery != "" || target.Fragment != "" {
-		log.Fatal("FORGENTIC_STUDIO_UPSTREAM must be an HTTPS origin")
+		log.Fatal("FORGEGENTIC_STUDIO_UPSTREAM must be an HTTPS origin")
 	}
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(request *httputil.ProxyRequest) {
@@ -80,7 +80,7 @@ func main() {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("healthy\n"))
 	})
-	mux.Handle("/api/v1/studio", studioHandler(os.Getenv("FORGENTIC_STUDIO_UPSTREAM")))
+	mux.Handle("/api/v1/studio", studioHandler(os.Getenv("FORGEGENTIC_STUDIO_UPSTREAM")))
 	mux.HandleFunc("/api/", http.NotFound)
 	mux.Handle("/", http.FileServer(http.Dir("/site")))
 	server := &http.Server{Addr: ":" + port, Handler: mux, ReadHeaderTimeout: 5 * time.Second}

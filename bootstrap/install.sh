@@ -14,14 +14,16 @@ case "$destination" in "$repo"|"$repo"/*) echo "Install outside the repository" 
 test ! -e "$destination"
 test "$(rustc --version | cut -d ' ' -f 2)" = 1.96.0
 
-staging=$(mktemp -d "$destination_parent/.forgentic-v0.1.XXXXXX")
+staging=$(mktemp -d "$destination_parent/.forgegentic-v0.1.XXXXXX")
 trap 'rm -rf "$staging"' EXIT
 mkdir "$staging/source" "$staging/release" "$staging/release/bin"
 git -C "$repo" archive --format=tar --output="$staging/source.tar" "$commit"
 tar -xf "$staging/source.tar" -C "$staging/source"
 export CARGO_TARGET_DIR="$staging/target"
 cargo build --manifest-path "$staging/source/engine/Cargo.toml" --release --locked
-install -m 555 "$CARGO_TARGET_DIR/release/forgentic" "$staging/release/bin/forgentic"
+binary=$(sed -n 's/^name = "\([^"]*\)"$/\1/p' "$staging/source/engine/Cargo.toml" | head -n 1)
+case "$binary" in forgegentic|forgentic) ;; *) echo 'Unexpected release binary' >&2; exit 2 ;; esac
+install -m 555 "$CARGO_TARGET_DIR/release/$binary" "$staging/release/bin/$binary"
 cp -R "$staging/source/bootstrap" "$staging/release/controls"
 cp "$staging/source/engine/demo.sh" "$staging/source/engine/demo_check.py" "$staging/release/controls/"
 {
@@ -34,6 +36,6 @@ cp "$staging/source/engine/demo.sh" "$staging/source/engine/demo_check.py" "$sta
 } > "$staging/release/RELEASE"
 (
   cd "$staging/release"
-  shasum -a 256 RELEASE bin/forgentic controls/* > SHA256SUMS
+  shasum -a 256 RELEASE "bin/$binary" controls/* > SHA256SUMS
 )
 mv "$staging/release" "$destination"
