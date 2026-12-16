@@ -7,16 +7,10 @@ Product workspaces are the first live slice of the [walking skeleton](WALKING-SK
 From the repo root:
 
 ```sh
-bootstrap_root="$HOME/Documents/GitHub/forgentic-bootstrap"
-export FORGENTIC_STUDIO_REPOSITORY="$PWD"
-export FORGENTIC_STUDIO_ROOT="$bootstrap_root/lifecycle-studio"
-export FORGENTIC_STUDIO_ENGINE="$bootstrap_root/lifecycle-workspaces/bin/forgentic"
-cd apps/prototype
-npm run build
-npm exec -- vite preview --host 127.0.0.1 --port 5185 --strictPort
+./forgentic dev
 ```
 
-Open `http://127.0.0.1:5185/` and choose **Add workspace**. Registration is limited to the configured repository. To permit more local repositories, set `FORGENTIC_STUDIO_REPOSITORIES` to a JSON array of absolute paths. One studio process owns the private state directory. The capability is loopback-only. Write requests must use the same origin and a JSON content type. Every discovery task is limited to one attempt, 300 seconds, one output file and a checked result schema. The app re-reads scheduler state to recover discovery results after a browser or app restart while the installed scheduler continues independently. The per-run directories preserve worker output and acceptance evidence.
+Open the loopback URL printed by Vite and choose **Add workspace**. The launcher permits the current Git repository, builds a checkout-local engine, and keeps its durable state outside the repository. One studio process owns that private state directory. The capability is loopback-only. Write requests must use the same origin and a JSON content type. Every discovery task is limited to one attempt, 300 seconds, one output file and a checked result schema. The app re-reads scheduler state to recover discovery results after a browser or app restart while the installed scheduler continues independently. The per-run directories preserve worker output and acceptance evidence.
 
 Use **Stop idea** to cancel active discovery and retain its history. **Rework idea** saves a revised brief and returns the idea to the first stage. Restarting discovery is an explicit action on that revised brief. Physical cancellation requires a workspace-capable engine built from this branch. The separate v0.1.0 bootstrap installation remains available.
 
@@ -38,7 +32,7 @@ After discovery passes and its questions have answers, open **Work → Prototype
 
 ### Release provider
 
-Set `FORGENTIC_STUDIO_DOCKER=1` when starting the loopback studio with an operator-owned Docker context backed by a local Unix socket. Only explicitly registered local images are eligible. The image must carry a revision label matching a commit in the workspace repository. The deployment runs by image ID, not a mutable tag. The provider exposes the container on a loopback port with a resource limit and no credentials or workspace mounts configured by Forgentic. A vanilla browser preview and the production Docker workflow are separate.
+Run `FORGENTIC_STUDIO_DOCKER=1 ./forgentic dev` to enable Docker in the loopback studio with an operator-owned Docker context backed by a local Unix socket. Only explicitly registered local images are eligible. The image must carry a revision label matching a commit in the workspace repository. The deployment runs by image ID, not a mutable tag. The provider exposes the container on a loopback port with a resource limit and no credentials or workspace mounts configured by Forgentic. A vanilla browser preview and the production Docker workflow are separate.
 
 For an independently reviewed Forgentic UI revision, build a local static UI artifact:
 

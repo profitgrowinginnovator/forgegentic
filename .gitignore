@@ -1,3 +1,5 @@
 /.worktrees/
 
 /.bootstrap/
+
+/gcp-config.json

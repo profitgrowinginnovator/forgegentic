@@ -65,7 +65,7 @@ export default function IntegrationReview({ taskId }: { taskId: string | null })
       setBusy(false)
     }
   }
-  return <WorkspaceShell review onExample={() => location.assign('/?workflow=example')} onLifecycle={() => location.assign('/?workflow=lifecycle')}>
+  return <WorkspaceShell review>
     <main>
       <div className="page-heading"><div><h1>Integration review</h1>
         {run && <p>Destination <code>{run.branch}</code> in <code>{run.repository}</code></p>}</div></div>

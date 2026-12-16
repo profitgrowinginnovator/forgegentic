@@ -65,8 +65,7 @@ export default function RunReview({ task }: { task: string | null }) {
   const candidate = evidence?.candidate
   const status = evidence?.review?.decision === 'approve' ? 'Approved'
     : evidence?.review?.decision === 'request_changes' ? 'Changes requested' : 'Awaiting approval'
-  return <WorkspaceShell review onExample={() => location.assign('/?workflow=example')}
-    onLifecycle={() => location.assign('/?workflow=lifecycle')}>
+  return <WorkspaceShell review>
     <main>
       <div className="page-heading"><div>
         <h1>{candidate ? `Review ${candidate.id}` : 'Candidate review'}</h1>

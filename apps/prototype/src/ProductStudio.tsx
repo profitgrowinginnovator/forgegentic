@@ -234,13 +234,16 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
       let shouldPoll = false
       try {
         const response = await fetch(endpoint, { signal: controller.signal })
-        if (!response.ok) throw new Error('Workspace service is unavailable.')
+        if (!response.ok) {
+          const payload = await response.json().catch(() => null)
+          throw new Error(payload?.error || 'Workspace service is unavailable.')
+        }
         const data: Studio = await response.json()
         setStudio(data)
         updateNavigation?.(data.products)
         shouldPoll = data.ideas.some(item => item.discovery?.status === 'running')
-      } catch {
-        if (!controller.signal.aborted) setError('Workspace service is unavailable.')
+      } catch (error) {
+        if (!controller.signal.aborted) setError(error instanceof Error ? error.message : 'Workspace service is unavailable.')
       }
       if (shouldPoll && !controller.signal.aborted) timer = setTimeout(load, 1500)
     }
@@ -293,7 +296,7 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
   }
   return <main className="studio-page">
     <div className="page-heading"><div>
-      <h1>{product?.name ?? (studio ? 'Add workspace' : 'Workspaces')}</h1>
+      <h1>{product?.name ?? (studio?.products ? 'Add workspace' : 'Workspaces')}</h1>
       <p>{product ? <><GitBranch size={14} /> <code>{product.repository}</code></> : 'Choose a local Git repository for this workspace.'}</p>
     </div>{product && <button className="button primary" onClick={() => { setView('Work'); setNewIdea(true) }}><Plus size={16} /> New idea</button>}</div>
     {error && <p className="error" role="alert">{error}</p>}

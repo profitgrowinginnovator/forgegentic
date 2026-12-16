@@ -1,18 +1,9 @@
-import { Box, ChevronRight, ClipboardCheck, FolderGit2, GitBranch, Layers3, Plus, Settings2, Workflow as WorkflowIcon } from 'lucide-react'
+import { Box, ChevronRight, ClipboardCheck, FolderGit2, Layers3, Plus, Settings2 } from 'lucide-react'
 import { useContext } from 'react'
 import type { ReactNode } from 'react'
 import { StudioNavigation, workspaceUrl } from './studio-navigation'
 
-export default function WorkspaceShell({ children, review, studio, engine, selection, busy, onExample, onLifecycle }: {
-  children: ReactNode
-  review?: boolean
-  studio?: boolean
-  engine?: boolean
-  selection?: 'example' | 'lifecycle'
-  busy?: boolean
-  onExample: () => void
-  onLifecycle: () => void
-}) {
+export default function WorkspaceShell({ children, review = false }: { children: ReactNode; review?: boolean }) {
   const navigation = useContext(StudioNavigation)
   const currentWorkspace = navigation?.products.find(product => product.id === navigation.selected)
   return <div className="shell">
@@ -29,18 +20,15 @@ export default function WorkspaceShell({ children, review, studio, engine, selec
           <a href={workspaceUrl('new')} aria-current={navigation.selected === 'new' ? 'page' : undefined}
             className={navigation.selected === 'new' ? 'selected' : undefined}><Plus size={17} /> Add workspace</a>
         </div>}
-        <p className="nav-label">{navigation ? 'Examples' : 'Workspace'}</p>
-        <button className={selection === 'example' ? 'selected' : ''} aria-current={selection === 'example' ? 'page' : undefined} disabled={busy} onClick={onExample}><WorkflowIcon size={17} /> Release example</button>
-        <button className={selection === 'lifecycle' ? 'selected' : ''} aria-current={selection === 'lifecycle' ? 'page' : undefined} disabled={busy} onClick={onLifecycle}><GitBranch size={17} /> Forgentic builds itself</button>
         {review && <span className="workspace-current" aria-current="page"><ClipboardCheck size={17} /> Candidate review</span>}
       </nav>
       {navigation && <a className="studio-settings-link" href="/?settings=forgentic"><Settings2 size={16} /> Forgentic settings</a>}
-      <div className="environment"><span className="live-dot" /><div>{studio ? 'Local product studio' : review ? 'Local run' : engine ? 'Rust evaluator' : 'Local simulator'}<small>{review || studio ? 'Forgentic workspace' : 'Prototype workspace'}</small></div></div>
+      <div className="environment"><span className="live-dot" /><div>{review ? 'Candidate review' : 'Product studio'}</div></div>
     </aside>
     <div className="workspace">
       <header className="topbar">
-        <div className="breadcrumb"><span>Workspace</span><ChevronRight size={14} /><strong>{studio ? currentWorkspace?.name ?? 'Add workspace' : review ? 'Candidate review' : 'Workflow runs'}</strong></div>
-        <span className="mode"><Box size={14} />{studio ? 'Local studio' : review ? 'Completed run' : 'Simulated run'}</span>
+        <div className="breadcrumb"><span>Workspace</span><ChevronRight size={14} /><strong>{review ? 'Candidate review' : currentWorkspace?.name ?? 'Workspaces'}</strong></div>
+        <span className="mode"><Box size={14} />{review ? 'Run evidence' : 'Product studio'}</span>
       </header>
       {children}
     </div>
