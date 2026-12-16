@@ -1,0 +1,415 @@
+[
+  {
+    "name": "waiting",
+    "request": {
+      "version": 1,
+      "workflow": {
+        "steps": [
+          {
+            "id": "release",
+            "kind": "task",
+            "dependsOn": [
+              "gate"
+            ]
+          },
+          {
+            "id": "prepare",
+            "kind": "task",
+            "dependsOn": []
+          },
+          {
+            "id": "gate",
+            "kind": "approval",
+            "dependsOn": [
+              "prepare"
+            ]
+          },
+          {
+            "id": "audit",
+            "kind": "task",
+            "dependsOn": [
+              "release"
+            ]
+          },
+          {
+            "id": "inventory",
+            "kind": "task",
+            "dependsOn": []
+          }
+        ]
+      },
+      "decisions": {}
+    },
+    "response": {
+      "version": 1,
+      "status": "waiting",
+      "steps": [
+        {
+          "id": "release",
+          "state": "pending"
+        },
+        {
+          "id": "prepare",
+          "state": "succeeded"
+        },
+        {
+          "id": "gate",
+          "state": "awaiting_approval"
+        },
+        {
+          "id": "audit",
+          "state": "pending"
+        },
+        {
+          "id": "inventory",
+          "state": "succeeded"
+        }
+      ],
+      "events": [
+        {
+          "seq": 1,
+          "stepId": "prepare",
+          "state": "succeeded"
+        },
+        {
+          "seq": 2,
+          "stepId": "gate",
+          "state": "awaiting_approval"
+        },
+        {
+          "seq": 3,
+          "stepId": "inventory",
+          "state": "succeeded"
+        }
+      ]
+    },
+    "exitCode": 0
+  },
+  {
+    "name": "approve",
+    "request": {
+      "version": 1,
+      "workflow": {
+        "steps": [
+          {
+            "id": "release",
+            "kind": "task",
+            "dependsOn": [
+              "gate"
+            ]
+          },
+          {
+            "id": "prepare",
+            "kind": "task",
+            "dependsOn": []
+          },
+          {
+            "id": "gate",
+            "kind": "approval",
+            "dependsOn": [
+              "prepare"
+            ]
+          },
+          {
+            "id": "audit",
+            "kind": "task",
+            "dependsOn": [
+              "release"
+            ]
+          },
+          {
+            "id": "inventory",
+            "kind": "task",
+            "dependsOn": []
+          }
+        ]
+      },
+      "decisions": {
+        "gate": "approve"
+      }
+    },
+    "response": {
+      "version": 1,
+      "status": "completed",
+      "steps": [
+        {
+          "id": "release",
+          "state": "succeeded"
+        },
+        {
+          "id": "prepare",
+          "state": "succeeded"
+        },
+        {
+          "id": "gate",
+          "state": "succeeded"
+        },
+        {
+          "id": "audit",
+          "state": "succeeded"
+        },
+        {
+          "id": "inventory",
+          "state": "succeeded"
+        }
+      ],
+      "events": [
+        {
+          "seq": 1,
+          "stepId": "prepare",
+          "state": "succeeded"
+        },
+        {
+          "seq": 2,
+          "stepId": "gate",
+          "state": "succeeded"
+        },
+        {
+          "seq": 3,
+          "stepId": "release",
+          "state": "succeeded"
+        },
+        {
+          "seq": 4,
+          "stepId": "audit",
+          "state": "succeeded"
+        },
+        {
+          "seq": 5,
+          "stepId": "inventory",
+          "state": "succeeded"
+        }
+      ]
+    },
+    "exitCode": 0
+  },
+  {
+    "name": "reject",
+    "request": {
+      "version": 1,
+      "workflow": {
+        "steps": [
+          {
+            "id": "release",
+            "kind": "task",
+            "dependsOn": [
+              "gate"
+            ]
+          },
+          {
+            "id": "prepare",
+            "kind": "task",
+            "dependsOn": []
+          },
+          {
+            "id": "gate",
+            "kind": "approval",
+            "dependsOn": [
+              "prepare"
+            ]
+          },
+          {
+            "id": "audit",
+            "kind": "task",
+            "dependsOn": [
+              "release"
+            ]
+          },
+          {
+            "id": "inventory",
+            "kind": "task",
+            "dependsOn": []
+          }
+        ]
+      },
+      "decisions": {
+        "gate": "reject"
+      }
+    },
+    "response": {
+      "version": 1,
+      "status": "rejected",
+      "steps": [
+        {
+          "id": "release",
+          "state": "blocked"
+        },
+        {
+          "id": "prepare",
+          "state": "succeeded"
+        },
+        {
+          "id": "gate",
+          "state": "rejected"
+        },
+        {
+          "id": "audit",
+          "state": "blocked"
+        },
+        {
+          "id": "inventory",
+          "state": "succeeded"
+        }
+      ],
+      "events": [
+        {
+          "seq": 1,
+          "stepId": "prepare",
+          "state": "succeeded"
+        },
+        {
+          "seq": 2,
+          "stepId": "gate",
+          "state": "rejected"
+        },
+        {
+          "seq": 3,
+          "stepId": "release",
+          "state": "blocked"
+        },
+        {
+          "seq": 4,
+          "stepId": "audit",
+          "state": "blocked"
+        },
+        {
+          "seq": 5,
+          "stepId": "inventory",
+          "state": "succeeded"
+        }
+      ]
+    },
+    "exitCode": 0
+  },
+  {
+    "name": "cycle",
+    "request": {
+      "version": 1,
+      "workflow": {
+        "steps": [
+          {
+            "id": "a",
+            "kind": "task",
+            "dependsOn": [
+              "b"
+            ]
+          },
+          {
+            "id": "b",
+            "kind": "task",
+            "dependsOn": [
+              "a"
+            ]
+          }
+        ]
+      },
+      "decisions": {}
+    },
+    "response": {
+      "version": 1,
+      "error": {
+        "code": "INVALID_WORKFLOW"
+      }
+    },
+    "exitCode": 2
+  },
+  {
+    "name": "premature_decision",
+    "request": {
+      "version": 1,
+      "workflow": {
+        "steps": [
+          {
+            "id": "a",
+            "kind": "approval",
+            "dependsOn": []
+          },
+          {
+            "id": "b",
+            "kind": "approval",
+            "dependsOn": [
+              "a"
+            ]
+          }
+        ]
+      },
+      "decisions": {
+        "b": "approve"
+      }
+    },
+    "response": {
+      "version": 1,
+      "error": {
+        "code": "INVALID_DECISION"
+      }
+    },
+    "exitCode": 2
+  },
+  {
+    "name": "waiting_with_rejection",
+    "request": {
+      "version": 1,
+      "workflow": {
+        "steps": [
+          {
+            "id": "a",
+            "kind": "approval",
+            "dependsOn": []
+          },
+          {
+            "id": "b",
+            "kind": "approval",
+            "dependsOn": []
+          },
+          {
+            "id": "c",
+            "kind": "task",
+            "dependsOn": [
+              "a",
+              "b"
+            ]
+          }
+        ]
+      },
+      "decisions": {
+        "a": "reject"
+      }
+    },
+    "response": {
+      "version": 1,
+      "status": "waiting",
+      "steps": [
+        {
+          "id": "a",
+          "state": "rejected"
+        },
+        {
+          "id": "b",
+          "state": "awaiting_approval"
+        },
+        {
+          "id": "c",
+          "state": "blocked"
+        }
+      ],
+      "events": [
+        {
+          "seq": 1,
+          "stepId": "a",
+          "state": "rejected"
+        },
+        {
+          "seq": 2,
+          "stepId": "b",
+          "state": "awaiting_approval"
+        },
+        {
+          "seq": 3,
+          "stepId": "c",
+          "state": "blocked"
+        }
+      ]
+    },
+    "exitCode": 0
+  }
+]
