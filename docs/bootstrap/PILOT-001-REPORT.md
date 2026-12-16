@@ -64,3 +64,15 @@ The effective destination is `pilot/v0.1.1` at `cc03a58`. Scheduler restart repr
 The candidate passed 11 Rust tests, Clippy with warnings denied, 14 frontend tests, the frontend build, and both original browser walkthroughs. The deterministic integration tests verified actual Git publication, a dependent checkout containing its published prerequisite, rejection of modified and out-of-scope candidates, stale destination handling, merge conflicts, post-check failures, and publication-journal recovery. Real human-approved publication and the real dependent worker are pending. State and full logs are under `~/Documents/GitHub/forgentic-bootstrap/runs/v011-pilot/state/`.
 
 Review and approve one candidate at a time. After publication, the UI updates the remaining candidates' expected destination head and requires that new binding to be reviewed. After the fourth publication, Forgentic can dispatch `integrated-proof` without manual scheduling. That candidate will need its own integration decision. The v0.1.0 release and the old evidence remain available. v0.2 work and promotion of v0.1.1 remain gated.
+
+### Alpha integrated after human approval
+
+Forgentic recorded the human integration decision for candidate `4659eb35f2cf63779d6242da1894a1866f5a9d0e` and published `95561b2b40537bb44c325d25d8f26e0853ef6dd1` to `pilot/v0.1.1` after post-integration verification passed. An independent Git read confirmed the destination ref, both merge parents, the single changed path `engine/demo-alpha.txt`, and the expected content SHA-256 `dae3a4f9c1e2016d65efc50106bc8efd7f8c446376b20a57f76322c01a7c9541`. The other three candidates now require decisions against the new destination head. `integrated-proof` remains pending.
+
+### SQL integration verified during lifecycle transition
+
+The pilot destination now points to `80c34cde7457190ee060017e2122c678d2bebe3b`. Its parents are Alpha's integrated commit `95561b2b40537bb44c325d25d8f26e0853ef6dd1` and SQL candidate `37167c76d62c06f9615b723cda3913fc7dc93c35`. The integrated diff adds only `docs/bootstrap/PILOT-SQL.md`. Forgentic's post-integration verifier recorded the expected SHA-256 for both Alpha and SQL. Wire, Browser and dependent verification are still pending.
+
+### Wire integration verified before platform intake
+
+The destination advanced to `071d5745a132beca9b734fad449ce816f488f99f`. Its first parent is `80c34cde7457190ee060017e2122c678d2bebe3b`, and its second is the approved Wire candidate `0c1839bb49907ecd6f1a7171c2e8c20ba89be3a3`. Browser still awaits its own decision at the new destination. The real platform intake work proceeds on a separate candidate branch.

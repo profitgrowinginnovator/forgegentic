@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process'
-import { isAbsolute } from 'node:path'
+import { isAbsolute, resolve, sep } from 'node:path'
 import { defineConfig } from 'vite'
 import { integrationBridge } from './integration-bridge.mjs'
 import { reviewBridge } from './review-bridge.mjs'
+import { existsSync, mkdirSync, realpathSync } from 'node:fs'
 
 function evaluatorBridge(executable) {
   const maxBytes = 64 * 1024
@@ -59,7 +60,7 @@ function evaluatorBridge(executable) {
   return { name: 'forgentic-evaluator', configureServer: install, configurePreviewServer: install }
 }
 
-export default defineConfig(() => {
+export default defineConfig(async () => {
   const executable = process.env.FORGENTIC_ENGINE
   if (executable && !isAbsolute(executable)) throw new Error('FORGENTIC_ENGINE must be an absolute path')
   const reviewRun = process.env.FORGENTIC_REVIEW_RUN
@@ -68,8 +69,27 @@ export default defineConfig(() => {
   if (integrationRun && (!isAbsolute(integrationRun) || !executable)) {
     throw new Error('FORGENTIC_INTEGRATION_RUN requires an absolute path and FORGENTIC_ENGINE')
   }
+  const studio = process.env.FORGENTIC_STUDIO_ROOT
+  let studioPlugin
+  if (studio) {
+    const repository = process.env.FORGENTIC_STUDIO_REPOSITORY
+    const engine = process.env.FORGENTIC_STUDIO_ENGINE
+    if (![studio, repository, engine].every(value => value && isAbsolute(value)) || !existsSync(engine) ||
+        resolve(studio) === resolve(repository) || resolve(studio).startsWith(resolve(repository) + sep)) {
+      throw new Error('Studio requires an installed engine, an allowed repository and an external state directory')
+    }
+    mkdirSync(studio, { recursive: true, mode: 0o700 })
+    const stateRoot = realpathSync(studio)
+    const repositoryRoot = realpathSync(repository)
+    if (stateRoot === repositoryRoot || stateRoot.startsWith(repositoryRoot + sep)) {
+      throw new Error('Studio state must resolve outside its managed repository')
+    }
+    const { studioBridge } = await import('./studio-bridge.mjs')
+    studioPlugin = studioBridge({ stateRoot, repository: repositoryRoot, engine })
+  }
   return { plugins: [
     ...(executable ? [evaluatorBridge(executable)] : []),
+    ...(studioPlugin ? [studioPlugin] : []),
     ...(integrationRun ? [integrationBridge(executable, integrationRun)] : []),
     ...(reviewRun ? [reviewBridge(reviewRun)] : []),
   ] }

@@ -133,3 +133,10 @@ textarea { display: block; width: calc(100% - 36px); margin: 16px 18px; padding:
 .review-panel-body pre:focus-visible { outline: 3px solid #b5782c; }
 .review-file pre .added { background: #e3f1e6; color: #24613e; }
 .review-file pre .removed { background: #f9e9e6; color: #963d36; }
+
+.studio-panel > ul, .studio-panel > p, .studio-panel > .gate-review { margin: 14px 18px; }
+.studio-panel label { display: grid; gap: 5px; font-size: 13px; font-weight: 650; }
+.studio-panel input, .studio-panel select { min-width: 0; padding: 8px 10px; border: 1px solid #d9dfd7; border-radius: 6px; font: inherit; }
+.studio-panel form > button { justify-self: start; }
+.studio-panel article + article { padding-top: 14px; border-top: 1px solid var(--line); }
+.studio-panel article > p { overflow-wrap: anywhere; }

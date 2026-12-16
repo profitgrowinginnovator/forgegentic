@@ -1,0 +1,113 @@
+import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { realpath } from 'node:fs/promises'
+import { promisify } from 'node:util'
+import { changeStudio, readStudio } from './product-store.mjs'
+import { discoveryStatus, startDiscovery } from './studio-discovery.mjs'
+
+const exec = promisify(execFile)
+const text = (value, limit) => typeof value === 'string' && value.trim() && value.length <= limit
+
+export function studioBridge({ repository, stateRoot, engine }) {
+  async function load(repo) {
+    const state = await readStudio(stateRoot)
+    for (const idea of state.ideas.filter(item => item.discovery?.status === 'running')) {
+      const current = await discoveryStatus(stateRoot, idea.discovery)
+      if (current.status !== 'running') {
+        await changeStudio(stateRoot, data => {
+          const saved = data.ideas.find(item => item.id === idea.id)
+          if (saved?.discovery?.runId === current.runId && saved.discovery.status === 'running') saved.discovery = current
+        })
+      }
+    }
+    return { repository: repo, ...await readStudio(stateRoot) }
+  }
+
+  function install(server) {
+    server.middlewares.use('/api/v1/studio', async (request, response) => {
+      const send = (status, payload) => {
+        response.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+        response.end(JSON.stringify(payload))
+      }
+      const port = request.socket.localPort
+      if (![`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`].includes(request.headers.host) ||
+          !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket.remoteAddress)) return send(403, {})
+      if (!['/', ''].includes(request.url)) return send(404, {})
+      try {
+        const repo = await realpath(repository)
+        if (request.method === 'GET') return send(200, await load(repo))
+        if (request.method !== 'POST') return send(405, {})
+        if (request.headers.origin !== `http://${request.headers.host}` ||
+            request.headers['content-type'] !== 'application/json') return send(403, {})
+        let body = ''
+        request.setEncoding('utf8')
+        for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+          body += chunk
+          if (Buffer.byteLength(body) > 16384) {
+            request.resume()
+            return send(413, {})
+          }
+        }
+        let data
+        try { data = JSON.parse(body) } catch { return send(400, { error: 'Invalid studio request.' }) }
+        if (!data || !['register', 'submit-idea', 'discover', 'answer'].includes(data.action)) {
+          return send(400, { error: 'Unknown studio action.' })
+        }
+        if (data.action === 'register') {
+          if (!text(data.name, 100)) return send(400, { error: 'Enter a product name.' })
+          const { stdout } = await exec('git', ['-C', repo, 'rev-parse', '--show-toplevel'], { timeout: 3000 })
+          if (await realpath(stdout.trim()) !== repo) return send(400, { error: 'Configure a Git repository root.' })
+          await changeStudio(stateRoot, state => {
+            if (!state.products.some(product => product.repository === repo)) {
+              state.products.push({ id: randomUUID(), name: data.name.trim(), repository: repo, createdAt: new Date().toISOString() })
+            }
+          })
+        } else if (data.action === 'submit-idea') {
+          if (!text(data.title, 160) || !text(data.description, 4000)) return send(400, { error: 'Enter a title and description.' })
+          await changeStudio(stateRoot, state => {
+            if (!state.products.some(product => product.id === data.productId && product.repository === repo)) throw new Error('Unknown managed product.')
+            state.ideas.push({ id: randomUUID(), productId: data.productId, title: data.title.trim(),
+              description: data.description.trim(), createdAt: new Date().toISOString() })
+          })
+        } else if (data.action === 'discover') {
+          await load(repo)
+          const runId = randomUUID()
+          const input = await changeStudio(stateRoot, state => {
+            const idea = state.ideas.find(item => item.id === data.ideaId)
+            const product = state.products.find(item => item.id === idea?.productId && item.repository === repo)
+            if (!product) throw new Error('Unknown managed idea.')
+            if (state.ideas.some(item => item.discovery?.status === 'running')) throw new Error('A discovery run is already active.')
+            const input = { ...idea }
+            if (idea.discovery) {
+              idea.history ??= []
+              idea.history.push({ discovery: idea.discovery, answers: idea.answers ?? [] })
+            }
+            delete idea.answers
+            idea.discovery = { status: 'running', runId, deadline: Date.now() + 330000 }
+            return { idea: input, product }
+          })
+          try {
+            await startDiscovery({ engine, stateRoot, runId, ...input })
+          } catch {
+            await changeStudio(stateRoot, state => {
+              const idea = state.ideas.find(item => item.id === data.ideaId)
+              if (idea?.discovery?.runId === runId) idea.discovery = { ...idea.discovery, status: 'failed', error: 'Forgentic could not start discovery.' }
+            })
+          }
+        } else {
+          await changeStudio(stateRoot, state => {
+            const idea = state.ideas.find(item => item.id === data.ideaId)
+            const questions = idea?.discovery?.result?.questions
+            if (idea?.discovery?.runId !== data.runId || !questions || !Array.isArray(data.answers) || data.answers.length !== questions.length ||
+                !data.answers.every(answer => text(answer, 500))) throw new Error('Answer each discovery question.')
+            idea.answers = data.answers.map(answer => answer.trim())
+          })
+        }
+        return send(200, await load(repo))
+      } catch (error) {
+        return send(409, { error: error.message || 'The studio could not complete this action.' })
+      }
+    })
+  }
+  return { name: 'forgentic-studio', configureServer: install, configurePreviewServer: install }
+}
