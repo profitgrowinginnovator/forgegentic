@@ -3,12 +3,17 @@ import { randomUUID } from 'node:crypto'
 import { realpath } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { changeStudio, readStudio } from './product-store.mjs'
+import { lifecycleMutation, workspace } from './studio-lifecycle.mjs'
+import { releaseActions, runReleaseAction } from './studio-releases.mjs'
 import { discoveryStatus, startDiscovery, stopDiscovery } from './studio-discovery.mjs'
 
 const exec = promisify(execFile)
 const text = (value, limit) => typeof value === 'string' && value.trim() && value.length <= limit
 
-export function studioBridge({ repositories, stateRoot, engine }) {
+const lifecycleActions = ['archive-workspace', 'restore-workspace', 'delete-workspace', 'create-feature', 'retire-feature',
+  'generate-prototype', 'test-prototype', 'decide-prototype']
+
+export function studioBridge({ repositories, stateRoot, engine, docker }) {
   async function load() {
     const state = await readStudio(stateRoot)
     for (const idea of state.ideas.filter(item => item.cancellation)) {
@@ -27,7 +32,7 @@ export function studioBridge({ repositories, stateRoot, engine }) {
         })
       }
     }
-    return { repositories, ...await readStudio(stateRoot) }
+    return { repositories, docker, ...await readStudio(stateRoot) }
   }
 
   function install(server) {
@@ -56,11 +61,16 @@ export function studioBridge({ repositories, stateRoot, engine }) {
         }
         let data
         try { data = JSON.parse(body) } catch { return send(400, { error: 'Invalid studio request.' }) }
-        if (!data || !['register', 'submit-idea', 'discover', 'answer', 'stop', 'rework'].includes(data.action)) {
+        if (!data || !['register', 'submit-idea', 'discover', 'answer', 'stop', 'rework', ...lifecycleActions, ...releaseActions].includes(data.action)) {
           return send(400, { error: 'Unknown studio action.' })
         }
         let selectedProductId
-        if (data.action === 'register') {
+        if (lifecycleActions.includes(data.action)) {
+          await changeStudio(stateRoot, state => lifecycleMutation(state, data))
+        } else if (releaseActions.includes(data.action)) {
+          if (!docker) return send(403, { error: 'The local Docker provider is not enabled.' })
+          await runReleaseAction({ stateRoot, data, repositories })
+        } else if (data.action === 'register') {
           const repo = data.repository ?? (repositories.length === 1 ? repositories[0] : undefined)
           if (!repositories.includes(repo)) return send(403, { error: 'Choose an allowed Git repository.' })
           if (!text(data.name, 100)) return send(400, { error: 'Enter a product name.' })
@@ -78,8 +88,10 @@ export function studioBridge({ repositories, stateRoot, engine }) {
         } else if (data.action === 'submit-idea') {
           if (!text(data.title, 160) || !text(data.description, 4000)) return send(400, { error: 'Enter a title and description.' })
           await changeStudio(stateRoot, state => {
-            if (!state.products.some(product => product.id === data.productId && repositories.includes(product.repository))) throw new Error('Unknown managed product.')
-            state.ideas.push({ id: randomUUID(), productId: data.productId, title: data.title.trim(),
+            const product = workspace(state, data.productId)
+            if (!repositories.includes(product.repository)) throw new Error('Unknown managed product.')
+            if (data.featureId && !product.features?.some(feature => feature.id === data.featureId && !feature.retiredAt)) throw new Error('Choose an active feature in this workspace.')
+            state.ideas.push({ featureId: data.featureId || undefined, id: randomUUID(), productId: data.productId, title: data.title.trim(),
               description: data.description.trim(), createdAt: new Date().toISOString() })
           })
         } else if (data.action === 'discover') {
@@ -89,9 +101,15 @@ export function studioBridge({ repositories, stateRoot, engine }) {
             const idea = state.ideas.find(item => item.id === data.ideaId)
             const product = state.products.find(item => item.id === idea?.productId && repositories.includes(item.repository))
             if (!product) throw new Error('Unknown managed idea.')
+            workspace(state, product.id)
             if (idea.lifecycle === 'stopped') throw new Error('Send this idea for rework before starting discovery.')
             if (state.ideas.some(item => item.discovery?.status === 'running')) throw new Error('A discovery run is already active.')
             const input = { ...idea }
+            if (idea.prototype) {
+              idea.prototypeHistory ??= []
+              idea.prototypeHistory.push(idea.prototype)
+              delete idea.prototype
+            }
             if (idea.discovery) {
               idea.history ??= []
               idea.history.push({ discovery: idea.discovery, answers: idea.answers ?? [] })
@@ -115,6 +133,7 @@ export function studioBridge({ repositories, stateRoot, engine }) {
           await changeStudio(stateRoot, state => {
             const idea = state.ideas.find(item => item.id === data.ideaId)
             if (!idea) throw new Error('Unknown managed idea.')
+            workspace(state, idea.productId)
             idea.history ??= []
             idea.history.push({ lifecycle: idea.lifecycle, description: idea.description, discovery: idea.discovery,
               answers: idea.answers ?? [], reason: data.reason.trim(), recordedAt: new Date().toISOString() })
@@ -128,15 +147,27 @@ export function studioBridge({ repositories, stateRoot, engine }) {
               idea.description = data.description.trim()
               delete idea.discovery
               delete idea.answers
+              if (idea.prototype) {
+                idea.prototypeHistory ??= []
+                idea.prototypeHistory.push(idea.prototype)
+                delete idea.prototype
+              }
             }
           })
         } else {
           await changeStudio(stateRoot, state => {
             const idea = state.ideas.find(item => item.id === data.ideaId)
+            workspace(state, idea?.productId)
             const questions = idea?.discovery?.result?.questions
             if (idea?.lifecycle === 'stopped' || idea?.discovery?.runId !== data.runId || !questions || !Array.isArray(data.answers) || data.answers.length !== questions.length ||
                 !data.answers.every(answer => text(answer, 500))) throw new Error('Answer each discovery question.')
-            idea.answers = data.answers.map(answer => answer.trim())
+            const answers = data.answers.map(answer => answer.trim())
+            if (idea.prototype && JSON.stringify(idea.answers) !== JSON.stringify(answers)) {
+              idea.prototypeHistory ??= []
+              idea.prototypeHistory.push(idea.prototype)
+              delete idea.prototype
+            }
+            idea.answers = answers
           })
         }
         return send(200, { ...await load(), selectedProductId })

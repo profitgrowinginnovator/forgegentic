@@ -2,6 +2,8 @@ import { useContext, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ArrowRight, Check, ChevronRight, Circle, Clock3, GitBranch, Plus, RotateCcw, Square } from 'lucide-react'
 import { StudioNavigation, workspaceUrl } from './studio-navigation'
+import StudioReleasePanel from './StudioReleasePanel'
+import type { Prototype, WorkspaceReleaseState } from './studio-types'
 import type { ManagedWorkspace } from './studio-navigation'
 
 type DiscoveryResult = {
@@ -11,16 +13,13 @@ type Idea = {
   id: string; productId: string; title: string; description: string; createdAt: string
   lifecycle?: 'stopped' | 'rework'; reason?: string; history?: { reason?: string }[]
   discovery?: { status: 'running' | 'passed' | 'failed' | 'cancelled'; runId: string; result?: DiscoveryResult; error?: string }
-  answers?: string[]
+  answers?: string[]; featureId?: string; prototype?: Prototype
 }
-type Studio = { repositories: string[]; products: ManagedWorkspace[]; ideas: Idea[]; selectedProductId?: string }
-type Action =
-  | { action: 'register'; name: string; repository: string }
-  | { action: 'submit-idea'; productId: string; title: string; description: string }
-  | { action: 'discover'; ideaId: string }
-  | { action: 'answer'; ideaId: string; runId: string; answers: string[] }
-  | { action: 'stop'; ideaId: string; reason: string }
-  | { action: 'rework'; ideaId: string; reason: string; description: string }
+type Workspace = ManagedWorkspace & WorkspaceReleaseState
+type Studio = { repositories: string[]; products: Workspace[]; ideas: Idea[]; selectedProductId?: string; docker: boolean }
+type Action = Record<string, unknown>
+type View = 'Overview' | 'Features' | 'Work' | 'Releases & environments' | 'Settings'
+const views: View[] = ['Overview', 'Features', 'Work', 'Releases & environments', 'Settings']
 
 const endpoint = '/api/v1/studio'
 const stages = ['Idea', 'Discover', 'Prototype', 'Plan', 'Build', 'Verify', 'Review', 'Deploy', 'Operate', 'Maintain', 'Evolve'] as const
@@ -29,21 +28,31 @@ type Stage = typeof stages[number]
 function ideaStatus(idea: Idea) {
   if (idea.lifecycle === 'stopped') return 'Stopped'
   if (idea.lifecycle === 'rework') return 'Rework'
+  if (idea.prototype?.decision?.status === 'approved') return 'Prototype approved'
+  if (idea.prototype?.decision?.status === 'changes-requested') return 'Prototype changes requested'
+  if (idea.prototype) return 'Prototype review'
   if (idea.discovery?.status === 'running') return 'Discovering'
   if (idea.discovery?.status === 'failed') return 'Discovery failed'
   if (idea.discovery?.status === 'passed') return idea.answers?.length ? 'Discovery complete' : 'Needs answers'
   return 'Ready for discovery'
 }
 
-function StagePanel({ idea, busy, mutate }: {
-  idea: Idea; busy: boolean; mutate: (action: Action) => Promise<Studio | undefined>
+function StagePanel({ idea, product, busy, mutate }: {
+  idea: Idea; product: Workspace; busy: boolean; mutate: (action: Action) => Promise<Studio | undefined>
 }) {
+  const prototype = idea.prototype
+  const [reviewing, setReviewing] = useState(false)
+  const [feedback, setFeedback] = useState('')
+  const [revisionDraft, setRevisionDraft] = useState<{ digest: string; text: string }>()
   const discovery = idea.discovery
   const result = discovery?.result
   const stopped = idea.lifecycle === 'stopped'
   const active = discovery?.status === 'running'
   const [selection, setSelection] = useState<Stage>()
-  const stage = selection ?? (discovery ? 'Discover' : 'Idea')
+  const release = product.releases?.filter(item => item.ideaIds?.includes(idea.id)).at(-1)
+  const test = release && product.test?.releaseId === release.id ? product.test : undefined
+  const deployed = release && product.environment?.current?.releaseId === release.id
+  const stage = selection ?? (deployed ? 'Deploy' : release ? 'Verify' : prototype ? 'Prototype' : discovery ? 'Discover' : 'Idea')
   const [change, setChange] = useState<'stop' | 'rework'>()
   const [reason, setReason] = useState('')
   const [brief, setBrief] = useState(idea.description)
@@ -73,7 +82,9 @@ function StagePanel({ idea, busy, mutate }: {
     </div></div>
     <div className="stages studio-stages" aria-label="Delivery stages">
       {stages.map(item => {
-        const complete = item === 'Idea' || item === 'Discover' && discovery?.status === 'passed'
+        const complete = item === 'Idea' || item === 'Discover' && discovery?.status === 'passed' || item === 'Prototype' && prototype?.decision?.status === 'approved'
+          || item === 'Build' && Boolean(release) || item === 'Verify' && Boolean(release?.verification)
+          || item === 'Review' && release?.approval?.status === 'approved' || item === 'Deploy' && deployed
         const running = item === 'Discover' && active
         const Icon = complete ? Check : running ? Clock3 : Circle
         return <button key={item} className={'stage' + (stage === item ? ' current' : '')} aria-pressed={stage === item}
@@ -124,7 +135,52 @@ function StagePanel({ idea, busy, mutate }: {
           </form>
         </>}
       </div>}
-      {stage !== 'Idea' && stage !== 'Discover' && <div className="studio-stage-section">
+      {stage === 'Prototype' && <div className="studio-stage-section">
+        <h3>Prototype</h3>
+        {!prototype && <p>Generate a clickable walkthrough from the independently accepted discovery and saved answers.</p>}
+        {!stopped && !prototype &&
+          <button className="button primary" disabled={busy || discovery?.status !== 'passed' || result?.questions.length !== (idea.answers?.length ?? 0)}
+            onClick={() => void mutate({ action: 'generate-prototype', ideaId: idea.id })}>Generate prototype</button>}
+        {!stopped && prototype?.decision?.status === 'changes-requested' && <form className="studio-form studio-decision" onSubmit={event => {
+          event.preventDefault()
+          const text = revisionDraft?.digest === prototype.digest ? revisionDraft.text : prototype.steps.join('\n')
+          void mutate({ action: 'generate-prototype', ideaId: idea.id, steps: text.split('\n').map(step => step.trim()).filter(Boolean) })
+        }}>
+          <label>Revised walkthrough steps (one per line)<textarea rows={5} required
+            value={revisionDraft?.digest === prototype.digest ? revisionDraft.text : prototype.steps.join('\n')}
+            onChange={event => setRevisionDraft({ digest: prototype.digest, text: event.target.value })} /></label>
+          <button className="button primary" disabled={busy}>Generate new revision</button>
+        </form>}
+        {prototype && <>
+          <p>Revision {prototype.revision} · {prototype.decision?.status ?? 'Awaiting review'}</p>
+          <a className="wp-link" href={workspaceUrl(idea.productId) + '&' + new URLSearchParams({ prototype: idea.id, revision: prototype.digest })}>Open prototype <ArrowRight size={15} /></a>
+          {prototype.test && <p>Walkthrough completed at {prototype.test.at}.{prototype.test.note && ` Note: ${prototype.test.note}`}</p>}
+          {prototype.decision?.feedback && <p className="studio-note">{prototype.decision.feedback}</p>}
+          {!prototype.decision && !stopped && <div className="actions">
+            <button className="button" disabled={busy} onClick={() => setReviewing(true)}>Request changes</button>
+            <button className="button primary" disabled={busy || !prototype.test} onClick={() =>
+              void mutate({ action: 'decide-prototype', ideaId: idea.id, digest: prototype.digest, decision: 'approve' })}>Approve prototype</button>
+          </div>}
+          {reviewing && !prototype.decision && <form className="studio-form studio-decision" onSubmit={async event => {
+            event.preventDefault()
+            if (await mutate({ action: 'decide-prototype', ideaId: idea.id, digest: prototype.digest, decision: 'request-changes', feedback })) setReviewing(false)
+          }}><label>What needs to change?<textarea required maxLength={1000} rows={3} value={feedback} onChange={event => setFeedback(event.target.value)} /></label>
+            <div className="actions"><button type="button" className="button" onClick={() => setReviewing(false)}>Cancel</button>
+              <button className="button primary" disabled={busy || !feedback.trim()}>Send feedback</button></div>
+          </form>}
+        </>}
+      </div>}
+      {['Build', 'Verify', 'Review', 'Deploy'].includes(stage) && <div className="studio-stage-section"><h3>{stage}</h3>
+        {release ? <>
+          <p>Linked release {release.version} · <code>{release.revision}</code></p>
+          {stage === 'Verify' && release.verification && <p>HTTP health verification recorded at {release.verification.at}.</p>}
+          {stage === 'Review' && <p>Deployment review · {release.approval?.status ?? 'Awaiting review'}</p>}
+          {stage === 'Deploy' && <p>{deployed ? 'Running in Local candidate.' : 'This release is not running.'}</p>}
+          {stage === 'Verify' && test?.url && <a className="wp-link" href={test.url} target="_blank" rel="noopener noreferrer">Open test build <ArrowRight size={15} /></a>}
+        </> : <p>No release artifact is linked to this work item.</p>}
+        <a className="wp-link" href={workspaceUrl(idea.productId) + '&view=Releases'}>Open test environments and releases <ArrowRight size={15} /></a>
+      </div>}
+      {!['Idea', 'Discover', 'Prototype', 'Build', 'Verify', 'Review', 'Deploy'].includes(stage) && <div className="studio-stage-section">
         <h3>{stage}</h3><p>{stopped ? 'This idea is stopped.' : 'No work has started at this stage.'}</p>
       </div>}
       {!!idea.history?.length && <details className="studio-history"><summary>Idea history ({idea.history.length})</summary>
@@ -134,23 +190,42 @@ function StagePanel({ idea, busy, mutate }: {
   </section>
 }
 
-export default function ProductStudio({ workspace }: { workspace: string | null }) {
+export default function ProductStudio({ workspace, globalSettings }: { workspace: string | null; globalSettings: boolean }) {
   const navigation = useContext(StudioNavigation)
   const updateNavigation = navigation?.update
   const [studio, setStudio] = useState<Studio>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [ideaId, setIdeaId] = useState<string>()
+  const params = new URLSearchParams(location.search)
+  const initialView = params.get('view')
+  const [view, setView] = useState<View>(initialView === 'Releases' ? 'Releases & environments' : initialView === 'Work' ? 'Work' : 'Overview')
+  const [ideaId, setIdeaId] = useState(params.get('idea') ?? undefined)
+  const [featureId, setFeatureId] = useState<string>()
+  const [newFeature, setNewFeature] = useState(false)
+  const [retire, setRetire] = useState(false)
+  const [target, setTarget] = useState<string>()
+  const [confirmation, setConfirmation] = useState('')
+  const [archive, setArchive] = useState(false)
   const [newIdea, setNewIdea] = useState(false)
   const [name, setName] = useState('')
   const [repository, setRepository] = useState('')
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
-  const products = studio?.products ?? []
+  const products = studio?.products.filter(item => !item.archivedAt) ?? []
   const product = workspace === 'new' ? undefined : !workspace || workspace === 'products'
     ? products[0] : products.find(item => item.id === workspace)
   const ideas = (studio?.ideas ?? []).filter(item => item.productId === product?.id).reverse()
   const idea = ideas.find(item => item.id === ideaId) ?? ideas.find(item => item.discovery?.status === 'running') ?? ideas[0]
+  const features = product?.features ?? []
+  const feature = features.find(item => item.id === featureId)
+  const current = product?.releases?.find(item => item.id === product.environment?.current?.releaseId)
+  const deployedFeatures = new Set(current?.featureIds ?? [])
+  const awaiting = ideas.filter(item => item.prototype && !item.prototype.decision && item.lifecycle !== 'stopped')
+  const deploymentPending = product?.test ? product.releases?.find(item => item.id === product.test?.releaseId
+    && item.verification?.testId === product.test?.id
+    && item.approval?.status !== 'changes-requested'
+    && !(item.approval?.status === 'approved' && item.approval.testId === product.test?.id
+      && item.approval.expected === (product.environment?.current?.id ?? null))) : undefined
 
   useEffect(() => {
     const controller = new AbortController()
@@ -191,11 +266,36 @@ export default function ProductStudio({ workspace }: { workspace: string | null 
   }
 
   const repo = repository || studio?.repositories?.[0] || ''
+  if (globalSettings) {
+    const archived = studio?.products.filter(item => item.archivedAt) ?? []
+    return <main className="studio-page">
+      <div className="page-heading"><div><h1>Forgentic settings</h1><p>Manage archived workspaces.</p></div></div>
+      {error && <p className="error" role="alert">{error}</p>}
+      <section className="wp-panel">
+        <div className="wp-panel-head"><h2>Archived workspaces ({archived.length})</h2></div>
+        {archived.length ? archived.map(item => <div className="wp-settings-row" key={item.id}>
+          <div><h3>{item.name}</h3><p>{item.repository}</p></div><div className="actions">
+            <button className="button" disabled={busy} onClick={() => void mutate({ action: 'restore-workspace', productId: item.id })}>Restore workspace</button>
+            <button className="button studio-stop" onClick={() => { setTarget(item.id); setConfirmation('') }}>Delete workspace</button>
+          </div>
+          {target === item.id && <form className="studio-form studio-decision" onSubmit={async event => {
+            event.preventDefault()
+            if (await mutate({ action: 'delete-workspace', productId: item.id, confirmation })) setTarget(undefined)
+          }}>
+            <p>This removes workspace records from Forgentic. The Git repository and run artifacts are kept.</p>
+            <label>Type {item.name} to confirm<input required value={confirmation} onChange={event => setConfirmation(event.target.value)} /></label>
+            <div className="actions"><button type="button" className="button" onClick={() => setTarget(undefined)}>Cancel</button>
+              <button className="button studio-stop" disabled={busy || confirmation !== item.name}>Confirm delete</button></div>
+          </form>}
+        </div>) : <p className="wp-empty">{studio ? 'No archived workspaces.' : 'Loading workspaces…'}</p>}
+      </section>
+    </main>
+  }
   return <main className="studio-page">
     <div className="page-heading"><div>
       <h1>{product?.name ?? (studio ? 'Add workspace' : 'Workspaces')}</h1>
       <p>{product ? <><GitBranch size={14} /> <code>{product.repository}</code></> : 'Choose a local Git repository for this workspace.'}</p>
-    </div>{product && <button className="button primary" onClick={() => setNewIdea(value => !value)}><Plus size={16} /> New idea</button>}</div>
+    </div>{product && <button className="button primary" onClick={() => { setView('Work'); setNewIdea(true) }}><Plus size={16} /> New idea</button>}</div>
     {error && <p className="error" role="alert">{error}</p>}
     {!studio && !error && <p role="status">Loading workspace…</p>}
     {studio && !product && <section className="panel" aria-label="Add workspace">
@@ -213,17 +313,94 @@ export default function ProductStudio({ workspace }: { workspace: string | null 
       </form>
     </section>}
     {product && <>
-      <div className="summary" aria-label="Workspace overview">
-        <div><small>Ideas</small><strong>{ideas.length}</strong></div>
-        <div><small>In progress</small><strong>{ideas.filter(item => item.discovery?.status === 'running').length}</strong></div>
-        <div><small>Needs attention</small><strong>{ideas.filter(item => ['Needs answers', 'Discovery failed', 'Rework'].includes(ideaStatus(item))).length}</strong></div>
-        <div><small>Stopped</small><strong>{ideas.filter(item => item.lifecycle === 'stopped').length}</strong></div>
-      </div>
+      <nav className="wp-tabs" aria-label="Workspace views">
+        {views.map(item => <button key={item} aria-current={view === item ? 'page' : undefined} onClick={() => setView(item)}>{item}</button>)}
+      </nav>
+      {view === 'Overview' && <>
+        <div className="summary" aria-label="Workspace overview">
+          <div><small>Features</small><strong>{features.length}</strong></div>
+          <div><small>In progress</small><strong>{ideas.filter(item => item.discovery?.status === 'running').length}</strong></div>
+          <div><small>Approvals pending</small><strong>{awaiting.length + Number(Boolean(deploymentPending))}</strong></div>
+          <div><small>Running release</small><strong>{current?.version ?? '—'}</strong></div>
+        </div>
+        <section className="wp-panel" aria-label="Approvals">
+          <div className="wp-panel-head"><h2>Approvals</h2></div>
+          {awaiting.map(item => <button className="wp-row" key={item.id} onClick={() => { setIdeaId(item.id); setView('Work') }}>
+            <span><strong>Prototype review</strong><small>{item.title} · Revision {item.prototype?.revision}</small></span><ChevronRight size={16} /></button>)}
+          {deploymentPending && <button className="wp-row" onClick={() => setView('Releases & environments')}>
+            <span><strong>Deployment review</strong><small>{deploymentPending.version} → Local candidate</small></span><ChevronRight size={16} /></button>}
+          {!awaiting.length && !deploymentPending && <p className="wp-empty">No approvals pending.</p>}
+        </section>
+        <div className="wp-grid">
+          <section className="wp-panel"><div className="wp-panel-head"><h2>In delivery</h2>
+            <button className="wp-link" onClick={() => setView('Work')}>All work <ArrowRight size={15} /></button></div>
+            {ideas.filter(item => item.lifecycle !== 'stopped').map(item => <button className="wp-row" key={item.id}
+              onClick={() => { setIdeaId(item.id); setView('Work') }}>
+              <span><strong>{item.title}</strong><small>{ideaStatus(item)}</small></span><ChevronRight size={16} /></button>)}
+            {!ideas.some(item => item.lifecycle !== 'stopped') && <p className="wp-empty">No active work.</p>}
+          </section>
+          <section className="wp-panel"><div className="wp-panel-head"><h2>Running now</h2></div>
+            <div className="wp-content studio-stage-section"><p>{current ? `${current.version} · ${product.environment?.current?.healthy ? 'Healthy at last check' : 'Unhealthy at last check'}` : 'No release is running.'}</p>
+              <button className="wp-link" onClick={() => setView('Releases & environments')}>View environments <ArrowRight size={15} /></button>
+            </div>
+          </section>
+        </div>
+      </>}
+      {view === 'Features' && <div className="wp-grid">
+        <section className="wp-panel"><div className="wp-panel-head"><h2>Features</h2>
+          <button className="wp-button" onClick={() => setNewFeature(!newFeature)}>Add feature</button></div>
+          {newFeature && <form className="studio-form studio-create" onSubmit={async event => {
+            event.preventDefault()
+            if (await mutate({ action: 'create-feature', productId: product.id, ...Object.fromEntries(new FormData(event.currentTarget)) })) setNewFeature(false)
+          }}>
+            <label>Feature name<input required name="name" maxLength={160} /></label>
+            <label>Description<textarea required name="detail" maxLength={2000} rows={3} /></label>
+            <label>Originating work item<select name="ideaId"><option value="">None</option>{ideas.map(item => <option value={item.id} key={item.id}>{item.title}</option>)}</select></label>
+            <button className="wp-button primary" disabled={busy}>Save feature</button>
+          </form>}
+          {features.map(item => <button className="wp-row" key={item.id} onClick={() => { setFeatureId(item.id); setRetire(false) }}>
+            <span><strong>{item.name}</strong><small>{item.retiredAt ? 'Retired' : deployedFeatures.has(item.id) ? 'Deployed' : 'Tracked'}</small></span><ChevronRight size={16} /></button>)}
+          {!features.length && !newFeature && <p className="wp-empty">Add a feature to track it separately from its ideas and releases.</p>}
+        </section>
+        {feature && <section className="wp-panel"><div className="wp-panel-head"><h2>{feature.name}</h2></div>
+          <div className="wp-content studio-stage-section"><p>{feature.detail}</p>
+            {feature.retiredAt && <p className="studio-note">Retired · {feature.retirementReason}</p>}
+            {deployedFeatures.has(feature.id) && <p>{feature.retiredAt ? 'Still included in running' : 'Included in running'} release {current?.version}.</p>}
+            {ideas.filter(item => item.featureId === feature.id).map(item => <button className="wp-link" key={item.id}
+              onClick={() => { setIdeaId(item.id); setView('Work') }}>{item.title} <ArrowRight size={15} /></button>)}
+            {!feature.retiredAt && !retire && <button className="wp-button danger" onClick={() => setRetire(true)}>Retire feature</button>}
+            {retire && !feature.retiredAt && <form className="studio-form studio-decision" onSubmit={async event => {
+              event.preventDefault()
+              const reason = new FormData(event.currentTarget).get('reason')
+              if (await mutate({ action: 'retire-feature', productId: product.id, featureId: feature.id, reason })) setRetire(false)
+            }}>
+              <p>Mark this feature as retired. Running releases remain unchanged.</p>
+              <label>Retirement reason<textarea required name="reason" rows={2} maxLength={500} /></label>
+              <div className="actions"><button type="button" className="button" onClick={() => setRetire(false)}>Cancel</button>
+                <button className="wp-button danger" disabled={busy}>Confirm retirement</button></div>
+            </form>}
+          </div>
+        </section>}
+      </div>}
+      {view === 'Releases & environments' && <StudioReleasePanel product={product} ideas={ideas} docker={Boolean(studio?.docker)} busy={busy} mutate={mutate} />}
+      {view === 'Settings' && <section className="wp-panel">
+        <div className="wp-panel-head"><h2>Workspace settings</h2></div>
+        <div className="wp-settings-row"><div><h3>Archive workspace</h3><p>Move this workspace to Forgentic settings. Its records and deployments are retained.</p></div>
+          {!archive ? <button className="wp-button" onClick={() => setArchive(true)}>Archive workspace</button> : <div className="actions">
+            <button className="button" onClick={() => setArchive(false)}>Cancel</button>
+            <button className="button primary" disabled={busy} onClick={async () => {
+              if (await mutate({ action: 'archive-workspace', productId: product.id })) location.assign('/?settings=forgentic')
+            }}>Confirm archive</button>
+          </div>}
+        </div>
+      </section>}
+      {view === 'Work' && <>
       {newIdea && <section className="panel" aria-label="Submit a new idea">
         <div className="panel-heading"><h2>New idea</h2></div>
         <form className="studio-form studio-create" onSubmit={async event => {
           event.preventDefault()
-          const updated = await mutate({ action: 'submit-idea', productId: product.id, title, description })
+          const featureId = new FormData(event.currentTarget).get('featureId')
+          const updated = await mutate({ action: 'submit-idea', productId: product.id, title, description, featureId })
           if (updated) {
             setIdeaId(updated.ideas.at(-1)?.id)
             setTitle(''); setDescription(''); setNewIdea(false)
@@ -231,6 +408,8 @@ export default function ProductStudio({ workspace }: { workspace: string | null 
         }}>
           <label>Idea title<input required maxLength={160} value={title} onChange={e => setTitle(e.target.value)} /></label>
           <label>Idea brief<textarea required maxLength={4000} rows={4} value={description} onChange={e => setDescription(e.target.value)} /></label>
+          <label>Related feature<select name="featureId"><option value="">None</option>{features.filter(item => !item.retiredAt).map(item =>
+            <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           <div className="actions"><button className="button" type="button" onClick={() => setNewIdea(false)}>Cancel</button>
             <button className="button primary" disabled={busy || !title.trim() || !description.trim()}>Submit idea</button></div>
         </form>
@@ -244,8 +423,9 @@ export default function ProductStudio({ workspace }: { workspace: string | null 
             </button>
           </li>)}</ul> : <p className="studio-empty">Submit your first idea to start discovery.</p>}
         </section>
-        {idea && <StagePanel key={idea.id} idea={idea} busy={busy} mutate={mutate} />}
+        {idea && <StagePanel key={idea.id} idea={idea} product={product} busy={busy} mutate={mutate} />}
       </div>
+      </>}
     </>}
   </main>
 }

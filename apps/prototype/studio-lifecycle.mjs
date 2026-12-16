@@ -1,0 +1,108 @@
+import { createHash, randomUUID } from 'node:crypto'
+
+export const stamp = () => new Date().toISOString()
+export function required(value, limit, label) {
+  if (typeof value !== 'string' || !value.trim() || value.length > limit) throw new Error(label)
+  return value.trim()
+}
+
+export function workspace(state, id, allowArchived = false) {
+  const product = state.products.find(item => item.id === id)
+  if (!product) throw new Error('Workspace not found.')
+  if (product.archivedAt && !allowArchived) throw new Error('Restore this workspace before changing it.')
+  return product
+}
+
+export function lifecycleMutation(state, data) {
+  if (['archive-workspace', 'restore-workspace', 'delete-workspace'].includes(data.action)) {
+    const product = workspace(state, data.productId, true)
+    if (data.action === 'archive-workspace') {
+      if (state.ideas.some(idea => idea.productId === product.id && (idea.discovery?.status === 'running' || idea.cancellation))
+        || product.environment?.operation || product.test?.status === 'starting') throw new Error('Wait for active work or stop it before archiving.')
+      product.archivedAt ??= stamp()
+    } else if (data.action === 'restore-workspace') {
+      delete product.archivedAt
+    } else {
+      if (!product.archivedAt || data.confirmation !== product.name) throw new Error('Archive this workspace and confirm its exact name.')
+      if (product.environment?.current || product.test || product.environment?.operation || product.cleanup?.length) {
+        throw new Error('Stop this workspace’s managed containers before deleting its records.')
+      }
+      state.products = state.products.filter(item => item.id !== product.id)
+      state.ideas = state.ideas.filter(item => item.productId !== product.id)
+    }
+    return
+  }
+  if (data.action === 'create-feature' || data.action === 'retire-feature') {
+    const product = workspace(state, data.productId)
+    product.features ??= []
+    if (data.action === 'create-feature') {
+      const name = required(data.name, 160, 'Enter a feature name.')
+      if (product.features.some(item => item.name.toLowerCase() === name.toLowerCase())) throw new Error('This feature already exists.')
+      const detail = required(data.detail, 2000, 'Describe the feature.')
+      const idea = state.ideas.find(item => item.id === data.ideaId && item.productId === product.id)
+      if (data.ideaId && !idea) throw new Error('That work item is outside this workspace.')
+      const id = randomUUID()
+      product.features.push({ id, name, detail, createdAt: stamp() })
+      if (idea) idea.featureId = id
+    } else {
+      const feature = product.features.find(item => item.id === data.featureId)
+      if (!feature || feature.retiredAt) throw new Error('Feature is missing or already retired.')
+      feature.retirementReason = required(data.reason, 500, 'Enter a retirement reason.')
+      feature.retiredAt = stamp()
+    }
+    return
+  }
+  const idea = state.ideas.find(item => item.id === data.ideaId)
+  workspace(state, idea?.productId)
+  if (idea.lifecycle === 'stopped') throw new Error('Rework this idea before starting prototype work.')
+  if (data.action === 'generate-prototype') {
+    if (idea.discovery?.status !== 'passed' || !idea.discovery.result) throw new Error('Complete discovery before generating the prototype.')
+    if (idea.discovery.result.questions.length !== (idea.answers?.length ?? 0)) {
+      throw new Error('Save all discovery answers before generating the prototype.')
+    }
+    if (idea.prototype && idea.prototype.decision?.status !== 'changes-requested') {
+      throw new Error('Request changes on the current revision before generating another.')
+    }
+    const prior = idea.prototype
+    let steps = idea.discovery.result.requirements
+    if (prior) {
+      if (!Array.isArray(data.steps) || !data.steps.length || data.steps.length > 12) {
+        throw new Error('Enter one to twelve revised walkthrough steps.')
+      }
+      steps = data.steps.map(step => required(step, 500, 'Each walkthrough step needs text.'))
+      if (JSON.stringify(steps) === JSON.stringify(prior.steps)) throw new Error('Revise the walkthrough steps before requesting a new review.')
+    }
+    const revision = Math.max(prior?.revision ?? 0, ...(idea.prototypeHistory ?? []).map(item => item.revision)) + 1
+    const draft = {
+      id: randomUUID(), revision, source: idea.discovery.runId,
+      title: idea.title, brief: idea.description,
+      steps,
+      acceptance: idea.discovery.result.acceptance,
+      clarifications: idea.discovery.result.questions.map((question, index) => ({
+        question, answer: idea.answers[index],
+      })),
+      changes: prior?.decision?.feedback,
+      createdAt: stamp(),
+    }
+    if (prior) {
+      idea.prototypeHistory ??= []
+      idea.prototypeHistory.push(prior)
+    }
+    idea.prototype = { ...draft, digest: createHash('sha256').update(JSON.stringify(draft)).digest('hex') }
+    return
+  }
+  const prototype = idea.prototype
+  if (!prototype || prototype.digest !== data.digest) throw new Error('This prototype revision has changed. Reopen the current revision.')
+  if (data.action === 'test-prototype') {
+    if (!Array.isArray(data.checked) || !data.checked.every(Number.isInteger) || [...new Set(data.checked)].sort((a, b) => a - b).join() !== prototype.steps.map((_, index) => index).join()) {
+      throw new Error('Exercise every step before completing the test.')
+    }
+    prototype.test = { at: stamp(), note: typeof data.note === 'string' ? data.note.trim().slice(0, 500) : '' }
+  } else if (data.action === 'decide-prototype') {
+    if (prototype.decision) throw new Error('A decision already exists for this revision.')
+    if (data.decision === 'approve' && prototype.test) prototype.decision = { status: 'approved', at: stamp() }
+    else if (data.decision === 'request-changes') {
+      prototype.decision = { status: 'changes-requested', at: stamp(), feedback: required(data.feedback, 1000, 'Describe the required changes.') }
+    } else throw new Error('Test this revision before approving it.')
+  }
+}

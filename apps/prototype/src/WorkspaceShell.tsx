@@ -1,4 +1,4 @@
-import { Box, ChevronRight, ClipboardCheck, FolderGit2, GitBranch, Layers3, Plus, Workflow as WorkflowIcon } from 'lucide-react'
+import { Box, ChevronRight, ClipboardCheck, FolderGit2, GitBranch, Layers3, Plus, Settings2, Workflow as WorkflowIcon } from 'lucide-react'
 import { useContext } from 'react'
 import type { ReactNode } from 'react'
 import { StudioNavigation, workspaceUrl } from './studio-navigation'
@@ -34,6 +34,7 @@ export default function WorkspaceShell({ children, review, studio, engine, selec
         <button className={selection === 'lifecycle' ? 'selected' : ''} aria-current={selection === 'lifecycle' ? 'page' : undefined} disabled={busy} onClick={onLifecycle}><GitBranch size={17} /> Forgentic builds itself</button>
         {review && <span className="workspace-current" aria-current="page"><ClipboardCheck size={17} /> Candidate review</span>}
       </nav>
+      {navigation && <a className="studio-settings-link" href="/?settings=forgentic"><Settings2 size={16} /> Forgentic settings</a>}
       <div className="environment"><span className="live-dot" /><div>{studio ? 'Local product studio' : review ? 'Local run' : engine ? 'Rust evaluator' : 'Local simulator'}<small>{review || studio ? 'Forgentic workspace' : 'Prototype workspace'}</small></div></div>
     </aside>
     <div className="workspace">

@@ -170,3 +170,12 @@ textarea { display: block; width: calc(100% - 36px); margin: 16px 18px; padding:
 .studio-history summary { cursor: pointer; }
 @media (max-width: 900px) { .studio-workspace { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 720px) { .workspace-list { flex-basis: 100%; margin-bottom: 0; display: flex; flex-wrap: wrap; } }
+
+.studio-settings-link { display: flex; align-items: center; gap: 8px; margin: auto 10px 14px; padding-top: 14px; color: #dce6dd; font-size: 13px; text-decoration: none; }
+.studio-settings-link + .environment { margin-top: 0; }
+.studio-inline-check { display: flex !important; align-items: center; gap: 8px; }
+.studio-inline-check input { width: auto; }
+.studio-release-history { display: grid; gap: 8px; margin: 0; padding: 14px 18px 14px 35px; font-size: 13px; }
+.studio-walkthrough { display: grid; gap: 8px; padding-left: 24px; }
+.studio-walkthrough button { white-space: normal; text-align: left; }
+.studio-walkthrough button[aria-pressed="true"] { background: #e6f3e7; }

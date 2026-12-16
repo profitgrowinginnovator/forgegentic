@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client'
 import App from './App'
 import IntegrationReview from './IntegrationReview'
 import ProductStudio from './ProductStudio'
+import StudioPrototypeTest from './StudioPrototypeTest'
+import WorkspacePreview from './WorkspacePreview'
 import WorkspaceShell from './WorkspaceShell'
 import RunReview from './RunReview'
 import { StudioNavigation } from './studio-navigation'
@@ -13,6 +15,7 @@ import './style.css'
 const options = new URLSearchParams(location.search)
 const workspace = options.get('workspace')
 const workflow = options.get('workflow')
+const globalSettings = options.get('settings') === 'forgentic'
 const review = options.get('review')
 const useEngine = options.get('adapter') === 'engine'
 
@@ -30,14 +33,15 @@ function Root() {
     return () => controller.abort()
   }, [])
 
-  const showStudio = Boolean(workspace) || Boolean(products && !workflow && !review && !options.has('adapter'))
-  const selected = showStudio ? workspace && workspace !== 'products' ? workspace : products?.[0]?.id ?? 'new' : null
-  if (products === undefined && !workspace && !workflow && !review && !options.has('adapter')) return null
+  const active = products?.filter(product => !product.archivedAt)
+  const showStudio = globalSettings || Boolean(workspace) || Boolean(products && !workflow && !review && !options.has('adapter'))
+  const selected = globalSettings ? null : showStudio ? workspace && workspace !== 'products' ? workspace : active?.[0]?.id ?? 'new' : null
+  if (products === undefined && !globalSettings && !workspace && !workflow && !review && !options.has('adapter')) return null
 
-  return <StudioNavigation.Provider value={products || showStudio ? { products: products ?? [], selected, update: setProducts } : null}>
+  return <StudioNavigation.Provider value={products || showStudio ? { products: active ?? [], selected, update: setProducts } : null}>
     {showStudio ?
       <WorkspaceShell studio onExample={() => location.assign('/?workflow=example')} onLifecycle={() => location.assign('/?workflow=lifecycle')}>
-        <ProductStudio workspace={workspace} />
+        <ProductStudio workspace={workspace} globalSettings={globalSettings} />
       </WorkspaceShell> :
       review === 'integration' ? <IntegrationReview taskId={options.get('task')} /> :
       review === 'run' ? <RunReview task={options.get('task')} /> :
@@ -45,4 +49,4 @@ function Root() {
   </StudioNavigation.Provider>
 }
 
-createRoot(document.getElementById('root')!).render(<Root />)
+createRoot(document.getElementById('root')!).render(options.get('preview') === 'workspace' ? <WorkspacePreview /> : options.has('prototype') ? <StudioPrototypeTest productId={workspace} ideaId={options.get('prototype')!} /> : <Root />)

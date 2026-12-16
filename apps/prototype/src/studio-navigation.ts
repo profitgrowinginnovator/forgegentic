@@ -1,6 +1,6 @@
 import { createContext } from 'react'
 
-export type ManagedWorkspace = { id: string; name: string; repository: string }
+export type ManagedWorkspace = { id: string; name: string; repository: string; archivedAt?: string }
 
 export const StudioNavigation = createContext<{
   products: ManagedWorkspace[]

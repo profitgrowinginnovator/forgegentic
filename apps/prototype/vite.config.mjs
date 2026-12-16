@@ -87,7 +87,7 @@ export default defineConfig(async () => {
     const stateRoot = realpathSync(studio)
     if (matchesRepository(stateRoot)) throw new Error('Studio state must resolve outside its managed repositories')
     const { studioBridge } = await import('./studio-bridge.mjs')
-    studioPlugin = studioBridge({ stateRoot, repositories, engine })
+    studioPlugin = studioBridge({ stateRoot, repositories, engine, docker: process.env.FORGENTIC_STUDIO_DOCKER === '1' })
   }
   return { plugins: [
     ...(executable ? [evaluatorBridge(executable)] : []),
