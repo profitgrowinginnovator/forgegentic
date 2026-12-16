@@ -47,3 +47,20 @@ All three linked candidates are open for review. Leave their files in the detach
 ## v0.1.1 follow-up
 
 The [release candidate](V011.md) introduces a separate integration decision. The previous Alpha and pilot trees and decisions remain evidence. The v0.1.1 pilot prepares fresh candidate commits by verifying the original bytes, then independently verifying the same bytes in the frozen checkouts. It will require new integration decisions and will demonstrate the downstream task only after all four prerequisites integrate.
+
+### Release candidate execution evidence
+
+The separately installed v0.1.1 candidate was built from `cc03a588e965934a11346faaba487685e48ab3a3`. The installed manifest and checksums verified. On 2026-12-16, four real Codex workers started within 0.955 seconds of one another and completed independent acceptance on attempt 1. The last launch preceded the first accepted outcome by 44.560 seconds. Each immutable Git commit's artifact was independently compared byte-for-byte with its prior accepted artifact.
+
+| Candidate | Immutable commit | Acceptance SHA-256 | Elapsed |
+| --- | --- | --- | --- |
+| [Alpha](http://127.0.0.1:5184/?review=integration&task=alpha) | `4659eb35f2cf63779d6242da1894a1866f5a9d0e` | `42f1520e40ccd36eb157b9043e2d2263f04790c7a6fd7dcf857e3b02ae625ce8` | 48.310 s |
+| [SQL](http://127.0.0.1:5184/?review=integration&task=pilot-sql) | `37167c76d62c06f9615b723cda3913fc7dc93c35` | `f51f7f1d80da157d1ec797e4aa33b9e166a1a6428a62d7d22d164e7f21f507d9` | 45.221 s |
+| [Wire](http://127.0.0.1:5184/?review=integration&task=pilot-wire) | `0c1839bb49907ecd6f1a7171c2e8c20ba89be3a3` | `db8bd6b812454165c6ae21cd4fc86af8c8e1ad4aeafed2e9be05db31b97d8248` | 47.256 s |
+| [Browser](http://127.0.0.1:5184/?review=integration&task=pilot-browser) | `603f0637ba15d5ac9fc1d65527d155e2cb1e3267` | `e524de0c1b6df694ddddad616b3d7b8250695592bd26be2cb599f550efa907a7` | 45.284 s |
+
+The effective destination is `pilot/v0.1.1` at `cc03a58`. Scheduler restart reproduced the full status and decision bindings without dispatching another worker. The browser showed the frozen diff, all four approval gates and the downstream dependency list. A deliberately stale decision returned HTTP 409, and browser reload preserved the four pending decisions. No integration decision was entered. The downstream task `integrated-proof` remains pending with zero attempts.
+
+The candidate passed 11 Rust tests, Clippy with warnings denied, 14 frontend tests, the frontend build, and both original browser walkthroughs. The deterministic integration tests verified actual Git publication, a dependent checkout containing its published prerequisite, rejection of modified and out-of-scope candidates, stale destination handling, merge conflicts, post-check failures, and publication-journal recovery. Real human-approved publication and the real dependent worker are pending. State and full logs are under `~/Documents/GitHub/forgentic-bootstrap/runs/v011-pilot/state/`.
+
+Review and approve one candidate at a time. After publication, the UI updates the remaining candidates' expected destination head and requires that new binding to be reviewed. After the fourth publication, Forgentic can dispatch `integrated-proof` without manual scheduling. That candidate will need its own integration decision. The v0.1.0 release and the old evidence remain available. v0.2 work and promotion of v0.1.1 remain gated.
