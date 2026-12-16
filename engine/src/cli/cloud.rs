@@ -258,7 +258,7 @@ impl Cloud {
     }
 }
 
-fn fetch_github(source: &Path, repository: &str, reference: &str) -> Result<()> {
+fn fetch_github(source: &Path, repository: &str, reference: &str) -> Result<&'static str> {
     ensure!(
         Regex::new(r"^[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9_.-]+\z")?.is_match(repository)
             && !repository.ends_with("/.")
@@ -272,16 +272,34 @@ fn fetch_github(source: &Path, repository: &str, reference: &str) -> Result<()> 
         );
         checked(Command::new("git").args(["check-ref-format", reference]))?;
     }
-    checked(Command::new("git").args(["init", "--quiet"]).arg(source))?;
+    let url = format!("https://github.com/{repository}.git");
+    // Clone first so Git uses the remote's object format.
+    checked(
+        Command::new("git")
+            .args([
+                "clone",
+                "--quiet",
+                "--no-checkout",
+                "--depth=1",
+                "--no-tags",
+                "--",
+                &url,
+            ])
+            .arg(source),
+    )?;
+    if reference == "HEAD" {
+        return Ok("HEAD");
+    }
     checked(Command::new("git").arg("-C").arg(source).args([
         "fetch",
         "--quiet",
         "--depth=1",
         "--no-tags",
         "--",
-        &format!("https://github.com/{repository}.git"),
+        "origin",
         reference,
-    ]))
+    ]))?;
+    Ok("FETCH_HEAD")
 }
 
 fn remember(state: &Path, record: &Record) -> Result<()> {
@@ -322,8 +340,10 @@ pub(super) fn deploy(
     let reference = source_ref.unwrap_or(&config.source_ref);
     let build = TempDir::with_prefix("forgegentic-source-")?;
     let (repo, reference) = if let Some(repository) = github {
-        fetch_github(build.path(), repository, reference)?;
-        (build.path(), "FETCH_HEAD")
+        (
+            build.path(),
+            fetch_github(build.path(), repository, reference)?,
+        )
     } else {
         (checkout.root.as_path(), reference)
     };

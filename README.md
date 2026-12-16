@@ -1,31 +1,62 @@
 # Forgegentic
 
-[forgegentic.com](https://forgegentic.com)
+**An agentic platform for going from idea to build, test, deploy, and continuous evolution.**
 
-Forgegentic is a local tool for previewing a workflow, inspecting its dependencies, and deciding whether work can pass a human approval gate. The first milestone makes execution order and blocked work visible using simulated tasks.
+Bring an idea into Forgegentic Studio, turn it into a prototype you can review, and carry it through build and verification. Keep the decisions and evidence attached to the work so you can see what shipped, how it was tested, and what to improve in the next iteration.
 
-Start with the [product vision](docs/VISION.md), [architecture](docs/ARCHITECTURE.md), and [roadmap](docs/ROADMAP.md). The [session launch guide](docs/bootstrap/SESSIONS.md) opens the independent Track A and Track B worktrees. The [acceptance checklist](docs/bootstrap/ACCEPTANCE.md) defines how to verify each delivery.
+The development Studio connects to a local Git checkout. It brings together idea intake, Codex-assisted discovery, prototype review, the Rust workflow engine, and local Docker release actions.
 
-The [v0.1 bootstrap runbook](docs/bootstrap/B-01.md) covers release installation, independent verification, recovery, and the gated self-development pilot. The [self-development roadmap](docs/bootstrap/SELF-DEVELOPMENT.md) maps the approved prototype to reviewable PRs.
+[forgegentic.com](https://forgegentic.com) · [Product vision](docs/VISION.md) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md)
 
-## Run Forgegentic
+## Run Studio locally
+
+From the Forgegentic checkout, start Studio and open the loopback URL printed by the command.
 
 ```sh
 ./forgegentic dev
 ```
 
-The launcher builds and runs the Rust CLI. Development requires Node.js 24, npm, Rust/Cargo, Git, sqlite3 and an authenticated Codex CLI. Open the loopback URL printed by Vite to work in Forgegentic Studio. The current Forgegentic checkout is the default workspace. To work with another local Git checkout, start Studio with:
+You’ll need Rust and Cargo, Node.js 24 with npm, Git, sqlite3, and an authenticated Codex CLI. Register the checkout from **Add workspace**, then submit an idea. To use a different local Git repository and enable the optional Docker release actions, set both options.
 
 ```sh
-./forgegentic dev --workspace /path/to/local/repository --port 5173
+FORGEGENTIC_STUDIO_DOCKER=1 ./forgegentic dev --workspace /path/to/local/checkout
 ```
 
-Studio reads the selected checkout directly from the local file system. Dependencies stay in the app checkout, and workspace state lives under the checkout-specific directory printed at startup. Override the state parent with `FORGEGENTIC_HOME`. Set `FORGEGENTIC_STUDIO_DOCKER=1` to enable local Docker environment actions.
+Docker release actions require a running Docker daemon. Use `--port` to choose a port and `FORGEGENTIC_HOME` to set the parent directory for local workspace state.
 
-To deploy a pushed GitHub branch to Cloud Run:
+## Deploy a local container
+
+With Docker, Go, and Node.js 24 installed, build the workspace frontend from the current committed revision and serve it on loopback.
 
 ```sh
-./forgegentic deploy --target gcp --github OWNER/REPO --ref refs/heads/main --config gcp-config.json
+sh deploy/local/build-ui.sh . HEAD forgegentic:local
+docker run --rm -p 127.0.0.1:8080:8080 forgegentic:local
 ```
 
-See the [Cloud Run runbook](deploy/gcp/README.md) for credentials, scaling, and `undeploy`.
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080). The image serves the frontend and exposes a health check at `/healthz`. Use the development Studio for the local engine, workspace state, and Docker controls.
+
+## Deploy to Google Cloud Run
+
+Push your Forgegentic revision to GitHub. With Docker, Go, Node.js 24, and the Google Cloud CLI installed, create a `gcp-config.json` that points to your Google credential file and project.
+
+```json
+{
+  "credentials_file": "/path/outside/checkout/google-credentials.json",
+  "project": "my-google-project",
+  "region": "us-central1"
+}
+```
+
+Deploy the pushed branch with the Rust CLI.
+
+```sh
+./forgegentic deploy --target gcp \
+  --github OWNER/REPO --ref refs/heads/BRANCH \
+  --min 0 --max 10 --config gcp-config.json
+```
+
+The CLI fetches the GitHub ref, builds the frontend image, pushes it to Artifact Registry, and deploys that image digest to a private Cloud Run service. Run the command again after a push to release the new revision. See the [Cloud Run runbook](deploy/gcp/README.md) for Google Cloud permissions, private GitHub access, connecting a Studio backend, and removing the service.
+
+## Contributing
+
+See the [session launch guide](docs/bootstrap/SESSIONS.md), [acceptance checklist](docs/bootstrap/ACCEPTANCE.md), and [self-development roadmap](docs/bootstrap/SELF-DEVELOPMENT.md).

@@ -18,3 +18,7 @@ Self-development candidates leave their changes uncommitted. The coordinator rev
 ## Implementation languages
 
 Prefer Rust whenever possible, including for command-line tools, backend services, and automation. Use JavaScript or TypeScript where web development requires it. Do not add Python code or dependencies.
+
+## Local development
+
+Use Forgegentic Studio as the development workspace. Start it with `./forgegentic dev --workspace /path/to/local/checkout` and open the loopback URL. For Cloud Run releases from GitHub, deploy a pushed ref with `./forgegentic deploy --target gcp --github OWNER/REPO --ref refs/heads/BRANCH`.
