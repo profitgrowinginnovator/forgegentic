@@ -16,24 +16,13 @@ From the Forgegentic checkout, start Studio and open the loopback URL printed by
 ./forgegentic dev
 ```
 
-You’ll need Rust and Cargo, Node.js 24 with npm, Git, sqlite3, and an authenticated Codex CLI. Register the checkout from **Add workspace**, then submit an idea. To use a different local Git repository and enable the optional Docker release actions, set both options.
+You’ll need Rust and Cargo, Node.js 24 with npm, Git, sqlite3, and an authenticated Codex CLI. Register the checkout from **Add workspace**, then submit an idea. Use `--workspace` to point Studio at another local Git checkout.
 
 ```sh
-FORGEGENTIC_STUDIO_DOCKER=1 ./forgegentic dev --workspace /path/to/local/checkout
+./forgegentic dev --workspace /path/to/local/checkout
 ```
 
-Docker release actions require a running Docker daemon. Use `--port` to choose a port and `FORGEGENTIC_HOME` to set the parent directory for local workspace state.
-
-## Deploy a local container
-
-With Docker, Go, and Node.js 24 installed, build the workspace frontend from the current committed revision and serve it on loopback.
-
-```sh
-sh deploy/local/build-ui.sh . HEAD forgegentic:local
-docker run --rm -p 127.0.0.1:8080:8080 forgegentic:local
-```
-
-Open [http://127.0.0.1:8080](http://127.0.0.1:8080). The image serves the frontend and exposes a health check at `/healthz`. Use the development Studio for the local engine, workspace state, and Docker controls.
+Use `--port` to choose a port and `FORGEGENTIC_HOME` to set the parent directory for local workspace state. If you have a running Docker daemon, set `FORGEGENTIC_STUDIO_DOCKER=1` to enable optional release actions inside Studio.
 
 ## Deploy to Google Cloud Run
 
