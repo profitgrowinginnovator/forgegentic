@@ -25,7 +25,8 @@ install -m 555 "$CARGO_TARGET_DIR/release/forgentic" "$staging/release/bin/forge
 cp -R "$staging/source/bootstrap" "$staging/release/controls"
 cp "$staging/source/engine/demo.sh" "$staging/source/engine/demo_check.py" "$staging/release/controls/"
 {
-  printf 'version=0.1.0\nsource_commit=%s\n' "$commit"
+  version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' "$staging/source/engine/Cargo.toml" | head -n 1)
+  printf 'version=%s\nsource_commit=%s\n' "$version" "$commit"
   rustc --version
   cargo --version
   printf 'verified_codex=codex-cli 0.178.0\n'

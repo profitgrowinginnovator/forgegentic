@@ -1,3 +1,4 @@
+mod integration;
 mod orchestrator;
 
 use std::{

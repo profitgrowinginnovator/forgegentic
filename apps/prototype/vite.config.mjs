@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process'
 import { isAbsolute } from 'node:path'
 import { defineConfig } from 'vite'
+import { integrationBridge } from './integration-bridge.mjs'
+import { reviewBridge } from './review-bridge.mjs'
 
 function evaluatorBridge(executable) {
   const maxBytes = 64 * 1024
@@ -60,5 +62,15 @@ function evaluatorBridge(executable) {
 export default defineConfig(() => {
   const executable = process.env.FORGENTIC_ENGINE
   if (executable && !isAbsolute(executable)) throw new Error('FORGENTIC_ENGINE must be an absolute path')
-  return { plugins: executable ? [evaluatorBridge(executable)] : [] }
+  const reviewRun = process.env.FORGENTIC_REVIEW_RUN
+  if (reviewRun && !isAbsolute(reviewRun)) throw new Error('FORGENTIC_REVIEW_RUN must be an absolute path')
+  const integrationRun = process.env.FORGENTIC_INTEGRATION_RUN
+  if (integrationRun && (!isAbsolute(integrationRun) || !executable)) {
+    throw new Error('FORGENTIC_INTEGRATION_RUN requires an absolute path and FORGENTIC_ENGINE')
+  }
+  return { plugins: [
+    ...(executable ? [evaluatorBridge(executable)] : []),
+    ...(integrationRun ? [integrationBridge(executable, integrationRun)] : []),
+    ...(reviewRun ? [reviewBridge(reviewRun)] : []),
+  ] }
 })

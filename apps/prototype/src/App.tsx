@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import {
-  Activity, ArrowDown, ArrowRight, Box, Braces, Check, ChevronRight, CircleDashed, Clock3,
-  GitBranch, Layers3, LockKeyhole, Play, RotateCcw, Workflow as WorkflowIcon, X,
+  Activity, ArrowDown, ArrowRight, Braces, Check, CircleDashed, Clock3,
+  LockKeyhole, Play, RotateCcw, Workflow as WorkflowIcon, X,
 } from 'lucide-react'
 import { evaluate, parseWorkflow } from './evaluate'
 import type { Adapter, Decision, Snapshot, State, Workflow } from './evaluate'
+import WorkspaceShell from './WorkspaceShell'
+import { ReviewGate } from './ReviewGate'
 import { initialWorkflow, lifecycle, lifecycleWorkflow, nextWorkflow } from './scenarios'
 
 const stateLabels: Record<State, string> = {
@@ -27,13 +29,14 @@ const scenarios = {
 }
 const format = (value: unknown) => JSON.stringify(value, null, 2)
 
-export default function App({ adapter = evaluate, engine = false }: { adapter?: Adapter; engine?: boolean }) {
+export default function App({ adapter = evaluate, engine = false, reviewMode = false, startLifecycle = false }: { adapter?: Adapter; engine?: boolean; reviewMode?: boolean; startLifecycle?: boolean }) {
   const [active, setActive] = useState<{ workflow: Workflow; snapshot: Snapshot; decisions: Record<string, Decision>; scenario: Scenario }>()
   const [draft, setDraft] = useState(format(initialWorkflow))
   const [editor, setEditor] = useState(false)
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const [stage, setStage] = useState(4)
+  const [reviews, setReviews] = useState<Record<string, string>>({})
   const scenario = active?.scenario ?? 'example'
   const isLifecycle = scenario === 'lifecycle' || scenario === 'next'
   const snapshot = active?.snapshot
@@ -63,10 +66,14 @@ export default function App({ adapter = evaluate, engine = false }: { adapter?: 
     }
   }
 
-  useEffect(() => { void run(initialWorkflow, {}, 'example') }, [adapter])
+  useEffect(() => {
+    if (startLifecycle) void run(lifecycleWorkflow, {}, 'lifecycle', true)
+    else void run(initialWorkflow, {}, 'example')
+  }, [adapter, startLifecycle])
 
   async function load(next: Exclude<Scenario, 'custom'>) {
     if (await run(scenarios[next].workflow, {}, next, true)) {
+      setReviews({})
       setEditor(false)
       setStage(4)
     }
@@ -75,26 +82,18 @@ export default function App({ adapter = evaluate, engine = false }: { adapter?: 
   function apply() {
     const parsed = parseWorkflow(draft)
     if ('code' in parsed) setError(parsed.code + ' · ' + errors[parsed.code])
-    else void run(parsed.workflow, {}, 'custom')
+    else void run(parsed.workflow, {}, 'custom').then(applied => { if (applied) setReviews({}) })
+  }
+
+  async function decide(id: string, decision: Decision, feedback: string) {
+    if (active && await run(active.workflow, { ...active.decisions, [id]: decision }, scenario) && decision === 'reject') {
+      setReviews(previous => ({ ...previous, [id]: feedback }))
+    }
   }
 
   return (
-    <div className="shell">
-      <aside className="sidebar" aria-label="Workspace">
-        <div className="brand"><span className="brand-icon"><Layers3 size={22} /></span><div>Forgentic<small>Workflow studio</small></div></div>
-        <nav aria-label="Workflows">
-          <p className="nav-label">Workspace</p>
-          <button className={scenario === 'example' ? 'selected' : ''} aria-current={scenario === 'example' ? 'page' : undefined} disabled={busy} onClick={() => void load('example')}><WorkflowIcon size={17} /> Release example</button>
-          <button className={isLifecycle ? 'selected' : ''} aria-current={isLifecycle ? 'page' : undefined} disabled={busy} onClick={() => void load('lifecycle')}><GitBranch size={17} /> Forgentic builds itself</button>
-        </nav>
-        <div className="environment"><span className="live-dot" /><div>{engine ? 'Rust evaluator' : 'Local simulator'}<small>Prototype workspace</small></div></div>
-      </aside>
-
-      <div className="workspace">
-        <header className="topbar">
-          <div className="breadcrumb"><span>Workspace</span><ChevronRight size={14} /><strong>Workflow runs</strong></div>
-          <span className="mode"><Box size={14} /> Simulated run</span>
-        </header>
+    <WorkspaceShell engine={engine} busy={busy} selection={scenario === 'example' ? 'example' : isLifecycle ? 'lifecycle' : undefined}
+      onExample={() => void load('example')} onLifecycle={() => void load('lifecycle')}>
         <main aria-busy={busy}>
           <div className="page-heading">
             <div><h1>{scenarios[scenario].title}</h1><p>{scenarios[scenario].description}</p></div>
@@ -133,7 +132,9 @@ export default function App({ adapter = evaluate, engine = false }: { adapter?: 
             <div className="approval-body">
               <h2 id="approval-title">Approval required</h2>
               <p>Dependent steps need your decision to proceed.</p>
-              {awaiting.map(({ id }) => <div className="gate" key={id}>
+              {awaiting.map(({ id }) => reviewMode && active ? <ReviewGate
+                key={id} id={id} workflow={active.workflow} snapshot={active.snapshot} busy={busy}
+                decide={(decision, feedback) => decide(id, decision, feedback)} /> : <div className="gate" key={id}>
                 <code>{id}</code>
                 <div className="actions">
                   <button className="button" disabled={busy} onClick={() => active && void run(active.workflow, { ...active.decisions, [id]: 'reject' }, scenario)}><X size={16} /> Reject<span className="sr-only"> {id}</span></button>
@@ -142,6 +143,13 @@ export default function App({ adapter = evaluate, engine = false }: { adapter?: 
               </div>)}
             </div>
           </section>}
+
+          {reviewMode && Object.entries(reviews).map(([id, feedback]) =>
+            states.get(id) === 'rejected' && <section className="gate-review change-request" key={id} aria-label={`Changes requested for ${id}`}>
+              <h3>Changes requested for <code>{id}</code></h3>
+              <p>{feedback}</p>
+              <p className="muted">Waiting for a revised candidate.</p>
+            </section>)}
 
           {error && <p className="error" role="alert">{error}</p>}
 
@@ -173,7 +181,6 @@ export default function App({ adapter = evaluate, engine = false }: { adapter?: 
             </section>
           </div>
         </main>
-      </div>
-    </div>
+    </WorkspaceShell>
   )
 }

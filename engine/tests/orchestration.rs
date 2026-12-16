@@ -75,6 +75,15 @@ case "$prompt" in
         (sleep 2; touch ../../escaped-timeout) &
         wait
         ;;
+    successor)
+        test "$(cat result)" = verified
+        printf 'follow-up
+' > next
+        exit 0
+        ;;
+    unauthorized)
+        touch unowned
+        ;;
     gated)
         test -f ../../task-0-attempt-2/outcome
         ;;
@@ -143,6 +152,54 @@ printf 'verified\n' | cmp -s - result
             .arg(root.join("plan.json"))
             .arg(self.run_dir());
         command
+    }
+
+    fn cli(&self, mode: &str) -> Command {
+        let mut search = vec![self.dir.path().to_owned()];
+        search.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_forgentic"));
+        command
+            .env("PATH", std::env::join_paths(search).unwrap())
+            .arg(mode)
+            .arg(self.run_dir());
+        command
+    }
+
+    fn integration_status(&self) -> Value {
+        let output = self.cli("integration-status").output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+
+    fn decide(&self, task: &str, key: &str) -> Output {
+        use std::io::Write;
+        let mut child = self
+            .cli("integration-decision")
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(
+            child.stdin.take().unwrap(),
+            "{}",
+            json!({"task":task,"action":"approve","key":key})
+        )
+        .unwrap();
+        child.wait_with_output().unwrap()
+    }
+
+    fn integration_command(&self, tasks: &[Value], check: &str) -> Command {
+        self.git(&["branch", "delivery"]);
+        let worker = self.command(tasks, 3);
+        let root = self.dir.path();
+        fs::write(root.join("plan.json"), json!({
+            "parallelism":3,"tasks":tasks,"integration":{"branch":"delivery","verify":[root.join(check)]}
+        }).to_string()).unwrap();
+        worker
     }
 
     fn wait_for(&self, relative: &str) {
@@ -289,5 +346,195 @@ fn worker_receives_model_override_and_keeps_the_sandbox() {
         fixture.command(&[task], 1).output().unwrap(),
         true,
         "a\tpassed\t1\n",
+    );
+}
+
+#[test]
+fn immutable_integration_dispatches_from_the_published_commit_and_recovers() {
+    let fixture = Fixture::new();
+    fixture.script(
+        "post",
+        "#!/bin/sh
+test \"$(cat result)\" = verified
+",
+    );
+    fixture.script(
+        "accept-next",
+        "#!/bin/sh
+test \"$(cat result)\" = verified && test \"$(cat next)\" = follow-up
+",
+    );
+    let mut parent = fixture.task("a", "normal", &[], 1, 10);
+    parent["scope"] = json!(["result"]);
+    let mut child = fixture.task("b", "successor", &["a"], 1, 10);
+    child["scope"] = json!(["next"]);
+    child["acceptance"] = json!([fixture.dir.path().join("accept-next")]);
+    assert_result(
+        fixture
+            .integration_command(&[parent, child], "post")
+            .output()
+            .unwrap(),
+        false,
+        "a\tpassed\t1\nb\tpending\t0\n",
+    );
+    let status = fixture.integration_status();
+    let candidate = &status["tasks"][0];
+    assert_eq!(
+        candidate["candidate"]["snapshot"]["files"],
+        json!(["result"])
+    );
+    let key = candidate["key"].as_str().unwrap();
+    let path = fixture.run_dir().join("task-0-attempt-1/tree/result");
+    fs::write(&path, "modified\n").unwrap();
+    assert!(!fixture.decide("a", key).status.success());
+    fs::write(&path, "verified\n").unwrap();
+    assert!(fixture.decide("a", key).status.success());
+    assert_result(
+        fixture.cli("advance").output().unwrap(),
+        false,
+        "a\tintegrated\t1\nb\tpassed\t1\n",
+    );
+    let status = fixture.integration_status();
+    assert_eq!(
+        status["tasks"][0]["integrated"],
+        status["tasks"][1]["candidate"]["snapshot"]["base"]
+    );
+    assert!(
+        fixture
+            .run_dir()
+            .join("task-0-attempt-1/integration-check/verification.stdout")
+            .exists()
+    );
+
+    // Recreate the durable-journal/ref-updated window before scheduler bookkeeping.
+    assert!(
+        Command::new("sqlite3")
+            .arg(fixture.run_dir().join("run.sqlite"))
+            .arg("UPDATE tasks SET status='passed' WHERE position=0")
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::remove_file(fixture.run_dir().join("task-0-attempt-1/integrated.json")).unwrap();
+    assert_result(
+        fixture.cli("advance").output().unwrap(),
+        false,
+        "a\tintegrated\t1\nb\tpassed\t1\n",
+    );
+    assert_eq!(
+        fixture.integration_status()["tasks"][0]["integrated"],
+        status["tasks"][0]["integrated"]
+    );
+}
+
+#[test]
+fn destination_change_requires_new_approval_and_conflicts_do_not_publish() {
+    let fixture = Fixture::new();
+    fixture.script(
+        "post",
+        "#!/bin/sh
+exit 0
+",
+    );
+    let mut task = fixture.task("a", "normal", &[], 1, 10);
+    task["scope"] = json!(["result"]);
+    assert_result(
+        fixture
+            .integration_command(&[task], "post")
+            .output()
+            .unwrap(),
+        false,
+        "a\tpassed\t1\n",
+    );
+    let old = fixture.integration_status();
+    let key = old["tasks"][0]["key"].as_str().unwrap();
+    assert!(fixture.decide("a", key).status.success());
+    fixture.git(&["switch", "--quiet", "delivery"]);
+    fs::write(fixture.dir.path().join("repo/result"), "conflicting\n").unwrap();
+    fixture.git(&["add", "result"]);
+    fixture.git(&[
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-qm",
+        "conflict",
+    ]);
+    fixture.git(&["switch", "--quiet", "--detach"]);
+    assert_result(
+        fixture.cli("advance").output().unwrap(),
+        false,
+        "a\tpassed\t1\n",
+    );
+    assert!(!fixture.decide("a", key).status.success());
+    let refreshed = fixture.integration_status();
+    let refreshed_key = refreshed["tasks"][0]["key"].as_str().unwrap();
+    assert_ne!(key, refreshed_key);
+    assert!(fixture.decide("a", refreshed_key).status.success());
+    assert_result(
+        fixture.cli("advance").output().unwrap(),
+        false,
+        "a\tpassed\t1\n",
+    );
+    let status = fixture.integration_status();
+    assert!(
+        status["tasks"][0]["integration_error"]
+            .as_str()
+            .unwrap()
+            .contains("conflict")
+    );
+    assert_eq!(
+        status["tasks"][0]["proposal"]["expected"],
+        refreshed["tasks"][0]["proposal"]["expected"]
+    );
+}
+
+#[test]
+fn out_of_scope_and_post_verification_failures_cannot_publish() {
+    let fixture = Fixture::new();
+    fixture.script(
+        "post",
+        "#!/bin/sh
+exit 1
+",
+    );
+    let mut scoped = fixture.task("a", "normal", &[], 1, 10);
+    scoped["scope"] = json!(["result"]);
+    let mut unscoped = fixture.task("b", "unauthorized", &[], 1, 10);
+    unscoped["scope"] = json!(["result"]);
+    assert_result(
+        fixture
+            .integration_command(&[scoped, unscoped], "post")
+            .output()
+            .unwrap(),
+        false,
+        "a\tpassed\t1\nb\tfailed\t1\n",
+    );
+    let status = fixture.integration_status();
+    assert!(status["tasks"][1]["candidate"].is_null());
+    assert!(
+        fixture
+            .decide("a", status["tasks"][0]["key"].as_str().unwrap())
+            .status
+            .success()
+    );
+    assert_result(
+        fixture.cli("advance").output().unwrap(),
+        false,
+        "a\tpassed\t1\nb\tfailed\t1\n",
+    );
+    let after = fixture.integration_status();
+    assert!(
+        after["tasks"][0]["integration_error"]
+            .as_str()
+            .unwrap()
+            .contains("verification failed")
+    );
+    assert_eq!(
+        after["tasks"][0]["proposal"]["expected"],
+        status["tasks"][0]["proposal"]["expected"]
     );
 }

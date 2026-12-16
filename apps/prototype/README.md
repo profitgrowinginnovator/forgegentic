@@ -35,3 +35,22 @@ npm test
 The test suite compares the complete evaluator response against every shared golden case and exercises the editor, sequential approvals, pending controls and error handling.
 
 To replay the browser acceptance checks with the dev server running, install Playwright's Chromium using `npx playwright install chromium` and run `node scripts/review-browser.mjs`. Set `FORGENTIC_CHROME_PATH` to an existing Chrome executable to use that installation, or `FORGENTIC_URL` if Vite selected a different port.
+
+## Candidate review experiment
+
+Open `/?review=candidate` and expand **Inspect candidate workflow** and **See prerequisite evidence** before deciding. **Request changes** requires feedback. After sending feedback, the reviewer sees the request and a waiting state. A new build would start a fresh review in production. The experiment also works with `&adapter=engine`.
+
+The prototype reviews workflow JSON and evaluation results. A production review should bind the decision to an exact candidate and include the artifact or runnable preview, the diff, independent check results, and links to logs. For a rejection, persist the requested changes against that candidate and require a new candidate and fresh acceptance before requesting approval again. The experiment keeps revisions and feedback in browser memory.
+
+## Review a completed Forgentic run
+
+Set `FORGENTIC_REVIEW_RUN` to the absolute directory containing a trusted completed run's `run.sqlite` and `repo.git`. Run the preview on loopback. A task is selected by its plan ID:
+
+```sh
+FORGENTIC_REVIEW_RUN=/absolute/path/to/run/state npm exec -- vite preview --host 127.0.0.1 --port 5173 --strictPort
+# Open http://127.0.0.1:5173/?review=run&task=TASK_ID
+```
+
+The page reads the current candidate diff, small untracked text artifacts, and the recorded independent acceptance outcome and logs. Approval and change requests are recorded once per evidence digest under the run's `reviews/` directory. A decision is rejected if its evidence changed since the page loaded. Candidate files are shown as text.
+
+This local reviewer assumes an operator-controlled run directory and Git mirror. The bootstrap scheduler records the acceptance outcome before review and does not attest the content digest at acceptance time. Keep candidate files untouched between acceptance and review. For later automation, bind acceptance to the reviewed digest at completion and connect feedback to an explicitly authorized successor run. The current reviewer does not enqueue or promote work.

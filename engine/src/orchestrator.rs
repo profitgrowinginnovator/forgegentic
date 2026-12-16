@@ -1,8 +1,9 @@
+use crate::integration::{self, Candidate, Decision};
 use serde::{Deserialize, Serialize};
 use std::{
     ffi::OsString,
     fs::{self, File, OpenOptions},
-    io::{self, Write},
+    io::{self, Read, Seek, Write},
     os::{fd::AsRawFd, unix::process::CommandExt},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -10,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+pub(crate) type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -18,6 +19,15 @@ const POLL_INTERVAL: Duration = Duration::from_millis(50);
 struct Plan {
     parallelism: usize,
     tasks: Vec<Task>,
+    #[serde(default)]
+    integration: Option<Integration>,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Integration {
+    pub(crate) branch: String,
+    pub(crate) verify: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -30,6 +40,8 @@ struct Task {
     acceptance: Vec<String>,
     attempts: u32,
     timeout_secs: u64,
+    #[serde(default)]
+    scope: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -91,6 +103,13 @@ impl Store {
             .collect()
     }
 
+    fn set_status(&self, position: usize, status: &str) -> Result<()> {
+        self.sql(&format!(
+            "UPDATE tasks SET status='{status}' WHERE position={position}"
+        ))?;
+        Ok(())
+    }
+
     fn start(&self, position: usize, attempt: u32) -> Result<()> {
         self.sql(&format!(
             "BEGIN; UPDATE tasks SET status='running', tries={attempt} WHERE position={position};
@@ -143,10 +162,32 @@ fn validate(plan: &Plan) -> Result<()> {
             "invalid plan: check task graph, absolute acceptance command, prompt and bounds".into(),
         );
     }
+    if let Some(policy) = &plan.integration
+        && (!policy
+            .verify
+            .first()
+            .is_some_and(|command| Path::new(command).is_absolute())
+            || !Command::new("git")
+                .args(["check-ref-format", &format!("refs/heads/{}", policy.branch)])
+                .status()?
+                .success()
+            || plan.tasks.iter().any(|task| {
+                task.scope.is_empty()
+                    || task
+                        .scope
+                        .iter()
+                        .any(|path| !integration::valid_scope(path))
+            }))
+    {
+        return Err(
+            "integration requires a valid branch, absolute verifier and explicit task scopes"
+                .into(),
+        );
+    }
     Ok(())
 }
 
-fn git(command: &mut Command) -> Result<String> {
+pub(crate) fn git(command: &mut Command) -> Result<String> {
     let output = command.env("GIT_TERMINAL_PROMPT", "0").output()?;
     if !output.status.success() {
         return Err(format!("Git: {}", String::from_utf8_lossy(&output.stderr)).into());
@@ -212,7 +253,14 @@ fn attempt_dir(root: &Path, position: usize, attempt: u32) -> PathBuf {
     root.join(format!("task-{position}-attempt-{attempt}"))
 }
 
-fn launch(root: &Path, lock: &File, run: &Run, position: usize, attempt: u32) -> Result<Child> {
+fn launch(
+    root: &Path,
+    lock: &File,
+    run: &Run,
+    baseline: &str,
+    position: usize,
+    attempt: u32,
+) -> Result<Child> {
     let dir = attempt_dir(root, position, attempt);
     fs::create_dir(&dir)?;
     git(Command::new("git")
@@ -220,14 +268,17 @@ fn launch(root: &Path, lock: &File, run: &Run, position: usize, attempt: u32) ->
         .arg(root.join("repo.git"))
         .args(["worktree", "add", "--detach"])
         .arg(dir.join("tree"))
-        .arg(&run.baseline))?;
+        .arg(baseline))?;
     let spec = File::create(dir.join("task.json"))?;
     serde_json::to_writer(spec, &run.plan.tasks[position])?;
     // The supervisor inherits the run lock on stdin and keeps it while its children run.
     // If the scheduler dies, a new scheduler waits for those bounded attempts to exit.
-    Ok(Command::new(std::env::current_exe()?)
-        .arg("_attempt")
-        .arg(&dir)
+    let mut supervisor = Command::new(std::env::current_exe()?);
+    supervisor.arg("_attempt").arg(&dir);
+    if run.plan.integration.is_some() {
+        supervisor.arg(baseline).arg(attempt.to_string());
+    }
+    Ok(supervisor
         .stdin(Stdio::from(lock.try_clone()?))
         .stdout(File::create(dir.join("supervisor.log"))?)
         .stderr(File::create(dir.join("supervisor.stderr"))?)
@@ -235,22 +286,32 @@ fn launch(root: &Path, lock: &File, run: &Run, position: usize, attempt: u32) ->
         .spawn()?)
 }
 
-fn orchestrate(repo: &Path, manifest: &Path, root: &Path) -> Result<bool> {
-    let plan: Plan = serde_json::from_slice(&fs::read(manifest)?)?;
-    validate(&plan)?;
-    fs::create_dir_all(root)?;
-    let root = root.canonicalize()?;
-    let repo = repo.canonicalize()?;
+fn lock_run(root: &Path) -> Result<File> {
     let lock = OpenOptions::new()
         .create(true)
         .truncate(false)
         .read(true)
         .write(true)
         .open(root.join("run.lock"))?;
-    // The lock is tied to this open file description, including the supervisor's copy.
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         return Err(format!("cannot acquire run lock: {}", io::Error::last_os_error()).into());
     }
+    Ok(lock)
+}
+
+fn load_run(root: &Path) -> Result<Run> {
+    let store = Store(root.join("run.sqlite"));
+    Ok(serde_json::from_str(
+        &store.sql("SELECT definition FROM run")?,
+    )?)
+}
+
+fn orchestrate(repo: &Path, plan: Plan, root: &Path) -> Result<bool> {
+    validate(&plan)?;
+    fs::create_dir_all(root)?;
+    let root = root.canonicalize()?;
+    let repo = repo.canonicalize()?;
+    let lock = lock_run(&root)?;
     let store = Store(root.join("run.sqlite"));
     let run = initialize(&store, &root, repo, plan)?;
     for (position, state) in store.states()?.iter().enumerate() {
@@ -294,9 +355,22 @@ fn orchestrate(repo: &Path, manifest: &Path, root: &Path) -> Result<bool> {
             thread::sleep(POLL_INTERVAL);
             continue;
         }
+        if let Some(policy) = &run.plan.integration {
+            process_promotions(&root, &run, policy, &store)?;
+        }
         let states = store.states()?;
         let mut changed = false;
         let mut launched = 0;
+        let required = if run.plan.integration.is_some() {
+            "integrated"
+        } else {
+            "passed"
+        };
+        let baseline = if let Some(policy) = &run.plan.integration {
+            integration::head(&run.repo, policy)?
+        } else {
+            run.baseline.clone()
+        };
         for (position, task) in run.plan.tasks.iter().enumerate() {
             if states[position].status != "pending" {
                 continue;
@@ -307,19 +381,40 @@ fn orchestrate(repo: &Path, manifest: &Path, root: &Path) -> Result<bool> {
                 .map(|id| states[ids[id.as_str()]].status.as_str());
             if dependencies
                 .clone()
-                .any(|status| matches!(status, "failed" | "blocked"))
+                .any(|status| matches!(status, "failed" | "blocked" | "rejected"))
             {
                 store.sql(&format!(
                     "UPDATE tasks SET status='blocked' WHERE position={position}"
                 ))?;
                 changed = true;
             } else if launched < run.plan.parallelism
-                && dependencies.clone().all(|status| status == "passed")
+                && dependencies.clone().all(|status| status == required)
             {
+                if run.plan.integration.is_some() && launched == 0 {
+                    integration::fetch_destination(&run.repo, &root.join("repo.git"), &baseline)?;
+                }
+                if run.plan.integration.is_some() {
+                    for dependency in &task.depends_on {
+                        let index = ids[dependency.as_str()];
+                        let dir = attempt_dir(&root, index, states[index].attempts);
+                        let commit: String = integration::read(&dir.join("integrated.json"))?
+                            .ok_or("missing integrated prerequisite")?;
+                        if !integration::git_at(&root.join("repo.git"))
+                            .args(["merge-base", "--is-ancestor", &commit, &baseline])
+                            .status()?
+                            .success()
+                        {
+                            return Err(format!(
+                                "destination no longer contains prerequisite {dependency}"
+                            )
+                            .into());
+                        }
+                    }
+                }
                 let attempt = states[position].attempts + 1;
                 store.start(position, attempt)?;
                 launched += 1;
-                match launch(&root, &lock, &run, position, attempt) {
+                match launch(&root, &lock, &run, &baseline, position, attempt) {
                     Ok(child) => active.push(Active {
                         position,
                         attempt,
@@ -337,7 +432,7 @@ fn orchestrate(repo: &Path, manifest: &Path, root: &Path) -> Result<bool> {
             for (task, state) in run.plan.tasks.iter().zip(&states) {
                 println!("{}\t{}\t{}", task.id, state.status, state.attempts);
             }
-            return Ok(states.iter().all(|state| state.status == "passed"));
+            return Ok(states.iter().all(|state| state.status == required));
         }
     }
 }
@@ -352,14 +447,24 @@ fn read_outcome(dir: &Path, fallback: &'static str) -> &'static str {
     }
 }
 
-enum ProcessResult {
+pub(crate) enum ProcessResult {
     Passed,
     Failed,
     TimedOut,
 }
 
-fn run_process(
+pub(crate) fn run_process(
     command: &mut Command,
+    dir: &Path,
+    name: &str,
+    deadline: Instant,
+) -> Result<ProcessResult> {
+    run_process_at(command, &dir.join("tree"), dir, name, deadline)
+}
+
+fn run_process_at(
+    command: &mut Command,
+    tree: &Path,
     dir: &Path,
     name: &str,
     deadline: Instant,
@@ -368,7 +473,7 @@ fn run_process(
         return Ok(ProcessResult::TimedOut);
     }
     let mut child = command
-        .current_dir(dir.join("tree"))
+        .current_dir(tree)
         .process_group(0)
         .stdin(Stdio::null())
         .stdout(File::create(dir.join(format!("{name}.stdout")))?)
@@ -393,7 +498,7 @@ fn run_process(
     Ok(result)
 }
 
-fn supervise(dir: &Path) -> Result<bool> {
+fn supervise(dir: &Path, freeze: Option<(&str, u32)>) -> Result<bool> {
     let task: Task = serde_json::from_slice(&fs::read(dir.join("task.json"))?)?;
     let deadline = Instant::now() + Duration::from_secs(task.timeout_secs);
     let state_dir = dir.join("codex-state");
@@ -425,16 +530,50 @@ fn supervise(dir: &Path) -> Result<bool> {
         .arg(&task.prompt);
     let outcome = match run_process(&mut worker, dir, "worker", deadline)? {
         ProcessResult::Passed => {
-            let acceptance = &task.acceptance;
-            match run_process(
-                Command::new(&acceptance[0]).args(&acceptance[1..]),
-                dir,
-                "acceptance",
-                deadline,
-            )? {
-                ProcessResult::Passed => "passed",
-                ProcessResult::Failed => "acceptance_failed",
-                ProcessResult::TimedOut => "timed_out",
+            let snapshot = freeze
+                .map(|(base, _)| {
+                    integration::freeze(&dir.join("tree"), base, &task.scope, &task.id)
+                })
+                .transpose();
+            match snapshot {
+                Err(error) => {
+                    eprintln!("{error}");
+                    "acceptance_failed"
+                }
+                Ok(snapshot) => {
+                    let acceptance = &task.acceptance;
+                    let tree = if let Some(snapshot) = &snapshot {
+                        let check = dir.join("accepted-tree");
+                        let mirror = dir
+                            .parent()
+                            .ok_or("attempt directory has no run root")?
+                            .join("repo.git");
+                        git(integration::git_at(&mirror)
+                            .args(["worktree", "add", "--detach"])
+                            .arg(&check)
+                            .arg(&snapshot.commit))?;
+                        check
+                    } else {
+                        dir.join("tree")
+                    };
+                    match run_process_at(
+                        Command::new(&acceptance[0]).args(&acceptance[1..]),
+                        &tree,
+                        dir,
+                        "acceptance",
+                        deadline,
+                    )? {
+                        ProcessResult::Passed => {
+                            if let Some((snapshot, (_, attempt))) = snapshot.zip(freeze) {
+                                integration::ensure_clean(&tree, &snapshot.commit)?;
+                                integration::attest(dir, &task.id, attempt, snapshot)?;
+                            }
+                            "passed"
+                        }
+                        ProcessResult::Failed => "acceptance_failed",
+                        ProcessResult::TimedOut => "timed_out",
+                    }
+                }
             }
         }
         ProcessResult::Failed => "worker_failed",
@@ -447,12 +586,225 @@ fn supervise(dir: &Path) -> Result<bool> {
     Ok(outcome == "passed")
 }
 
+fn process_promotions(root: &Path, run: &Run, policy: &Integration, store: &Store) -> Result<()> {
+    for (position, (task, state)) in run.plan.tasks.iter().zip(store.states()?).enumerate() {
+        if state.status != "passed" {
+            continue;
+        }
+        let dir = attempt_dir(root, position, state.attempts);
+        let candidate: Candidate =
+            integration::read(&dir.join("candidate.json"))?.ok_or("missing accepted candidate")?;
+        if let Some(commit) = integration::recover(&run.repo, &dir, policy)? {
+            integration::save(&dir.join("integrated.json"), &commit)?;
+            store.set_status(position, "integrated")?;
+            continue;
+        }
+        let proposal = integration::binding(&run.repo, policy, candidate, &task.scope)?;
+        let key = integration::key(&proposal)?;
+        let Some(decision): Option<Decision> =
+            integration::read(&dir.join(format!("approval-{key}.json")))?
+        else {
+            continue;
+        };
+        if decision.binding != proposal {
+            return Err("approval binding changed on disk".into());
+        }
+        if decision.action == "reject" {
+            integration::save(&dir.join("final-decision.json"), &decision)?;
+            store.set_status(position, "rejected")?;
+            continue;
+        }
+        if decision.action != "approve" {
+            return Err("invalid recorded integration decision".into());
+        }
+        if dir.join(format!("integration-error-{key}.json")).exists() {
+            continue;
+        }
+        let result = integration::verify_candidate(&dir, &proposal.candidate, &task.scope)
+            .and_then(|()| {
+                integration::publish(
+                    &run.repo,
+                    root,
+                    &dir,
+                    &proposal,
+                    policy,
+                    Instant::now() + Duration::from_secs(task.timeout_secs),
+                )
+            });
+        match result {
+            Ok(commit) => {
+                integration::save(&dir.join("final-decision.json"), &decision)?;
+                integration::save(&dir.join("integrated.json"), &commit)?;
+                store.set_status(position, "integrated")?;
+            }
+            Err(error) => integration::save(
+                &dir.join(format!("integration-error-{key}.json")),
+                &error.to_string(),
+            )?,
+        }
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ApprovalInput {
+    task: String,
+    key: String,
+    action: String,
+    #[serde(default)]
+    feedback: String,
+}
+
+fn decide(root: &Path) -> Result<bool> {
+    let _lock = lock_run(root)?;
+    let run = load_run(root)?;
+    let policy = run
+        .plan
+        .integration
+        .as_ref()
+        .ok_or("run has no integration policy")?;
+    let input: ApprovalInput = serde_json::from_reader(std::io::stdin().take(8192))?;
+    if !matches!(input.action.as_str(), "approve" | "reject")
+        || input.feedback.len() > 2000
+        || (input.action == "reject" && input.feedback.trim().is_empty())
+    {
+        return Err("invalid integration decision".into());
+    }
+    let position = run
+        .plan
+        .tasks
+        .iter()
+        .position(|task| task.id == input.task)
+        .ok_or("unknown task")?;
+    let task = &run.plan.tasks[position];
+    let states = Store(root.join("run.sqlite")).states()?;
+    let state = &states[position];
+    if state.status != "passed" {
+        return Err("task is not awaiting integration approval".into());
+    }
+    let dir = attempt_dir(root, position, state.attempts);
+    let candidate = integration::read(&dir.join("candidate.json"))?.ok_or("missing candidate")?;
+    integration::verify_candidate(&dir, &candidate, &task.scope)?;
+    let proposal = integration::binding(&run.repo, policy, candidate, &task.scope)?;
+    let key = integration::key(&proposal)?;
+    if key != input.key {
+        return Err("stale integration approval".into());
+    }
+    let path = dir.join(format!("approval-{key}.json"));
+    if path.exists() {
+        return Err("integration decision already recorded".into());
+    }
+    integration::save(
+        &path,
+        &Decision {
+            binding: proposal,
+            action: input.action,
+            feedback: input.feedback,
+            recorded_unix_seconds: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_secs(),
+        },
+    )?;
+    Ok(true)
+}
+
+fn status(root: &Path) -> Result<bool> {
+    let run = load_run(root)?;
+    let policy = run
+        .plan
+        .integration
+        .as_ref()
+        .ok_or("run has no integration policy")?;
+    let states = Store(root.join("run.sqlite")).states()?;
+    let mut tasks = Vec::new();
+    for (position, (task, state)) in run.plan.tasks.iter().zip(&states).enumerate() {
+        let dir = attempt_dir(root, position, state.attempts);
+        let candidate: Option<Candidate> = integration::read(&dir.join("candidate.json"))?;
+        let mut detail = serde_json::json!({
+            "id":task.id,"status":state.status,"attempt":state.attempts,"brief":task.prompt,
+            "depends_on":task.depends_on, "candidate":candidate,
+            "integrated": integration::read::<String>(&dir.join("integrated.json"))?,
+            "decision": integration::read::<Decision>(&dir.join("final-decision.json"))?
+        });
+        for (field, file) in [
+            ("worker_log", "worker.stdout"),
+            ("acceptance_log", "acceptance.stdout"),
+            ("acceptance_stderr", "acceptance.stderr"),
+            ("worker_stderr", "worker.stderr"),
+            ("verification_log", "integration-check/verification.stdout"),
+            (
+                "verification_stderr",
+                "integration-check/verification.stderr",
+            ),
+        ] {
+            if let Ok(mut file) = File::open(dir.join(file)) {
+                let size = file.metadata()?.len();
+                file.seek(std::io::SeekFrom::Start(size.saturating_sub(32 * 1024)))?;
+                let mut bytes = Vec::new();
+                file.take(32 * 1024).read_to_end(&mut bytes)?;
+                detail[field] =
+                    serde_json::Value::String(String::from_utf8_lossy(&bytes).into_owned());
+            }
+        }
+        if let Some(candidate) = candidate {
+            let snapshot = &candidate.snapshot;
+            let mut bytes = git(integration::git_at(&root.join("repo.git")).args([
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                &snapshot.base,
+                &snapshot.commit,
+                "--",
+            ]))?
+            .into_bytes();
+            let truncated = bytes.len() > 256 * 1024;
+            bytes.truncate(256 * 1024);
+            detail["diff"] =
+                serde_json::Value::String(String::from_utf8_lossy(&bytes).into_owned());
+            detail["diff_truncated"] = serde_json::Value::Bool(truncated);
+            if state.status == "passed" {
+                let integrity = integration::verify_candidate(&dir, &candidate, &task.scope);
+                let proposal = integration::binding(&run.repo, policy, candidate, &task.scope)?;
+                let key = integration::key(&proposal)?;
+                detail["decision"] = serde_json::to_value(integration::read::<Decision>(
+                    &dir.join(format!("approval-{key}.json")),
+                )?)?;
+                detail["integration_error"] = serde_json::to_value(integration::read::<String>(
+                    &dir.join(format!("integration-error-{key}.json")),
+                )?)?;
+                if let Err(error) = integrity {
+                    detail["integration_error"] = serde_json::Value::String(error.to_string());
+                } else if !truncated {
+                    detail["key"] = serde_json::Value::String(key);
+                    detail["proposal"] = serde_json::to_value(proposal)?;
+                }
+            }
+        }
+        tasks.push(detail);
+    }
+    println!(
+        "{}",
+        serde_json::json!({ "repository":run.repo, "branch":policy.branch, "tasks":tasks })
+    );
+    Ok(true)
+}
+
 pub fn dispatch(args: &[OsString]) -> Result<bool> {
     match args {
         [mode, repo, manifest, root] if mode == "run" => {
-            orchestrate(Path::new(repo), Path::new(manifest), Path::new(root))
+            orchestrate(Path::new(repo), serde_json::from_slice(&fs::read(manifest)?)?, Path::new(root))
         }
-        [mode, dir] if mode == "_attempt" => supervise(Path::new(dir)),
-        _ => Err("usage: forgentic run <git-repo> <plan.json> <run-directory>".into()),
+        [mode, dir] if mode == "_attempt" => supervise(Path::new(dir), None),
+        [mode, dir, base, attempt] if mode == "_attempt" => supervise(Path::new(dir),
+            Some((base.to_str().ok_or("invalid baseline")?, attempt.to_str().ok_or("invalid attempt")?.parse()?))),
+        [mode, root] if mode == "integration-status" => status(Path::new(root)),
+        [mode, root] if mode == "integration-decision" => decide(Path::new(root)),
+        [mode, root] if mode == "advance" => {
+            let root = Path::new(root);
+            let run = load_run(root)?;
+            orchestrate(&run.repo, run.plan, root)
+        }
+        _ => Err("usage: forgentic run <git-repo> <plan.json> <run-directory> | integration-status|integration-decision|advance <run-directory>".into()),
     }
 }
