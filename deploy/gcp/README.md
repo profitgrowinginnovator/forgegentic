@@ -21,7 +21,17 @@ The config can be a Google service account or external account credential JSON, 
 
 A relative credential path is resolved from the config directory. For a raw service account file the project comes from `project_id`. With credentials that omit a project, use the config wrapper. Keep the credential JSON outside the checkout. Credentials are used by a temporary gcloud configuration. Docker authenticates to Artifact Registry with a short-lived token in a temporary Docker configuration. The image contains neither credentials nor local workspace state.
 
-The launcher uses the committed `HEAD` by default. Set optional `source_ref` for an explicit commit. It builds a Linux amd64 image with the distroless static runtime, creates the named Docker repository if absent, pushes the image and deploys the pushed digest. Enable the Cloud Run and Artifact Registry APIs in the project, and grant the deployment identity permission to push to the repository, manage the service, and use its runtime service account. Creating a missing repository also needs repository creation access. The service is private and requires Cloud Run Invoker access.
+For local deployments, the CLI uses the checkout's committed `HEAD` by default. Set optional `source_ref` in the config or pass `--ref` to select a local commit.
+
+For a repository containing the Forgegentic frontend, push your changes to GitHub and run:
+
+```sh
+./forgegentic deploy --target gcp --github OWNER/REPO --ref refs/heads/main --config gcp-config.json
+```
+
+The CLI fetches the pushed ref into a temporary repository and builds its resolved commit. The default is GitHub's `HEAD` unless the config sets `source_ref`. Use `refs/heads/BRANCH` for a branch or `refs/tags/TAG` for a tag. Private repositories require a configured Git HTTPS credential helper. Deploying after a push requires invoking the command again, either manually or from your CI runner. The repository must contain a buildable `apps/prototype` app.
+
+The CLI builds a Linux amd64 image with the distroless static runtime, creates the named Docker repository if absent, pushes the image and deploys the pushed digest. Enable the Cloud Run and Artifact Registry APIs in the project, and grant the deployment identity permission to push to the repository, manage the service, and use its runtime service account. Creating a missing repository also needs repository creation access. The service is private and requires Cloud Run Invoker access.
 
 You can omit `--min` to use zero warm instances. Omitting `--max` clears the explicit service cap, and Google still enforces its platform and quota limits. The launcher also clears legacy revision-level scaling overrides. [Cloud Run scaling limits](https://docs.cloud.google.com/run/docs/configuring/max-instances)
 

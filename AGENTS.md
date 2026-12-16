@@ -14,3 +14,7 @@ Track sessions may read the entire repository. Keep dependencies, lockfiles, tes
 Review both staged and unstaged paths before committing. Follow the acceptance commands in your brief and report the results and any gaps. Keep track commits on their assigned branches. The coordinator owns cross-track merges and changes to shared files.
 
 Self-development candidates leave their changes uncommitted. The coordinator reviews independent acceptance evidence and promotes passing diffs. For user-facing changes, record approval of the interactive prototype revision before implementing the production change.
+
+## Implementation languages
+
+Prefer Rust whenever possible, including for command-line tools, backend services, and automation. Use JavaScript or TypeScript where web development requires it. Do not add Python code or dependencies.

@@ -14,6 +14,18 @@ The [v0.1 bootstrap runbook](docs/bootstrap/B-01.md) covers release installation
 ./forgegentic dev
 ```
 
-Development requires Python 3, Node.js 24, npm, Rust/Cargo, Git, sqlite3 and an authenticated Codex CLI. It builds the scheduler and starts the product studio on loopback. Vite prints the URL. Set `--port` to prefer a particular port. Dependencies stay in the app checkout, and engine builds and workspace state live under the checkout-specific directory printed at startup. Override the state parent with `FORGEGENTIC_HOME`. Set `FORGEGENTIC_STUDIO_DOCKER=1` to enable local Docker environment actions.
+The launcher builds and runs the Rust CLI. Development requires Node.js 24, npm, Rust/Cargo, Git, sqlite3 and an authenticated Codex CLI. Open the loopback URL printed by Vite to work in Forgegentic Studio. The current Forgegentic checkout is the default workspace. To work with another local Git checkout, start Studio with:
 
-For `./forgegentic deploy --target gcp --min 0 --max 10 --config gcp-config.json` and `./forgegentic undeploy`, see the [Cloud Run runbook](deploy/gcp/README.md).
+```sh
+./forgegentic dev --workspace /path/to/local/repository --port 5173
+```
+
+Studio reads the selected checkout directly from the local file system. Dependencies stay in the app checkout, and workspace state lives under the checkout-specific directory printed at startup. Override the state parent with `FORGEGENTIC_HOME`. Set `FORGEGENTIC_STUDIO_DOCKER=1` to enable local Docker environment actions.
+
+To deploy a pushed GitHub branch to Cloud Run:
+
+```sh
+./forgegentic deploy --target gcp --github OWNER/REPO --ref refs/heads/main --config gcp-config.json
+```
+
+See the [Cloud Run runbook](deploy/gcp/README.md) for credentials, scaling, and `undeploy`.

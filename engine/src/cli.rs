@@ -1,0 +1,297 @@
+mod cloud;
+
+use anyhow::{Context, Result, bail, ensure};
+use clap::{Parser, Subcommand, ValueEnum};
+use sha2::{Digest, Sha256};
+use std::{
+    env,
+    ffi::{OsStr, OsString},
+    fs::{self, File},
+    os::{fd::AsRawFd, unix::process::CommandExt},
+    path::{Path, PathBuf},
+    process::{Command, ExitCode, Output},
+};
+
+#[derive(Parser)]
+#[command(
+    name = "forgegentic",
+    version,
+    about = "Run the local studio or deploy Forgegentic"
+)]
+struct Cli {
+    #[command(subcommand)]
+    action: Action,
+}
+
+#[derive(Subcommand)]
+enum Action {
+    /// Start the Forgegentic development studio on loopback.
+    Dev {
+        #[arg(long, default_value_t = 5173, value_parser = clap::value_parser!(u16).range(1..))]
+        port: u16,
+        /// Local Git repository to manage. Defaults to the Forgegentic checkout.
+        #[arg(long)]
+        workspace: Option<PathBuf>,
+    },
+    /// Build a committed Forgegentic revision and deploy it.
+    Deploy {
+        #[arg(long)]
+        target: Target,
+        #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(i32).range(0..))]
+        min: i32,
+        #[arg(long, value_parser = clap::value_parser!(i32).range(1..))]
+        max: Option<i32>,
+        #[arg(long, default_value = "gcp-config.json")]
+        config: PathBuf,
+        /// Fetch from this GitHub repository, specified as OWNER/REPO.
+        #[arg(long)]
+        github: Option<String>,
+        /// Source ref. For GitHub, use HEAD, refs/heads/BRANCH, or refs/tags/TAG.
+        #[arg(long = "ref")]
+        source_ref: Option<String>,
+    },
+    /// Remove the Cloud Run service owned by this checkout.
+    Undeploy {
+        #[arg(long)]
+        config: Option<PathBuf>,
+    },
+}
+
+#[derive(Clone, ValueEnum)]
+enum Target {
+    Gcp,
+}
+
+pub(crate) fn dispatch(args: &[OsString]) -> Option<ExitCode> {
+    if !matches!(
+        args.first()?.to_str()?,
+        "dev" | "deploy" | "undeploy" | "help" | "--help" | "-h" | "--version" | "-V"
+    ) {
+        return None;
+    }
+    let cli = match Cli::try_parse_from(
+        std::iter::once(OsStr::new("forgegentic")).chain(args.iter().map(OsString::as_os_str)),
+    ) {
+        Ok(cli) => cli,
+        Err(error) => {
+            let _ = error.print();
+            return Some(ExitCode::from(error.exit_code() as u8));
+        }
+    };
+    // SAFETY: this is a single-threaded CLI before any child process starts.
+    unsafe { libc::umask(0o077) };
+    Some(match run(cli) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("forgegentic: {error:#}");
+            ExitCode::FAILURE
+        }
+    })
+}
+
+fn run(cli: Cli) -> Result<()> {
+    let checkout = Checkout::load()?;
+    match cli.action {
+        Action::Dev { port, workspace } => checkout.dev(port, workspace),
+        Action::Deploy {
+            target: Target::Gcp,
+            min,
+            max,
+            config,
+            github,
+            source_ref,
+        } => cloud::deploy(
+            &checkout,
+            &config,
+            min,
+            max,
+            github.as_deref(),
+            source_ref.as_deref(),
+        ),
+        Action::Undeploy { config } => cloud::undeploy(&checkout, config),
+    }
+}
+
+struct Checkout {
+    root: PathBuf,
+    legacy_root: PathBuf,
+    state: PathBuf,
+    owner: String,
+    legacy_owner: String,
+}
+
+impl Checkout {
+    fn load() -> Result<Self> {
+        let root = match env::var_os("FORGEGENTIC_CHECKOUT") {
+            Some(path) => PathBuf::from(path),
+            None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".."),
+        }
+        .canonicalize()?;
+        let legacy_root = root.with_file_name("forgentic");
+        let owner = digest(root.as_os_str().as_encoded_bytes())[..24].to_owned();
+        let legacy_owner = digest(legacy_root.as_os_str().as_encoded_bytes())[..24].to_owned();
+        let configured = env::var_os("FORGEGENTIC_HOME").or_else(|| env::var_os("FORGENTIC_HOME"));
+        let home = match configured.filter(|value| !value.is_empty()) {
+            Some(path) => std::path::absolute(expand_home(Path::new(&path))?)?,
+            None => env::var_os("XDG_STATE_HOME")
+                .map(PathBuf::from)
+                .unwrap_or(home_dir()?.join(".local/state"))
+                .join("forgegentic"),
+        };
+        let mut state = std::path::absolute(home.join(&owner))?;
+        let legacy_home = if env::var_os("FORGEGENTIC_HOME")
+            .or_else(|| env::var_os("FORGENTIC_HOME"))
+            .is_some_and(|value| !value.is_empty())
+        {
+            home
+        } else {
+            home.with_file_name("forgentic")
+        };
+        let legacy_state = std::path::absolute(legacy_home.join(&legacy_owner))?;
+        if !state.exists() && legacy_state.is_dir() {
+            state = legacy_state;
+        }
+        Ok(Self {
+            root,
+            legacy_root,
+            state,
+            owner,
+            legacy_owner,
+        })
+    }
+
+    fn lock(&self, name: &str) -> Result<File> {
+        fs::create_dir_all(&self.state)?;
+        let file = File::options()
+            .create(true)
+            .append(true)
+            .open(self.state.join(name))?;
+        file.try_lock()
+            .context("Could not lock this checkout. Check for another Forgegentic operation.")?;
+        Ok(file)
+    }
+
+    fn dev(&self, port: u16, workspace: Option<PathBuf>) -> Result<()> {
+        for program in ["node", "npm", "git", "sqlite3", "codex"] {
+            ensure!(
+                env::split_paths(&env::var_os("PATH").unwrap_or_default()).any(|dir| {
+                    use std::os::unix::fs::PermissionsExt;
+                    dir.join(program)
+                        .metadata()
+                        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+                }),
+                "Install {program} and put it on PATH before starting development."
+            );
+        }
+        ensure!(
+            stdout(Command::new("node").arg("--version"))?.starts_with("v24."),
+            "Forgegentic development requires Node.js 24."
+        );
+        let workspace =
+            expand_home(&workspace.unwrap_or_else(|| self.root.clone()))?.canonicalize()?;
+        let repository = PathBuf::from(stdout(
+            Command::new("git")
+                .arg("-C")
+                .arg(workspace)
+                .args(["rev-parse", "--show-toplevel"]),
+        )?)
+        .canonicalize()?;
+        let lock = self.lock("dev.lock")?;
+        let studio = self.root.join("apps/prototype");
+        let marker = studio.join("node_modules/.forgegentic-lock");
+        let lock_digest = digest(&fs::read(studio.join("package-lock.json"))?);
+        let vite = studio.join("node_modules/vite/bin/vite.js");
+        if fs::read_to_string(&marker).ok().as_deref() != Some(&lock_digest) || !vite.is_file() {
+            checked(
+                Command::new("npm")
+                    .args(["ci", "--ignore-scripts"])
+                    .current_dir(&studio),
+            )?;
+            fs::write(marker, lock_digest)?;
+        }
+
+        let engine = env::current_exe()?;
+        let state = self.state.join("studio");
+        let mut command = Command::new("node");
+        command
+            .current_dir(studio)
+            .arg(vite)
+            .args(["--host", "127.0.0.1", "--port", &port.to_string()])
+            .env("FORGEGENTIC_ENGINE", &engine)
+            .env("FORGEGENTIC_STUDIO_ENGINE", &engine)
+            .env("FORGEGENTIC_STUDIO_ROOT", &state)
+            .env("FORGEGENTIC_STUDIO_REPOSITORY", &repository);
+        for prefix in ["FORGEGENTIC_", "FORGENTIC_"] {
+            for suffix in ["STUDIO_REPOSITORIES", "REVIEW_RUN", "INTEGRATION_RUN"] {
+                command.env_remove(format!("{prefix}{suffix}"));
+            }
+        }
+        println!("Workspace: {}", repository.display());
+        println!("Development state: {}", state.display());
+        // SAFETY: the descriptor remains open across exec to keep the workspace locked.
+        ensure!(
+            unsafe { libc::fcntl(lock.as_raw_fd(), libc::F_SETFD, 0) } != -1,
+            "Could not pass the development lock to Vite."
+        );
+        Err(command.exec().into())
+    }
+}
+
+fn home_dir() -> Result<PathBuf> {
+    env::var_os("HOME")
+        .map(PathBuf::from)
+        .context("HOME is required for the default state path.")
+}
+
+fn expand_home(path: &Path) -> Result<PathBuf> {
+    match path.strip_prefix("~") {
+        Ok(suffix) => Ok(home_dir()?.join(suffix)),
+        Err(_) => Ok(path.to_owned()),
+    }
+}
+
+fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn checked(command: &mut Command) -> Result<()> {
+    let status = command
+        .status()
+        .with_context(|| format!("Could not start {:?}", command.get_program()))?;
+    ensure!(
+        status.success(),
+        "{:?} exited with {status}",
+        command.get_program()
+    );
+    Ok(())
+}
+
+fn captured(command: &mut Command) -> Result<Output> {
+    command
+        .output()
+        .with_context(|| format!("Could not start {:?}", command.get_program()))
+}
+
+fn stdout(command: &mut Command) -> Result<String> {
+    let output = captured(command)?;
+    ensure!(
+        output.status.success(),
+        "{:?} exited with {}",
+        command.get_program(),
+        output.status
+    );
+    Ok(String::from_utf8(output.stdout)?.trim().to_owned())
+}
+
+fn resolve_commit(repo: &Path, reference: &str) -> Result<String> {
+    let revision = stdout(Command::new("git").arg("-C").arg(repo).args([
+        "rev-parse",
+        "--verify",
+        "--end-of-options",
+        &format!("{reference}^{{commit}}"),
+    ]))?;
+    if revision.len() < 12 || !revision.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        bail!("Git did not return a commit ID.");
+    }
+    Ok(revision)
+}

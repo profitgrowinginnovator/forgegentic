@@ -1,3 +1,4 @@
+mod cli;
 mod integration;
 mod orchestrator;
 
@@ -8,6 +9,9 @@ use std::{
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if let Some(status) = cli::dispatch(&args) {
+        return status;
+    }
     if !args.is_empty() {
         return match orchestrator::dispatch(&args) {
             Ok(true) => ExitCode::SUCCESS,
