@@ -85,10 +85,12 @@ pub(super) fn run(port: u16) -> Result<()> {
     let state = state.canonicalize()?;
     let lock = fs::File::options()
         .create(true)
-        .append(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
         .open(state.join("studio.lock"))?;
     lock.try_lock()
-        .context("Installed Studio is already running.")?;
+        .context("Could not lock installed Studio. Check for another running instance.")?;
     let mut command = Command::new("node");
     command
         .arg(runtime.join("installed-studio.mjs"))
