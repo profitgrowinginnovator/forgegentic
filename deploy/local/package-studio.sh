@@ -31,6 +31,7 @@ done
 sed -n 's/^version = "\(.*\)"$/\1/p' "$root/engine/Cargo.toml" > "$runtime/version.txt"
 tar -C "$runtime" -czf "$package/studio.tar.gz" .
 bundle=$package/studio.tar.gz
+build=${CARGO_TARGET_DIR:-"$package/build"}
 bin=forgegentic
 case "$(uname -s)" in
   MSYS*|MINGW*|CYGWIN*)
@@ -39,7 +40,7 @@ case "$(uname -s)" in
     ;;
 esac
 FORGEGENTIC_BUNDLE_RUNTIME="$bundle" \
-  cargo build --locked --release --manifest-path "$root/engine/Cargo.toml" --target-dir "$package/build"
-cp "$package/build/release/$bin" "$package/archive/"
+  cargo build --locked --release --manifest-path "$root/engine/Cargo.toml" --target-dir "$build"
+cp "$build/release/$bin" "$package/archive/"
 tar -C "$package/archive" -czf "$archive" "$bin"
 printf 'Studio archive: %s\n' "$archive"
