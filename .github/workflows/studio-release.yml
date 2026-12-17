@@ -8,7 +8,13 @@ on:
       - 'deploy/local/**'
       - 'engine/**'
   push:
+    branches: [main]
     tags: ['v*']
+    paths:
+      - '.github/workflows/studio-release.yml'
+      - 'apps/prototype/**'
+      - 'deploy/local/**'
+      - 'engine/**'
   workflow_dispatch:
 
 permissions:
@@ -30,6 +36,8 @@ jobs:
           - { runner: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, arch: arm64 }
     env:
       TARGET: ${{ matrix.target }}
+      CARGO_TARGET_DIR: .studio-build/target
+      CARGO_INCREMENTAL: '1'
     steps:
       - uses: actions/checkout@v5
         env:
@@ -41,9 +49,23 @@ jobs:
         with:
           node-version: '24'
           architecture: ${{ matrix.arch }}
+          cache: npm
+          cache-dependency-path: apps/prototype/package-lock.json
       - name: Select native Rust toolchain
         shell: bash
         run: rustup default "stable-$TARGET"
+      - name: Restore Cargo build cache
+        uses: actions/cache/restore@v4
+        id: cargo-cache
+        with:
+          path: |
+            .studio-build/target
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+          key: studio-cargo-v1-${{ matrix.target }}-${{ hashFiles('engine/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            studio-cargo-v1-${{ matrix.target }}-${{ hashFiles('engine/Cargo.lock') }}-
+            studio-cargo-v1-${{ matrix.target }}-
       - uses: cargo-bins/cargo-binstall@8b5ca91bb09b5a75a8a5053350c3eb534b14df2c
       - name: Package and smoke-test
         shell: bash
@@ -57,6 +79,15 @@ jobs:
           archive="dist/forgegentic-v$version-$TARGET.tar.gz"
           sh deploy/local/package-studio.sh "$archive"
           node deploy/local/smoke-binstall.mjs "$archive"
+      - name: Save Cargo build cache from main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .studio-build/target
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with:
           name: studio-${{ matrix.target }}
