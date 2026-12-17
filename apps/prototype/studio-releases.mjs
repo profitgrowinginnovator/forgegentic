@@ -2,7 +2,6 @@ import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { setTimeout } from 'node:timers/promises'
 import { promisify } from 'node:util'
-import { changeStudio, readStudio } from './product-store.mjs'
 import { required, stamp, workspace } from './studio-lifecycle.mjs'
 
 const exec = promisify(execFile)
@@ -29,7 +28,7 @@ async function healthy(provider, productId, deployment, release) {
   return observation
 }
 
-async function publish(stateRoot, productId, provider, operation, release) {
+async function publish(store, productId, provider, operation, release) {
   let observation
   try {
     const started = await provider.startContainer({ imageId: release.imageId, productId, id: operation.id, port: release.port })
@@ -38,7 +37,7 @@ async function publish(stateRoot, productId, provider, operation, release) {
     observation.url ??= started.url
   } catch (error) {
     const cleaned = await provider.stopContainer({ productId, id: operation.id }).then(() => true, () => false)
-    await changeStudio(stateRoot, state => {
+    await store.change(state => {
       const product = workspace(state, productId)
       const { environment } = product
       if (environment.operation?.id !== operation.id) return
@@ -48,7 +47,7 @@ async function publish(stateRoot, productId, provider, operation, release) {
     })
     throw error
   }
-  const previous = await changeStudio(stateRoot, state => {
+  const previous = await store.change(state => {
     const product = workspace(state, productId)
     const { environment } = product
     if (environment.operation?.id !== operation.id || (environment.current?.id ?? null) !== operation.expected) {
@@ -65,7 +64,7 @@ async function publish(stateRoot, productId, provider, operation, release) {
   if (previous) {
     try {
       await provider.stopContainer({ productId, id: previous.id })
-      await changeStudio(stateRoot, state => {
+      await store.change(state => {
         const product = workspace(state, productId)
         product.cleanup = product.cleanup.filter(id => id !== previous.id)
       })
@@ -75,15 +74,15 @@ async function publish(stateRoot, productId, provider, operation, release) {
   }
 }
 
-export async function runReleaseAction({ stateRoot, data, repositories }) {
+export async function runReleaseAction({ store, data, repositories, checkout }) {
   const { productId, action } = data
   if (inFlight.has(productId)) throw new Error('A release operation is already running for this workspace.')
   inFlight.add(productId)
   try {
     const provider = await import('./studio-docker.mjs')
-    const product = workspace(await readStudio(stateRoot), productId)
+    const product = workspace(await store.read(), productId)
     if (!repositories.includes(product.repository)) throw new Error('This repository is outside the operator allowlist.')
-    const change = mutation => changeStudio(stateRoot, state => mutation(workspace(state, productId)))
+    const change = mutation => store.change(state => mutation(workspace(state, productId)))
 
     if (action === 'register-release') {
       const version = required(data.version, 80, 'Enter a release version.')
@@ -93,11 +92,11 @@ export async function runReleaseAction({ stateRoot, data, repositories }) {
       const healthPath = required(data.healthPath, 150, 'Enter the HTTP health path.')
       if (!/^[a-f0-9]{40}$/.test(revision) || !Number.isInteger(port) || port < 1 || port > 65535 ||
           !/^\/[a-zA-Z0-9/_-]*$/.test(healthPath) || healthPath.includes('//')) throw new Error('Use a full Git SHA, TCP port and local HTTP path.')
-      await exec('git', ['-C', product.repository, 'cat-file', '-e', `${revision}^{commit}`], { timeout: 3000 })
+      await exec('git', ['-C', checkout ?? product.repository, 'cat-file', '-e', `${revision}^{commit}`], { timeout: 3000 })
       const inspected = await provider.inspectImage(image, revision)
       if (!inspected) throw new Error('The local image is missing or its source revision label does not match.')
       const { imageId } = inspected
-      await changeStudio(stateRoot, state => {
+      await store.change(state => {
         const saved = workspace(state, productId)
         saved.releases ??= []
         if (saved.releases.some(item => item.version === version)) throw new Error('That release version already exists.')
@@ -189,7 +188,7 @@ export async function runReleaseAction({ stateRoot, data, repositories }) {
     }
     if (action === 'resume-deployment') {
       if (!environment?.operation) throw new Error('There is no pending deployment.')
-      return publish(stateRoot, productId, provider, environment.operation, registered(product, environment.operation.releaseId))
+      return publish(store, productId, provider, environment.operation, registered(product, environment.operation.releaseId))
     }
     if (environment?.operation) throw new Error('Resume or resolve the pending deployment first.')
     const expected = environment?.current?.id ?? null
@@ -215,7 +214,7 @@ export async function runReleaseAction({ stateRoot, data, repositories }) {
       saved.environment ??= { history: [] }
       saved.environment.operation = operation
     })
-    return publish(stateRoot, productId, provider, operation, release)
+    return publish(store, productId, provider, operation, release)
   } finally {
     inFlight.delete(productId)
   }

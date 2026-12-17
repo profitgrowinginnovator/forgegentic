@@ -24,9 +24,25 @@ You’ll need Rust and Cargo, Node.js 24 with npm, Git, sqlite3, and an authenti
 
 Use `--port` to choose a port and `FORGEGENTIC_HOME` to set the parent directory for local workspace state. If you have a running Docker daemon, set `FORGEGENTIC_STUDIO_DOCKER=1` to enable optional release actions inside Studio.
 
+Studio stores history in JSON by default. To use PostgreSQL locally, install the PostgreSQL client (`psql`) and provide a connection URL with `FORGEGENTIC_DATABASE_URL` when starting Studio. Studio initializes an empty database namespace for this checkout on first connection. Existing JSON history remains in its local state directory.
+
+```sh
+FORGEGENTIC_DATABASE_URL='postgresql://localhost/forgegentic' ./forgegentic dev
+```
+
+To share versioned JSON history with another Studio instance, use a dedicated branch in a GitHub repository. Sign in with `gh auth login` and create the `forgegentic-state` branch in your history repository. Start Dev with the workspace and history repository names.
+
+```sh
+FORGEGENTIC_WORKSPACE_GITHUB=OWNER/SOURCE_REPO \
+FORGEGENTIC_GITHUB_STATE_REPOSITORY=OWNER/HISTORY_REPO \
+./forgegentic dev
+```
+
+Set `FORGEGENTIC_GITHUB_STATE_BRANCH` to use a different non-default branch. The workspace GitHub name identifies the local checkout in shared history. The history repository can be the same repository or a private companion repository.
+
 ## Deploy to Google Cloud Run
 
-Push your Forgegentic revision to GitHub. With Docker, Go, Node.js 24, and the Google Cloud CLI installed, create a `gcp-config.json` that points to your Google credential file and project.
+Push your Forgegentic revision to GitHub. With Docker and the Google Cloud CLI installed, create a `gcp-config.json` that points to your Google credential file and project.
 
 ```json
 {
@@ -44,7 +60,7 @@ Deploy the pushed branch with the Rust CLI.
   --min 0 --max 10 --config gcp-config.json
 ```
 
-The CLI fetches the GitHub ref, builds the frontend image, pushes it to Artifact Registry, and deploys that image digest to a private Cloud Run service. Run the command again after a push to release the new revision. See the [Cloud Run runbook](deploy/gcp/README.md) for Google Cloud permissions, private GitHub access, connecting a Studio backend, and removing the service.
+The CLI builds the pushed revision and deploys Studio to a private Cloud Run service. Cloud Studio uses PostgreSQL by default and supports GitHub-backed JSON via `github_state`. For PostgreSQL, configure `database_secret` or let the first deploy provision AlloyDB Express. See the [Cloud Run runbook](deploy/gcp/README.md) for GitHub App configuration, migration, and teardown.
 
 ## Contributing
 

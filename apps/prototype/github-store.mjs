@@ -1,0 +1,154 @@
+import { execFile } from 'node:child_process'
+import { createPrivateKey, sign } from 'node:crypto'
+import { promisify } from 'node:util'
+
+const exec = promisify(execFile)
+const repositoryName = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+$/
+const branchName = /^[A-Za-z0-9_-][A-Za-z0-9_./-]*$/
+const maxSize = 1024 * 1024
+
+export function githubWorkspaceIdentity(repository) {
+  if (!repositoryName.test(repository ?? '') || /\/\.{1,2}$/.test(repository)) {
+    throw new Error('Set the Studio workspace repository as GitHub OWNER/REPO.')
+  }
+  return `https://github.com/${repository.toLowerCase()}`
+}
+
+async function request(path, token, { method = 'GET', body, accept = 'application/vnd.github+json' } = {}) {
+  return fetch(`https://api.github.com${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, Accept: accept, 'Content-Type': 'application/json',
+      'X-GitHub-Api-Version': '2022-11-28' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    redirect: 'error',
+    signal: AbortSignal.timeout(12000),
+  }).catch(() => { throw new Error('Studio could not reach GitHub.') })
+}
+
+function githubAppAuth(credentials, repository) {
+  let app
+  try {
+    app = JSON.parse(credentials)
+  } catch {
+    throw new Error('The Studio GitHub App secret must be valid JSON.')
+  }
+  const { app_id: appId, installation_id: installation, private_key: pem } = app ?? {}
+  if (!/^[1-9][0-9]*$/.test(String(appId)) || !/^[1-9][0-9]*$/.test(String(installation))) {
+    throw new Error('The Studio GitHub App secret needs app_id and installation_id.')
+  }
+  const key = createPrivateKey(pem)
+  let cached
+  let refreshing
+  return async () => {
+    if (cached && Date.parse(cached.expires_at) > Date.now() + 60000) return cached.token
+    refreshing ??= (async () => {
+      const now = Math.floor(Date.now() / 1000)
+      const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
+      const claims = `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode({ iat: now - 60, exp: now + 540, iss: String(appId) })}`
+      const jwt = `${claims}.${sign('RSA-SHA256', Buffer.from(claims), key).toString('base64url')}`
+      const response = await request(`/app/installations/${installation}/access_tokens`, jwt, {
+        method: 'POST', body: { repositories: [repository], permissions: { contents: 'write' } },
+      })
+      if (!response.ok) throw new Error(`GitHub App authentication failed (HTTP ${response.status}).`)
+      cached = await response.json()
+      if (!cached.token) throw new Error('GitHub did not issue a Studio installation token.')
+      return cached.token
+    })().finally(() => { refreshing = undefined })
+    return refreshing
+  }
+}
+
+async function localToken() {
+  try {
+    return (await exec('gh', ['auth', 'token', '--hostname', 'github.com'], {
+      timeout: 5000, maxBuffer: 8192,
+    })).stdout.trim()
+  } catch {
+    throw new Error('Sign in with gh auth login before using GitHub-backed Studio history.')
+  }
+}
+
+function stateFromDocument(document) {
+  if (document?.version !== 1 || !Array.isArray(document.state?.products) || !Array.isArray(document.state?.ideas)) {
+    throw new Error('Invalid or unsupported GitHub Studio state document.')
+  }
+  return document.state
+}
+
+export async function githubStudioStore({ repository, branch = 'forgegentic-state', credentials, allowPublic = false }) {
+  githubWorkspaceIdentity(repository)
+  if (!branchName.test(branch) || /\.\.|\/\/|\/$|\.lock$|\/\./.test(branch) || branch.startsWith('refs/')) {
+    throw new Error('Set a valid GitHub Studio state branch name.')
+  }
+  const [owner, name] = repository.split('/')
+  const token = credentials ? githubAppAuth(credentials, name) : localToken
+  const refName = `refs/heads/${branch}`
+  async function graphql(query, variables) {
+    const response = await request('/graphql', await token(), { method: 'POST', body: { query, variables } })
+    if (!response.ok) throw new Error(`GitHub Studio request failed (HTTP ${response.status}).`)
+    return response.json()
+  }
+  async function head() {
+    const result = await graphql(`query ($owner: String!, $name: String!, $ref: String!) {
+      repository(owner: $owner, name: $name) {
+        visibility defaultBranchRef { name } ref(qualifiedName: $ref) { target { oid } }
+      }
+    }`, { owner, name, ref: refName })
+    const repo = result.data?.repository
+    if (result.errors?.length || !repo) throw new Error('GitHub Studio could not read the state repository.')
+    if (repo.visibility !== 'PRIVATE' && !allowPublic) {
+      throw new Error('GitHub Studio requires a private state repository unless public history is explicitly enabled.')
+    }
+    if (!repo.defaultBranchRef || repo.defaultBranchRef.name === branch) {
+      throw new Error('GitHub Studio requires a dedicated, non-default state branch.')
+    }
+    const revision = repo.ref?.target?.oid
+    if (!/^[a-f0-9]{40}$|^[a-f0-9]{64}$/.test(revision ?? '')) {
+      throw new Error('Create the dedicated GitHub Studio state branch before starting Studio.')
+    }
+    return revision
+  }
+  async function snapshot() {
+    const revision = await head()
+    const response = await request(`/repos/${owner}/${name}/contents/studio.json?ref=${revision}`, await token(), {
+      accept: 'application/vnd.github.raw+json',
+    })
+    if (response.status === 404) return { revision, exists: false, state: { products: [], ideas: [] } }
+    if (!response.ok) throw new Error(`GitHub Studio could not read history (HTTP ${response.status}).`)
+    const data = await response.text()
+    if (Buffer.byteLength(data) > maxSize) throw new Error('GitHub Studio history exceeds 1 MiB.')
+    return { revision, exists: true, state: stateFromDocument(JSON.parse(data)) }
+  }
+  async function save(revision, state) {
+    const json = JSON.stringify({ version: 1, state }, null, 2) + '\n'
+    if (Buffer.byteLength(json) > maxSize) throw new Error('GitHub Studio history exceeds 1 MiB. Use PostgreSQL for larger history.')
+    const result = await graphql(`mutation ($input: CreateCommitOnBranchInput!) {
+      createCommitOnBranch(input: $input) { commit { oid } }
+    }`, { input: {
+      branch: { repositoryNameWithOwner: repository, refName },
+      expectedHeadOid: revision,
+      message: { headline: 'Update Forgegentic Studio history' },
+      fileChanges: { additions: [{ path: 'studio.json', contents: Buffer.from(json).toString('base64') }] },
+    } })
+    if (result.data?.createCommitOnBranch?.commit?.oid) return true
+    if (await head() !== revision) return false
+    throw new Error('GitHub rejected the Studio history commit. Check repository permissions and branch rules.')
+  }
+  await head()
+  return {
+    async read() { return (await snapshot()).state },
+    async change(mutation) {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const { revision, state } = await snapshot()
+        const result = mutation(state)
+        if (await save(revision, state)) return result
+      }
+      throw new Error('GitHub Studio history changed repeatedly. Retry this action.')
+    },
+    async import(state) {
+      stateFromDocument({ version: 1, state })
+      const { revision, exists } = await snapshot()
+      if (exists || !await save(revision, state)) throw new Error('Import requires a state branch without studio.json.')
+    },
+  }
+}

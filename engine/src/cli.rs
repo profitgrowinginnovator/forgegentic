@@ -1,4 +1,5 @@
 mod cloud;
+mod studio_database;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -50,10 +51,20 @@ enum Action {
         #[arg(long = "ref")]
         source_ref: Option<String>,
     },
+    /// Copy existing Studio history into an empty GitHub state branch.
+    ImportStudio {
+        #[arg(long, value_enum)]
+        from: ImportSource,
+        #[arg(long)]
+        workspace: Option<PathBuf>,
+    },
     /// Remove the Cloud Run service owned by this checkout.
     Undeploy {
         #[arg(long)]
         config: Option<PathBuf>,
+        /// Also delete the provisioned AlloyDB Express cluster after interactive confirmation.
+        #[arg(long)]
+        delete_database: bool,
     },
 }
 
@@ -62,10 +73,33 @@ enum Target {
     Gcp,
 }
 
+#[derive(Clone, ValueEnum)]
+enum ImportSource {
+    Json,
+    Postgres,
+}
+
 pub(crate) fn dispatch(args: &[OsString]) -> Option<ExitCode> {
+    if args.first().is_some_and(|arg| arg == "studio-database") {
+        return Some(match studio_database::run(&args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("forgegentic: {error}");
+                ExitCode::FAILURE
+            }
+        });
+    }
     if !matches!(
         args.first()?.to_str()?,
-        "dev" | "deploy" | "undeploy" | "help" | "--help" | "-h" | "--version" | "-V"
+        "dev"
+            | "deploy"
+            | "undeploy"
+            | "import-studio"
+            | "help"
+            | "--help"
+            | "-h"
+            | "--version"
+            | "-V"
     ) {
         return None;
     }
@@ -93,6 +127,29 @@ fn run(cli: Cli) -> Result<()> {
     let checkout = Checkout::load()?;
     match cli.action {
         Action::Dev { port, workspace } => checkout.dev(port, workspace),
+        Action::ImportStudio { from, workspace } => {
+            let workspace = expand_home(&workspace.unwrap_or_else(|| checkout.root.clone()))?;
+            let repository = stdout(
+                Command::new("git")
+                    .arg("-C")
+                    .arg(workspace)
+                    .args(["rev-parse", "--show-toplevel"]),
+            )?;
+            let repository = PathBuf::from(repository).canonicalize()?;
+            let _lock = checkout.lock("dev.lock")?;
+            checked(
+                Command::new("node")
+                    .arg(checkout.root.join("apps/prototype/import-studio.mjs"))
+                    .arg(match from {
+                        ImportSource::Json => "json",
+                        ImportSource::Postgres => "postgres",
+                    })
+                    .arg(&repository)
+                    .env("FORGEGENTIC_STUDIO_ROOT", checkout.state.join("studio"))
+                    .env("FORGEGENTIC_STUDIO_ENGINE", env::current_exe()?)
+                    .env("FORGEGENTIC_DATABASE_NAMESPACE", &checkout.owner),
+            )
+        }
         Action::Deploy {
             target: Target::Gcp,
             min,
@@ -108,7 +165,10 @@ fn run(cli: Cli) -> Result<()> {
             github.as_deref(),
             source_ref.as_deref(),
         ),
-        Action::Undeploy { config } => cloud::undeploy(&checkout, config),
+        Action::Undeploy {
+            config,
+            delete_database,
+        } => cloud::undeploy(&checkout, config, delete_database),
     }
 }
 
@@ -220,6 +280,7 @@ impl Checkout {
             .env("FORGEGENTIC_ENGINE", &engine)
             .env("FORGEGENTIC_STUDIO_ENGINE", &engine)
             .env("FORGEGENTIC_STUDIO_ROOT", &state)
+            .env("FORGEGENTIC_DATABASE_NAMESPACE", &self.owner)
             .env("FORGEGENTIC_STUDIO_REPOSITORY", &repository);
         for prefix in ["FORGEGENTIC_", "FORGENTIC_"] {
             for suffix in ["STUDIO_REPOSITORIES", "REVIEW_RUN", "INTEGRATION_RUN"] {
