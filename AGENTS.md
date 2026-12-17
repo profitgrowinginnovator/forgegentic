@@ -22,3 +22,7 @@ Prefer Rust whenever possible, including for command-line tools, backend service
 ## Local development
 
 Use Forgegentic Studio as the development workspace. Start it with `./forgegentic dev --workspace /path/to/local/checkout` and open the loopback URL. For Cloud Run releases from GitHub, deploy a pushed ref with `./forgegentic deploy --target gcp --github OWNER/REPO --ref refs/heads/BRANCH`.
+
+## Workspace memory
+
+Read [workspace memory](docs/workspace-memory.md) for durable decisions and the repository's Codex handoff conventions. Commit concise, reviewed project context and keep executable hooks under operator-approved configuration.

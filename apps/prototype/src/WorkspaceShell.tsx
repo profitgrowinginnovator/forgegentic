@@ -1,3 +1,4 @@
+import './workspace-setup.css'
 import { Box, ChevronRight, ClipboardCheck, FolderGit2, Plus, Settings2 } from 'lucide-react'
 import { useContext } from 'react'
 import type { ReactNode } from 'react'
@@ -8,7 +9,7 @@ export default function WorkspaceShell({ children, review = false }: { children:
   const currentWorkspace = navigation?.products.find(product => product.id === navigation.selected)
   return <div className="shell">
     <aside className="sidebar" aria-label="Workspace">
-      <a className="brand" href="/" aria-label="Forgegentic home"><img src="/forgegentic-logo.png" alt="Forgegentic" width={2172} height={724} /></a>
+      <a className="brand studio-ribbon-mark" href="/" aria-label="Forgegentic home"><img src="/favicon.png" alt="Forgegentic" width={1254} height={1254} /></a>
       <nav aria-label="Workflows">
         {navigation && <div className="workspace-list">
           <p className="nav-label">Workspaces</p>
@@ -26,7 +27,8 @@ export default function WorkspaceShell({ children, review = false }: { children:
       <div className="environment"><span className="live-dot" /><div>{review ? 'Candidate review' : 'Product studio'}</div></div>
     </aside>
     <div className="workspace">
-      <header className="topbar">
+      <header className="topbar studio-brand-header">
+        <img className="studio-wordmark" src="/forgegentic-logo.png" alt="Forgegentic Studio" width={2172} height={724} />
         <div className="breadcrumb"><span>Workspace</span><ChevronRight size={14} /><strong>{review ? 'Candidate review' : currentWorkspace?.name ?? 'Workspaces'}</strong></div>
         <span className="mode"><Box size={14} />{review ? 'Run evidence' : 'Product studio'}</span>
       </header>

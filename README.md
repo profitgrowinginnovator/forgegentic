@@ -4,11 +4,15 @@
 
 Bring an idea into Forgegentic Studio, turn it into a prototype you can review, and carry it through build and verification. Keep the decisions and evidence attached to the work so you can see what shipped, how it was tested, and what to improve in the next iteration.
 
+We’re building toward a future where anyone can describe a complex software solution in plain language, try it before it ships, and guide its deployment, operation, and evolution without needing to become a software engineer. Forgegentic puts the work and its evidence in one place so the person who understands the problem can also steer the result.
+
 The development Studio connects to a local Git checkout. It brings together idea intake, Codex-assisted discovery, prototype review, the Rust workflow engine, and local Docker release actions.
 
 [forgegentic.com](https://forgegentic.com) · [Product vision](docs/VISION.md) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md)
 
 ## Run Studio locally
+
+Use the [installed Studio archive](deploy/local/README.md) to run the workspace outside a development checkout. It supports connecting GitHub workspaces, planning work, reviewing verified candidates, and publishing draft PRs after approval. The development entry point below runs Studio from source.
 
 From the Forgegentic checkout, start Studio and open the loopback URL printed by the command.
 

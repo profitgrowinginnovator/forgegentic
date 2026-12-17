@@ -1,0 +1,37 @@
+# Installed Studio
+
+Build a platform archive on the target Unix host with Rust, Cargo, Node.js 24, and npm installed.
+
+```sh
+sh deploy/local/package-studio.sh /tmp/forgegentic-studio.tar.gz
+mkdir -p /tmp/forgegentic-studio
+tar -xzf /tmp/forgegentic-studio.tar.gz -C /tmp/forgegentic-studio
+/tmp/forgegentic-studio/forgegentic studio
+```
+
+Open the printed loopback URL. The runtime needs Node.js 24. The workspace workflows also use Git, SQLite, Codex, and GitHub CLI. Use `--port` to configure the loopback listener.
+
+Keep the `forgegentic-studio` directory beside the executable or set `FORGEGENTIC_STUDIO_RUNTIME` to the directory. Studio checks that the frontend and executable versions match. Workspace state lives under `~/.local/state/forgegentic/installed/studio` unless you set `XDG_STATE_HOME` or `FORGEGENTIC_HOME`. Replacing the archive leaves that state outside the installation.
+
+The archive is a local packaging workflow. Registry publication, single-binary installation through `cargo binstall`, and automatic updates are separate release work.
+
+## Build and publish from a workspace
+
+Connect Codex and GitHub in Add workspace. Existing projects are cloned into Studio's state directory. GitHub history uses a dedicated branch in the same repository and follows its visibility. You can choose local history when you connect the repository.
+
+For the built-in Rust and frontend profile, open **Workspace → Settings → Candidate verification** and detect the checks. Approving the profile prepares dependencies from the default branch's lockfiles in local Docker. Candidate checks run offline in a disposable container with no host mounts or credentials. Profile approval is kept on the operator's machine. Dependency inputs that change require a new profile.
+
+Enable automatic builds and choose an attempt limit in the profile. When you approve a tested prototype, supply the allowed paths to start the build immediately. Leave them blank to decide scope and start the build later. Review and draft PR publication remain explicit actions.
+
+Workspaces with a different layout can still use an operator-provided verifier. Provide a JSON map keyed by lowercase GitHub owner and repository. Each value is an argument array that starts with the absolute path to the operator-owned verification program.
+
+```sh
+export FORGEGENTIC_WORKSPACE_VERIFIERS='{"profitgrowinginnovator/forgegentic":["/absolute/path/to/trusted-verifier"]}'
+./forgegentic studio
+```
+
+The verifier runs from a frozen candidate tree. If it executes candidate code, the verifier must provide its own isolation from the operator's credentials, filesystem, and network. Store its executable outside the candidate checkout. Studio passes the configured argument array directly, with no shell expansion.
+
+After approving an interactive prototype, open **Build**, list the allowed repository-relative paths, and choose **Build approved prototype**. Studio clones the current GitHub default branch, runs the task in a bounded Codex worker, and records independent acceptance evidence. Use **Refresh candidate** to view the outcome. **Review exact candidate** shows the frozen diff and destination. **Publish draft pull request** requires approval of that commit. GitHub merge controls are separate. A changed GitHub base requires a fresh candidate.
+
+See [workspace memory](../../docs/workspace-memory.md) for the project instructions, skills, and handoff files that carry context between runs.

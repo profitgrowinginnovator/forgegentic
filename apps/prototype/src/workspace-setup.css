@@ -1,0 +1,29 @@
+.setup-page{max-width:1220px}
+.setup-page .page-heading p{margin-top:8px}
+.setup-form,.setup-fields{display:grid;gap:18px}
+.setup-grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(265px,1fr);gap:18px;align-items:start}
+.setup-body{padding:22px;display:grid;gap:16px}
+.setup-body h2{font-size:16px}
+.setup-options,.setup-fields-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.setup-options button{display:flex;align-items:flex-start;gap:10px;text-align:left;border:1px solid #dce5dc;border-radius:9px;background:#fff;color:#233c2e;padding:13px}
+.setup-options button:hover,.setup-options button[aria-pressed=true]{border-color:#4a7b5e;background:#edf5ee}
+.setup-options button svg,.setup-account>svg{flex:none;color:#2b6447}
+.setup-options small,.setup-account small{display:block;margin-top:4px;color:#526459;line-height:1.45}
+.setup-fields-row label:last-child{grid-column:1/-1}
+.setup-history{border-top:1px solid #e1e7df;padding-top:16px;display:grid;gap:10px}
+.setup-history p{display:flex;align-items:flex-start;gap:7px;color:#516458;font-size:13px;line-height:1.5}
+.setup-history p svg{flex:none;margin-top:2px}
+.setup-account{display:grid;grid-template-columns:auto 1fr;gap:7px 10px;align-items:start}
+.setup-account+.setup-account{padding-top:15px;border-top:1px solid #e1e7df}
+.setup-account .button,.setup-connected{grid-column:2;justify-self:start}
+.setup-connected,.setup-footer{display:flex;align-items:center;gap:8px}
+.setup-connected{font-size:13px;color:#21583e}
+.setup-footer{justify-content:space-between;flex-wrap:wrap}
+.setup-footer p{color:#526459;font-size:13px}
+@media(max-width:900px){.setup-grid{grid-template-columns:1fr}}
+@media(max-width:500px){.setup-options,.setup-fields-row{grid-template-columns:1fr}.setup-body{padding:16px}.setup-footer .button{width:100%;justify-content:center}}
+.setup-switch{margin-block:12px}
+.setup-login p{color:#526459;font-size:13px;margin-bottom:8px}
+.sidebar .studio-ribbon-mark{background:transparent;padding:0;width:53px}
+.studio-wordmark{display:block;width:clamp(112px,16vw,178px);height:auto}
+@media(max-width:550px){.studio-brand-header .breadcrumb{display:none}}

@@ -22,7 +22,7 @@ function github(visibility = 'PRIVATE') {
     if (url.endsWith('/graphql')) {
       const { query, variables } = JSON.parse(options.body)
       if (query.startsWith('query')) return json({ data: { repository: {
-        visibility, defaultBranchRef: { name: 'main' }, ref: { target: { oid: revision } },
+        visibility, defaultBranchRef: { name: 'main' }, ref: { id: 'history-ref', target: { oid: revision } },
       } } })
       if (race) {
         race = false
@@ -30,7 +30,7 @@ function github(visibility = 'PRIVATE') {
         document = { version: 1, state: { products: [], ideas: [{ title: 'Concurrent idea' }] } }
       }
       const { branch, expectedHeadOid, fileChanges } = variables.input
-      expect(branch.refName).toBe('refs/heads/forgegentic-state')
+      expect(branch).toEqual({ id: 'history-ref' })
       if (expectedHeadOid !== revision) return json({ errors: [{ message: 'Expected branch head changed' }] })
       document = JSON.parse(Buffer.from(fileChanges.additions[0].contents, 'base64'))
       revision = '3'.repeat(40)
