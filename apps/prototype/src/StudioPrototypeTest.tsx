@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Prototype } from './studio-types'
 import { workspaceUrl } from './studio-navigation'
+import ChecklistPrototype from './ChecklistPrototype'
 
 export default function StudioPrototypeTest({ productId, ideaId }: { productId: string | null; ideaId: string }) {
   const [draft, setDraft] = useState<Prototype>()
@@ -8,6 +9,8 @@ export default function StudioPrototypeTest({ productId, ideaId }: { productId: 
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const checklist = draft?.acceptance.some(item => /\bchecklist\b/i.test(item)) &&
+    draft.acceptance.some(item => /\b(add|complete)\b/i.test(item))
   const back = workspaceUrl(productId ?? 'products') + '&view=Work&idea=' + encodeURIComponent(ideaId)
   useEffect(() => {
     const controller = new AbortController()
@@ -40,11 +43,12 @@ export default function StudioPrototypeTest({ productId, ideaId }: { productId: 
   }
 
   return <div className="wp-test-shell">
-    <header className="wp-top"><strong>Interactive prototype</strong>{draft && <span>Revision {draft.revision}</span>}</header>
+    <header className="wp-top"><strong>{checklist ? 'Interactive prototype' : 'Prototype walkthrough'}</strong>{draft && <span>Revision {draft.revision}</span>}</header>
     <main className="wp-main">
       <a className="wp-link wp-back-test" href={back}>← Back to prototype review</a>
       <h1>{draft?.title ?? 'Prototype walkthrough'}</h1>
       {error && <p role="alert" className="error">{error}</p>}
+      {draft && checklist && <ChecklistPrototype key={draft.digest} digest={draft.digest} />}
       {draft && <section className="wp-panel">
         <div className="wp-panel-head"><h2>Walk through the proposed behavior</h2></div>
         <div className="wp-content studio-stage-section">

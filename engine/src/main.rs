@@ -1,5 +1,7 @@
 mod cli;
+#[cfg(unix)]
 mod integration;
+#[cfg(unix)]
 mod orchestrator;
 
 use std::{
@@ -16,6 +18,12 @@ fn main() -> ExitCode {
         return status;
     }
     if !args.is_empty() {
+        #[cfg(not(unix))]
+        {
+            eprintln!("forgegentic: The standalone orchestration commands require a Unix host.");
+            return ExitCode::FAILURE;
+        }
+        #[cfg(unix)]
         return match orchestrator::dispatch(&args) {
             Ok(true) => ExitCode::SUCCESS,
             Ok(false) => ExitCode::from(1),

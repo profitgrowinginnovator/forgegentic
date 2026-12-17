@@ -14,14 +14,12 @@ app=$root/apps/prototype
 package=$(mktemp -d)
 trap 'rm -rf "$package"' EXIT HUP INT TERM
 
-cargo build --locked --release --manifest-path "$root/engine/Cargo.toml" --target-dir "$package/build"
 mkdir "$package/frontend"
 cp -R "$app/src" "$app/public" "$package/frontend/"
 cp "$app/package.json" "$app/package-lock.json" "$app/tsconfig.json" "$app/index.html" "$app/"*.mjs "$package/frontend/"
 (cd "$package/frontend" && npm ci && npm run build)
 mkdir -p "$package/archive/forgegentic-studio"
 runtime=$package/archive/forgegentic-studio
-cp "$package/build/release/forgegentic" "$package/archive/"
 cp -R "$package/frontend/dist" "$runtime/"
 for file in installed-studio managed-workspaces product-store studio-bridge studio-lifecycle studio-releases studio-discovery studio-verify studio-verifiers studio-docker github-store postgres-store; do
   cp "$app/$file.mjs" "$runtime/"
@@ -30,6 +28,18 @@ done
 for file in "$app"/studio-github*.mjs "$app"/studio-publish*.mjs "$app"/studio-managed*.mjs "$app"/studio-candidate*.mjs; do
   if [ -f "$file" ]; then cp "$file" "$runtime/"; fi
 done
-"$package/archive/forgegentic" --version | cut -d ' ' -f 2 > "$runtime/version.txt"
-tar -C "$package/archive" -czf "$archive" forgegentic forgegentic-studio
+sed -n 's/^version = "\(.*\)"$/\1/p' "$root/engine/Cargo.toml" > "$runtime/version.txt"
+tar -C "$runtime" -czf "$package/studio.tar.gz" .
+bundle=$package/studio.tar.gz
+bin=forgegentic
+case "$(uname -s)" in
+  MSYS*|MINGW*|CYGWIN*)
+    bundle=$(cygpath -am "$bundle")
+    bin=forgegentic.exe
+    ;;
+esac
+FORGEGENTIC_BUNDLE_RUNTIME="$bundle" \
+  cargo build --locked --release --manifest-path "$root/engine/Cargo.toml" --target-dir "$package/build"
+cp "$package/build/release/$bin" "$package/archive/"
+tar -C "$package/archive" -czf "$archive" "$bin"
 printf 'Studio archive: %s\n' "$archive"
