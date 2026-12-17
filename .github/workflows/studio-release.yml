@@ -1,0 +1,76 @@
+name: Studio installation
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/studio-release.yml'
+      - 'apps/prototype/**'
+      - 'deploy/local/**'
+      - 'engine/**'
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Install Studio (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15-intel, target: x86_64-apple-darwin, arch: x64 }
+          - { runner: macos-15, target: aarch64-apple-darwin, arch: arm64 }
+          - { runner: windows-2022, target: x86_64-pc-windows-msvc, arch: x64 }
+          - { runner: windows-11-arm, target: aarch64-pc-windows-msvc, arch: arm64 }
+          - { runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu, arch: x64 }
+          - { runner: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, arch: arm64 }
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          architecture: ${{ matrix.arch }}
+      - name: Select native Rust toolchain
+        shell: bash
+        run: rustup default "stable-$TARGET"
+      - uses: cargo-bins/cargo-binstall@8b5ca91bb09b5a75a8a5053350c3eb534b14df2c
+      - name: Package and smoke-test
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' engine/Cargo.toml)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "Release tag must match the Cargo version."
+            exit 1
+          fi
+          mkdir -p dist
+          archive="dist/forgegentic-v$version-$TARGET.tar.gz"
+          sh deploy/local/package-studio.sh "$archive"
+          node deploy/local/smoke-binstall.mjs "$archive"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio-${{ matrix.target }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: studio-*
+          merge-multiple: true
+          path: dist
+      - name: Publish tested release archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes dist/*.tar.gz

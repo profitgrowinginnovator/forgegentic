@@ -7,11 +7,12 @@ mod verifier_profile;
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, Subcommand, ValueEnum};
 use sha2::{Digest, Sha256};
+#[cfg(unix)]
+use std::os::{fd::AsRawFd, unix::process::CommandExt};
 use std::{
     env,
     ffi::{OsStr, OsString},
     fs::{self, File},
-    os::{fd::AsRawFd, unix::process::CommandExt},
     path::{Path, PathBuf},
     process::{Command, ExitCode, Output},
 };
@@ -34,7 +35,7 @@ enum Action {
         #[arg(long, default_value_t = 5173, value_parser = clap::value_parser!(u16).range(1..))]
         port: u16,
     },
-    /// Start the Forgegentic development studio on loopback.
+    /// Start Forgegentic Studio on loopback.
     Dev {
         #[arg(long, default_value_t = 5173, value_parser = clap::value_parser!(u16).range(1..))]
         port: u16,
@@ -88,7 +89,8 @@ enum ImportSource {
 }
 
 pub(crate) fn has_installed_studio() -> bool {
-    env::var_os("FORGEGENTIC_STUDIO_RUNTIME").is_some()
+    installed::has_bundle()
+        || env::var_os("FORGEGENTIC_STUDIO_RUNTIME").is_some()
         || env::current_exe()
             .ok()
             .and_then(|exe| exe.canonicalize().ok())
@@ -163,7 +165,10 @@ pub(crate) fn dispatch(args: &[OsString]) -> Option<ExitCode> {
         }
     };
     // SAFETY: this is a single-threaded CLI before any child process starts.
-    unsafe { libc::umask(0o077) };
+    #[cfg(unix)]
+    unsafe {
+        libc::umask(0o077)
+    };
     Some(match run(cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -174,13 +179,26 @@ pub(crate) fn dispatch(args: &[OsString]) -> Option<ExitCode> {
 }
 
 fn run(cli: Cli) -> Result<()> {
-    if let Action::Studio { port } = cli.action {
-        return installed::run(port);
+    match &cli.action {
+        Action::Studio { port } => return installed::run(*port),
+        Action::Dev { port, workspace } if has_installed_studio() => {
+            ensure!(
+                workspace.is_none(),
+                "Add local workspaces through Studio. The --workspace option is for source development."
+            );
+            return installed::run(*port);
+        }
+        _ => {}
     }
     let checkout = Checkout::load()?;
     match cli.action {
         Action::Studio { .. } => unreachable!(),
+        #[cfg(unix)]
         Action::Dev { port, workspace } => checkout.dev(port, workspace),
+        #[cfg(not(unix))]
+        Action::Dev { .. } => {
+            bail!("Install a bundled Forgegentic release to start Studio on Windows.")
+        }
         Action::ImportStudio { from, workspace } => {
             let workspace = expand_home(&workspace.unwrap_or_else(|| checkout.root.clone()))?;
             let repository = stdout(
@@ -285,6 +303,7 @@ impl Checkout {
         Ok(file)
     }
 
+    #[cfg(unix)]
     fn dev(&self, port: u16, workspace: Option<PathBuf>) -> Result<()> {
         for program in ["node", "npm", "git", "sqlite3", "codex"] {
             ensure!(
@@ -353,9 +372,10 @@ impl Checkout {
 }
 
 fn home_dir() -> Result<PathBuf> {
-    env::var_os("HOME")
+    let variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    env::var_os(variable)
         .map(PathBuf::from)
-        .context("HOME is required for the default state path.")
+        .with_context(|| format!("{variable} is required for the default state path."))
 }
 
 fn expand_home(path: &Path) -> Result<PathBuf> {

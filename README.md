@@ -10,9 +10,24 @@ The development Studio connects to a local Git checkout. It brings together idea
 
 [forgegentic.com](https://forgegentic.com) · [Product vision](docs/VISION.md) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md)
 
+![Forgegentic Studio overview showing the workspace and its workflow](https://github.com/profitgrowinginnovator/forgegentic/releases/download/v0.3.0/studio-overview.png)
+
 ## Run Studio locally
 
-Use the [installed Studio archive](deploy/local/README.md) to run the workspace outside a development checkout. It supports connecting GitHub workspaces, planning work, reviewing verified candidates, and publishing draft PRs after approval. The development entry point below runs Studio from source.
+Install Node.js 24 to start Studio. On macOS and Ubuntu, install Git, SQLite, the Codex CLI, and the GitHub CLI for the discovery, build, and draft PR workflows.
+
+Once Forgegentic is published on crates.io, install it with [Cargo Binstall](https://github.com/cargo-bins/cargo-binstall) and start Studio.
+
+```sh
+cargo binstall forgegentic
+forgegentic dev
+```
+
+To start it as `./forgegentic dev`, run the command from the directory containing the executable. The default is `~/.cargo/bin`. Open the loopback URL printed by Studio. Until registry publication, use the [Studio archive instructions](deploy/local/README.md).
+
+The release workflow checks installation and launch on macOS, Windows, and Ubuntu for x86-64 and Arm64. On Windows, use `.\forgegentic.exe dev` from the install directory. The native Windows build supports the Studio launcher and UI. Run discovery and candidate builds on macOS or Ubuntu.
+
+### Run Studio from source
 
 From the Forgegentic checkout, start Studio and open the loopback URL printed by the command.
 
@@ -69,3 +84,13 @@ The CLI builds the pushed revision and deploys Studio to a private Cloud Run ser
 ## Contributing
 
 See the [session launch guide](docs/bootstrap/SESSIONS.md), [acceptance checklist](docs/bootstrap/ACCEPTANCE.md), and [self-development roadmap](docs/bootstrap/SELF-DEVELOPMENT.md).
+
+## Inside Studio
+
+Review a prototype in the context of the idea that led to it.
+
+![Prototype review with the interactive preview and approval controls](https://github.com/profitgrowinginnovator/forgegentic/releases/download/v0.3.0/prototype-review.png)
+
+Follow releases and environments from the workspace.
+
+![Releases and environments view in Forgegentic Studio](https://github.com/profitgrowinginnovator/forgegentic/releases/download/v0.3.0/releases-and-environments.png)

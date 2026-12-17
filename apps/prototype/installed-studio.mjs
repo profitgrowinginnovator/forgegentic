@@ -1,7 +1,7 @@
 import { createReadStream } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { isAbsolute } from 'node:path'
+import { isAbsolute, sep } from 'node:path'
 import { fileStudioStore } from './product-store.mjs'
 import { studioBridge } from './studio-bridge.mjs'
 
@@ -9,11 +9,11 @@ const { FORGEGENTIC_STUDIO_ENGINE: engine, FORGEGENTIC_STUDIO_ROOT: stateRoot } 
 const port = Number(process.env.FORGEGENTIC_STUDIO_PORT)
 if (!engine || !stateRoot || !isAbsolute(engine) || !isAbsolute(stateRoot) ||
     !Number.isInteger(port) || port < 1 || port > 65535) {
-  throw new Error('Start installed Studio with forgegentic studio.')
+  throw new Error('Start installed Studio with forgegentic dev.')
 }
 
 const root = new URL('./dist/', import.meta.url)
-const files = new Set(await readdir(root, { recursive: true }))
+const files = new Set((await readdir(root, { recursive: true })).map(file => file.split(sep).join('/')))
 if (!files.has('index.html')) throw new Error('Installed Studio frontend is missing.')
 const contentTypes = new Map([
   ['html', 'text/html; charset=utf-8'], ['js', 'text/javascript; charset=utf-8'],

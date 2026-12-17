@@ -1,19 +1,19 @@
 # Installed Studio
 
-Build a platform archive on the target Unix host with Rust, Cargo, Node.js 24, and npm installed.
+Build a platform archive on the target host with Rust, Cargo, Node.js 24, and npm installed. Use Git Bash to run the packaging script on Windows.
 
 ```sh
 sh deploy/local/package-studio.sh /tmp/forgegentic-studio.tar.gz
 mkdir -p /tmp/forgegentic-studio
 tar -xzf /tmp/forgegentic-studio.tar.gz -C /tmp/forgegentic-studio
-/tmp/forgegentic-studio/forgegentic studio
+/tmp/forgegentic-studio/forgegentic dev
 ```
 
 Open the printed loopback URL. The runtime needs Node.js 24. The workspace workflows also use Git, SQLite, Codex, and GitHub CLI. Use `--port` to configure the loopback listener.
 
-Keep the `forgegentic-studio` directory beside the executable or set `FORGEGENTIC_STUDIO_RUNTIME` to the directory. Studio checks that the frontend and executable versions match. Workspace state lives under `~/.local/state/forgegentic/installed/studio` unless you set `XDG_STATE_HOME` or `FORGEGENTIC_HOME`. Replacing the archive leaves that state outside the installation.
+Archives from v0.3.1 include Studio in the executable. The first launch uses `tar` to unpack the bundled runtime into the local state directory. For v0.3.0, keep the `forgegentic-studio` directory beside the executable and launch with `forgegentic studio`. Set `FORGEGENTIC_STUDIO_RUNTIME` to use a matching external runtime. Workspace state lives under `~/.local/state/forgegentic/installed/studio` unless you set `XDG_STATE_HOME` or `FORGEGENTIC_HOME`.
 
-The archive is a local packaging workflow. Registry publication, single-binary installation through `cargo binstall`, and automatic updates are separate release work.
+To enable `cargo binstall forgegentic` for a version, upload archives named `forgegentic-v<VERSION>-<RUST_TARGET>.tar.gz` to the matching GitHub release before publishing the crate on crates.io.
 
 ## Build and publish from a workspace
 

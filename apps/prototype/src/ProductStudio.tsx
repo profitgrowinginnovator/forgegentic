@@ -68,6 +68,7 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, autoBuild }: 
   const [draft, setDraft] = useState<{ runId: string; values: string[] }>()
   const runId = discovery?.runId ?? ''
   const answers = draft?.runId === runId ? draft.values : idea.answers ?? result?.questions.map(() => '') ?? []
+  const discoveryReady = discovery?.status === 'passed' && result?.questions.length === (idea.answers?.length ?? 0)
   const discoveryAction = result ? 'Refine discovery' : discovery?.status === 'failed' ? 'Retry discovery' : 'Start discovery'
 
   async function saveChange(event: FormEvent) {
@@ -131,24 +132,34 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, autoBuild }: 
             {([['Requirements', result.requirements], ['Assumptions', result.assumptions], ['Acceptance criteria', result.acceptance]] as const).map(([label, values]) =>
               <div key={label}><h4>{label}</h4>{values.length ? <ul>{values.map((value, index) => <li key={index}>{value}</li>)}</ul> : <p>None recorded.</p>}</div>)}
           </div>
-          <form className="studio-form" onSubmit={async event => {
+          {result.questions.length > 0 && <form className="studio-form" onSubmit={async event => {
             event.preventDefault()
-            if (await mutate({ action: 'answer', ideaId: idea.id, runId, answers })) setDraft(undefined)
+            if (await mutate({ action: 'answer', ideaId: idea.id, runId, answers })) {
+              setDraft(undefined)
+              setSelection('Prototype')
+            }
           }}>
             <h4>Clarification questions</h4>
             {result.questions.map((question, index) => <label key={index}>{question}
               <textarea required maxLength={500} rows={2} disabled={busy || stopped} value={answers[index] ?? ''}
                 onChange={event => setDraft({ runId, values: result.questions.map((_, i) => i === index ? event.target.value : answers[i] ?? '') })} />
             </label>)}
-            {!stopped && <button className="button primary" disabled={busy || result.questions.some((_, i) => !answers[i]?.trim())}>Save answers</button>}
-          </form>
+            {!stopped && (!discoveryReady || draft?.runId === runId) &&
+              <button className="button primary" disabled={busy || result.questions.some((_, i) => !answers[i]?.trim())}>
+                {busy ? 'Saving answers…' : 'Save answers and continue'} <ArrowRight size={15} />
+              </button>}
+          </form>}
+          {!stopped && discoveryReady && draft?.runId !== runId &&
+            <button className="button primary" disabled={busy} onClick={() => setSelection('Prototype')}>
+              Continue to prototype <ArrowRight size={15} />
+            </button>}
         </>}
       </div>}
       {stage === 'Prototype' && <div className="studio-stage-section">
         <h3>Prototype</h3>
         {!prototype && <p>Generate a clickable walkthrough from the independently accepted discovery and saved answers.</p>}
         {!stopped && !prototype &&
-          <button className="button primary" disabled={busy || discovery?.status !== 'passed' || result?.questions.length !== (idea.answers?.length ?? 0)}
+          <button className="button primary" disabled={busy || !discoveryReady}
             onClick={() => void mutate({ action: 'generate-prototype', ideaId: idea.id })}>Generate prototype</button>}
         {!stopped && prototype?.decision?.status === 'changes-requested' && <form className="studio-form studio-decision" onSubmit={event => {
           event.preventDefault()

@@ -1,16 +1,65 @@
 use super::{expand_home, home_dir, stdout};
 use anyhow::{Context, Result, ensure};
+use sha2::{Digest, Sha256};
+#[cfg(unix)]
+use std::os::{fd::AsRawFd, unix::process::CommandExt};
 use std::{
     env, fs,
-    os::{fd::AsRawFd, unix::process::CommandExt},
     path::{Path, PathBuf},
     process::Command,
 };
 
+const BUNDLE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/studio.tar.gz"));
+
+pub(super) fn has_bundle() -> bool {
+    !BUNDLE.is_empty()
+}
+
+fn unpack_bundle(cache: &Path) -> Result<PathBuf> {
+    let runtime = cache.join(format!("{:x}", Sha256::digest(BUNDLE)));
+    if runtime.join("version.txt").is_file() {
+        return Ok(runtime);
+    }
+    fs::create_dir_all(cache)?;
+    let staging = tempfile::tempdir_in(cache)?;
+    let archive = staging.path().join("studio.tar.gz");
+    let extracted = staging.path().join("runtime");
+    fs::write(&archive, BUNDLE)?;
+    fs::create_dir(&extracted)?;
+    let status = Command::new("tar")
+        .arg("-xzf")
+        .arg(archive)
+        .arg("-C")
+        .arg(&extracted)
+        .status()
+        .context("Could not unpack the bundled Studio runtime with tar.")?;
+    ensure!(
+        status.success(),
+        "Could not unpack the bundled Studio runtime."
+    );
+    if let Err(error) = fs::rename(extracted, &runtime)
+        && !runtime.join("version.txt").is_file()
+    {
+        return Err(error).context("Could not install the bundled Studio runtime.");
+    }
+    Ok(runtime)
+}
+
 pub(super) fn run(port: u16) -> Result<()> {
     let engine = env::current_exe()?.canonicalize()?;
+    let state_home = if let Some(home) = env::var_os("FORGEGENTIC_HOME") {
+        expand_home(Path::new(&home))?
+    } else {
+        env::var_os("XDG_STATE_HOME")
+            .map(PathBuf::from)
+            .unwrap_or(home_dir()?.join(".local/state"))
+            .join("forgegentic")
+    };
+    let installed = state_home.join("installed");
     let runtime = if let Some(path) = env::var_os("FORGEGENTIC_STUDIO_RUNTIME") {
         expand_home(Path::new(&path))?
+    } else if has_bundle() {
+        unpack_bundle(&installed.join("runtime"))?
     } else {
         engine
             .parent()
@@ -31,15 +80,7 @@ pub(super) fn run(port: u16) -> Result<()> {
         "Forgegentic Studio requires Node.js 24."
     );
 
-    let state_home = if let Some(home) = env::var_os("FORGEGENTIC_HOME") {
-        expand_home(Path::new(&home))?
-    } else {
-        env::var_os("XDG_STATE_HOME")
-            .map(PathBuf::from)
-            .unwrap_or(home_dir()?.join(".local/state"))
-            .join("forgegentic")
-    };
-    let state = state_home.join("installed/studio");
+    let state = installed.join("studio");
     fs::create_dir_all(&state)?;
     let state = state.canonicalize()?;
     let lock = fs::File::options()
@@ -48,16 +89,27 @@ pub(super) fn run(port: u16) -> Result<()> {
         .open(state.join("studio.lock"))?;
     lock.try_lock()
         .context("Installed Studio is already running.")?;
-    // SAFETY: the descriptor remains open across exec to keep the state locked.
-    ensure!(
-        unsafe { libc::fcntl(lock.as_raw_fd(), libc::F_SETFD, 0) } != -1,
-        "Could not pass the installed Studio lock to Node."
-    );
-    Err(Command::new("node")
+    let mut command = Command::new("node");
+    command
         .arg(runtime.join("installed-studio.mjs"))
         .env("FORGEGENTIC_STUDIO_ENGINE", engine)
         .env("FORGEGENTIC_STUDIO_ROOT", state)
-        .env("FORGEGENTIC_STUDIO_PORT", port.to_string())
-        .exec()
-        .into())
+        .env("FORGEGENTIC_STUDIO_PORT", port.to_string());
+    #[cfg(unix)]
+    {
+        // SAFETY: the descriptor remains open across exec to keep the state locked.
+        ensure!(
+            unsafe { libc::fcntl(lock.as_raw_fd(), libc::F_SETFD, 0) } != -1,
+            "Could not pass the installed Studio lock to Node."
+        );
+        Err(command.exec().into())
+    }
+    #[cfg(windows)]
+    {
+        let status = command
+            .status()
+            .context("Could not start Studio with Node.")?;
+        ensure!(status.success(), "Studio exited with {status}.");
+        Ok(())
+    }
 }
