@@ -35,6 +35,27 @@
 .wp-button, .wp-link { text-decoration: none; }
 .wp-test-shell { min-height: 100vh; background: #f4f5f0; }
 .wp-test-shell .wp-main { max-width: 860px; }
+.checklist-preview { margin: 0 0 22px; padding: clamp(10px, 4vw, 34px); border-radius: 18px; background: #e9e6f8; color: #221a43; }
+.checklist-window { overflow: hidden; border: 1px solid #d4cbe9; border-radius: 14px; background: #fff; box-shadow: 0 14px 32px #28175217; }
+.checklist-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 18px; border-bottom: 1px solid #e7e2f1; background: #f9f7fe; }
+.checklist-toolbar span, .checklist-quit, .checklist-primary { display: inline-flex; align-items: center; gap: 7px; font-weight: 650; }
+.checklist-quit { border: 1px solid #d4cbe9; border-radius: 7px; padding: 6px 9px; color: #473772; background: white; }
+.checklist-content { padding: clamp(12px, 4vw, 24px); }
+.checklist-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.checklist-heading h2 { margin: 0; font-size: clamp(19px, 4vw, 27px); }
+.checklist-heading p, .checklist-empty p { margin: 5px 0; color: #625975; }
+.checklist-heading [role="status"] { padding: 4px 9px; border-radius: 7px; background: #eee8ff; color: #513a85; font-size: 13px; font-weight: 650; }
+.checklist-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; margin: 18px 0 12px; }
+.checklist-add label { grid-column: 1 / -1; font-size: 13px; font-weight: 650; }
+.checklist-add input { min-width: 0; border: 1px solid #d4cbe9; border-radius: 8px; padding: 8px 10px; }
+.checklist-primary { justify-content: center; border: 1px solid transparent; border-radius: 8px; padding: 8px 10px; background: #5936a0; color: white; }
+.checklist-primary:disabled { opacity: .55; }
+.checklist-empty { display: grid; justify-items: center; gap: 6px; text-align: center; padding: 25px 10px; }
+.checklist-items { display: grid; gap: 6px; padding: 0; list-style: none; }
+.checklist-items button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px; border: 1px solid #e7e2f1; border-radius: 8px; background: #faf8ff; color: #221a43; text-align: left; overflow-wrap: anywhere; }
+.checklist-items button[aria-pressed="true"] { text-decoration: line-through; color: #5d5470; }
+.checklist-mark { display: grid; flex: 0 0 19px; height: 19px; place-content: center; border: 1px solid #8066b5; border-radius: 5px; color: #5936a0; }
+.checklist-caption { margin: 12px 0 0; font-size: 13px; color: #504369; }
 .wp-back-test { justify-self: start; }
 @media (max-width: 950px) { .wp-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 650px) { .wp-main, .wp-top { padding: 14px; } .wp-tabs { gap: 12px; } .wp-deployment-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
