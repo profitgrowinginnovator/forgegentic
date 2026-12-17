@@ -33,8 +33,11 @@ export async function startDiscovery({ engine, stateRoot, idea, product, runId }
   await writeFile(manifest, JSON.stringify(plan, null, 2), { mode: 0o600, flag: 'wx' })
   const log = await open(join(run, 'scheduler.log'), 'a', 0o600)
   try {
+    const environment = { ...process.env }
+    delete environment.FORGEGENTIC_DATABASE_URL
     const worker = spawn(engine, ['run', product.repository, manifest, join(run, 'state')], {
       stdio: ['ignore', log.fd, log.fd],
+      env: environment,
     })
     worker.once('error', error => {
       void writeFile(join(run, 'launcher-error'), error.message, { mode: 0o600 }).catch(() => {})

@@ -64,3 +64,10 @@ export async function changeStudio(root, mutation) {
     }
   }
 }
+
+export function fileStudioStore(root) {
+  return {
+    read: () => readStudio(root),
+    change: mutation => changeStudio(root, mutation),
+  };
+}

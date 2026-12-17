@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { realpath } from 'node:fs/promises'
+import { access, realpath } from 'node:fs/promises'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { changeStudio, readStudio } from './product-store.mjs'
 import { lifecycleMutation, workspace } from './studio-lifecycle.mjs'
 import { releaseActions, runReleaseAction } from './studio-releases.mjs'
 import { discoveryStatus, startDiscovery, stopDiscovery } from './studio-discovery.mjs'
@@ -13,26 +13,31 @@ const text = (value, limit) => typeof value === 'string' && value.trim() && valu
 const lifecycleActions = ['archive-workspace', 'restore-workspace', 'delete-workspace', 'create-feature', 'retire-feature',
   'generate-prototype', 'test-prototype', 'decide-prototype']
 
-export function studioBridge({ repositories, stateRoot, engine, docker }) {
+export function studioBridge({ repositories, stateRoot, engine, docker, store, hosted = false, checkout }) {
+  const ownDiscovery = runId => !checkout || (/^[a-f0-9-]{36}$/.test(runId) &&
+    access(join(stateRoot, 'discovery', runId, 'plan.json')).then(() => true, () => false))
   async function load() {
-    const state = await readStudio(stateRoot)
+    const state = await store.read()
+    if (hosted) return { repositories, docker, ...state }
     for (const idea of state.ideas.filter(item => item.cancellation)) {
+      if (!await ownDiscovery(idea.cancellation)) continue
       await stopDiscovery(stateRoot, idea.cancellation)
-      await changeStudio(stateRoot, saved => {
+      await store.change(saved => {
         const current = saved.ideas.find(item => item.id === idea.id)
         if (current?.cancellation === idea.cancellation) delete current.cancellation
       })
     }
     for (const idea of state.ideas.filter(item => item.discovery?.status === 'running')) {
+      if (!await ownDiscovery(idea.discovery.runId)) continue
       const current = await discoveryStatus(stateRoot, idea.discovery)
       if (current.status !== 'running') {
-        await changeStudio(stateRoot, data => {
+        await store.change(data => {
           const saved = data.ideas.find(item => item.id === idea.id)
           if (saved?.discovery?.runId === current.runId && saved.discovery.status === 'running') saved.discovery = current
         })
       }
     }
-    return { repositories, docker, ...await readStudio(stateRoot) }
+    return { repositories, docker, ...await store.read() }
   }
 
   function install(server) {
@@ -42,13 +47,13 @@ export function studioBridge({ repositories, stateRoot, engine, docker }) {
         response.end(JSON.stringify(payload))
       }
       const port = request.socket.localPort
-      if (![`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`].includes(request.headers.host) ||
-          !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket.remoteAddress)) return send(403, {})
+      if (!hosted && (![`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`].includes(request.headers.host) ||
+          !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket.remoteAddress))) return send(403, {})
       if (!['/', ''].includes(request.url)) return send(404, {})
       try {
         if (request.method === 'GET') return send(200, await load())
         if (request.method !== 'POST') return send(405, {})
-        if (request.headers.origin !== `http://${request.headers.host}` ||
+        if (request.headers.origin !== `${hosted ? 'https' : 'http'}://${request.headers.host}` ||
             request.headers['content-type'] !== 'application/json') return send(403, {})
         let body = ''
         request.setEncoding('utf8')
@@ -64,19 +69,25 @@ export function studioBridge({ repositories, stateRoot, engine, docker }) {
         if (!data || !['register', 'submit-idea', 'discover', 'answer', 'stop', 'rework', ...lifecycleActions, ...releaseActions].includes(data.action)) {
           return send(400, { error: 'Unknown studio action.' })
         }
+        if (hosted && ['discover', 'stop', 'rework'].includes(data.action)) {
+          return send(403, { error: 'Run or manage local discovery from the development Studio.' })
+        }
         let selectedProductId
         if (lifecycleActions.includes(data.action)) {
-          await changeStudio(stateRoot, state => lifecycleMutation(state, data))
+          await store.change(state => lifecycleMutation(state, data))
         } else if (releaseActions.includes(data.action)) {
           if (!docker) return send(403, { error: 'The local Docker provider is not enabled.' })
-          await runReleaseAction({ stateRoot, data, repositories })
+          await runReleaseAction({ store, data, repositories, checkout })
         } else if (data.action === 'register') {
           const repo = data.repository ?? (repositories.length === 1 ? repositories[0] : undefined)
           if (!repositories.includes(repo)) return send(403, { error: 'Choose an allowed Git repository.' })
           if (!text(data.name, 100)) return send(400, { error: 'Enter a product name.' })
-          const { stdout } = await exec('git', ['-C', repo, 'rev-parse', '--show-toplevel'], { timeout: 3000 })
-          if (await realpath(stdout.trim()) !== repo) return send(400, { error: 'Configure a Git repository root.' })
-          selectedProductId = await changeStudio(stateRoot, state => {
+          if (!hosted) {
+            const path = checkout ?? repo
+            const { stdout } = await exec('git', ['-C', path, 'rev-parse', '--show-toplevel'], { timeout: 3000 })
+            if (await realpath(stdout.trim()) !== path) return send(400, { error: 'Configure a Git repository root.' })
+          }
+          selectedProductId = await store.change(state => {
             const name = data.name.trim()
             if (state.products.some(product => product.name.toLowerCase() === name.toLowerCase())) {
               throw new Error('A workspace with that name already exists.')
@@ -87,7 +98,7 @@ export function studioBridge({ repositories, stateRoot, engine, docker }) {
           })
         } else if (data.action === 'submit-idea') {
           if (!text(data.title, 160) || !text(data.description, 4000)) return send(400, { error: 'Enter a title and description.' })
-          await changeStudio(stateRoot, state => {
+          await store.change(state => {
             const product = workspace(state, data.productId)
             if (!repositories.includes(product.repository)) throw new Error('Unknown managed product.')
             if (data.featureId && !product.features?.some(feature => feature.id === data.featureId && !feature.retiredAt)) throw new Error('Choose an active feature in this workspace.')
@@ -97,7 +108,7 @@ export function studioBridge({ repositories, stateRoot, engine, docker }) {
         } else if (data.action === 'discover') {
           await load()
           const runId = randomUUID()
-          const input = await changeStudio(stateRoot, state => {
+          const input = await store.change(state => {
             const idea = state.ideas.find(item => item.id === data.ideaId)
             const product = state.products.find(item => item.id === idea?.productId && repositories.includes(item.repository))
             if (!product) throw new Error('Unknown managed idea.')
@@ -120,9 +131,10 @@ export function studioBridge({ repositories, stateRoot, engine, docker }) {
             return { idea: input, product }
           })
           try {
-            await startDiscovery({ engine, stateRoot, runId, ...input })
+            await startDiscovery({ engine, stateRoot, runId, ...input,
+              product: { ...input.product, repository: checkout ?? input.product.repository } })
           } catch {
-            await changeStudio(stateRoot, state => {
+            await store.change(state => {
               const idea = state.ideas.find(item => item.id === data.ideaId)
               if (idea?.discovery?.runId === runId) idea.discovery = { ...idea.discovery, status: 'failed', error: 'Forgegentic could not start discovery.' }
             })
@@ -130,7 +142,7 @@ export function studioBridge({ repositories, stateRoot, engine, docker }) {
         } else if (data.action === 'stop' || data.action === 'rework') {
           if (!text(data.reason, 500)) return send(400, { error: 'Describe why the idea needs to change.' })
           if (data.action === 'rework' && !text(data.description, 4000)) return send(400, { error: 'Enter a revised brief.' })
-          await changeStudio(stateRoot, state => {
+          await store.change(state => {
             const idea = state.ideas.find(item => item.id === data.ideaId)
             if (!idea) throw new Error('Unknown managed idea.')
             workspace(state, idea.productId)
@@ -155,7 +167,7 @@ export function studioBridge({ repositories, stateRoot, engine, docker }) {
             }
           })
         } else {
-          await changeStudio(stateRoot, state => {
+          await store.change(state => {
             const idea = state.ideas.find(item => item.id === data.ideaId)
             workspace(state, idea?.productId)
             const questions = idea?.discovery?.result?.questions

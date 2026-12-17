@@ -1,4 +1,6 @@
-use super::{Checkout, captured, checked, expand_home, resolve_commit, stdout};
+mod database;
+
+use super::{Checkout, captured, checked, digest as hash, expand_home, resolve_commit, stdout};
 use anyhow::{Context, Result, ensure};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -10,7 +12,6 @@ use std::{
     process::{Command, Stdio},
 };
 use tempfile::{NamedTempFile, TempDir};
-use url::Url;
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -22,9 +23,24 @@ struct Options {
     registry: Option<String>,
     source_ref: Option<String>,
     studio_url: Option<String>,
+    database_secret: Option<String>,
+    alloydb_region: Option<String>,
+    runtime_service_account: Option<String>,
+    github_state: Option<GitHubState>,
 }
 
-#[derive(Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GitHubState {
+    repository: String,
+    workspace_repository: String,
+    app_secret: String,
+    branch: Option<String>,
+    #[serde(default)]
+    allow_public: bool,
+}
+
+#[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
 struct Target {
     project: String,
     region: String,
@@ -36,6 +52,8 @@ struct Record {
     target: Target,
     config: PathBuf,
     owner: Option<String>,
+    #[serde(default)]
+    database: Option<database::ManagedDatabase>,
 }
 
 struct Config {
@@ -45,6 +63,10 @@ struct Config {
     registry: String,
     source_ref: String,
     studio_url: String,
+    database_secret: Option<String>,
+    alloydb_region: Option<String>,
+    runtime_service_account: Option<String>,
+    github_state: Option<GitHubState>,
 }
 
 fn is_credential(data: &Value) -> bool {
@@ -112,19 +134,47 @@ impl Config {
             "source_ref must be a Git ref or commit."
         );
         let studio_url = options.studio_url.unwrap_or_default();
-        if !studio_url.is_empty() {
-            let url = Url::parse(&studio_url).context("Invalid studio_url.")?;
+        if let Some(secret) = options.database_secret.as_deref() {
             ensure!(
-                studio_url.starts_with("https://")
-                    && url.has_host()
-                    && !studio_url.contains(['@', ',', '?', '#', '\\'])
-                    && !studio_url.contains(char::is_whitespace)
-                    && url.path() == "/"
-                    && studio_url[8..]
-                        .split_once('/')
-                        .is_none_or(|(_, path)| path.is_empty()),
-                "studio_url must be an HTTPS origin without credentials, path or query."
+                Regex::new(r"^[A-Za-z0-9_-]{1,255}:(?:[1-9][0-9]*|latest)\z")?.is_match(secret),
+                "database_secret must be a Secret Manager reference in NAME:VERSION format."
             );
+        }
+        if let Some(account) = options.runtime_service_account.as_deref() {
+            ensure!(
+                Regex::new(r"^[a-z0-9][a-z0-9.-]+@[a-z0-9.-]+\.gserviceaccount\.com\z")?
+                    .is_match(account),
+                "Set a valid runtime_service_account email."
+            );
+        }
+        if let Some(state) = &options.github_state {
+            ensure!(
+                options.database_secret.is_none() && options.alloydb_region.is_none(),
+                "Select GitHub state or PostgreSQL settings."
+            );
+            let slug = Regex::new(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+\z")?;
+            for repository in [&state.repository, &state.workspace_repository] {
+                ensure!(
+                    slug.is_match(repository)
+                        && !repository.ends_with("/.")
+                        && !repository.ends_with("/.."),
+                    "GitHub state and workspace repositories must be OWNER/REPO."
+                );
+            }
+            ensure!(
+                Regex::new(r"^[A-Za-z0-9_-]{1,255}:(?:[1-9][0-9]*|latest)\z")?
+                    .is_match(&state.app_secret),
+                "github_state.app_secret must be a Secret Manager reference in NAME:VERSION format."
+            );
+            if let Some(branch) = &state.branch {
+                ensure!(
+                    Regex::new(r"^[A-Za-z0-9_-][A-Za-z0-9_./-]*\z")?.is_match(branch),
+                    "Set a valid GitHub state branch name."
+                );
+                checked(
+                    Command::new("git").args(["check-ref-format", &format!("refs/heads/{branch}")]),
+                )?;
+            }
         }
         Ok(Self {
             path,
@@ -133,6 +183,10 @@ impl Config {
             registry,
             source_ref,
             studio_url,
+            database_secret: options.database_secret,
+            alloydb_region: options.alloydb_region,
+            runtime_service_account: options.runtime_service_account,
+            github_state: options.github_state,
         })
     }
 }
@@ -323,6 +377,10 @@ pub(super) fn deploy(
         "--max must be at least --min."
     );
     let config = Config::load(config, false)?;
+    ensure!(
+        config.studio_url.is_empty(),
+        "Cloud Run now hosts Studio directly. Remove studio_url and configure PostgreSQL."
+    );
     let target = &config.target;
     let _lock = checkout.lock("cloud-run.lock")?;
     let previous: Option<Record> = match fs::read(checkout.state.join("cloud-run.json")) {
@@ -336,6 +394,9 @@ pub(super) fn deploy(
             .is_none_or(|record| record.target == *target),
         "Undeploy the recorded service before switching this checkout to another destination."
     );
+    if config.github_state.is_none() {
+        database::check_config(&config, previous.as_ref())?;
+    }
 
     let reference = source_ref.unwrap_or(&config.source_ref);
     let build = TempDir::with_prefix("forgegentic-source-")?;
@@ -370,17 +431,38 @@ pub(super) fn deploy(
     let image_repo = format!("{host}/{project}/{registry}/{service}");
     let build_id = build.path().file_name().unwrap().to_string_lossy();
     let image = format!("{image_repo}:{}-{build_id}", &revision[..12]);
+    let context = TempDir::with_prefix("forgegentic-image-")?;
+    let archive = NamedTempFile::new()?;
     checked(
-        Command::new("sh")
-            .arg(checkout.root.join("deploy/local/build-ui.sh"))
+        Command::new("git")
+            .arg("-C")
             .arg(repo)
-            .args([&revision, &image])
-            .env("FORGEGENTIC_IMAGE_ARCH", "amd64")
-            .env(
-                "FORGEGENTIC_IMAGE_BASE",
-                "gcr.io/distroless/static-debian12:nonroot",
-            ),
+            .args(["archive", "--format=tar", "-o"])
+            .arg(archive.path())
+            .arg(&revision),
     )?;
+    checked(
+        Command::new("tar")
+            .arg("-xf")
+            .arg(archive.path())
+            .arg("-C")
+            .arg(context.path()),
+    )?;
+    ensure!(
+        context.path().join("deploy/gcp/Dockerfile").is_file(),
+        "The deployment revision must contain the Cloud Studio Dockerfile."
+    );
+    checked(Command::new("docker").current_dir(context.path()).args([
+        "build",
+        "--platform=linux/amd64",
+        "--file",
+        "deploy/gcp/Dockerfile",
+        "--label",
+        &format!("org.opencontainers.image.revision={revision}"),
+        "--tag",
+        &image,
+        ".",
+    ]))?;
     if cloud
         .lookup(&[
             "artifacts",
@@ -409,17 +491,56 @@ pub(super) fn deploy(
     }
     let digest = cloud.push(project, &host, &image)?;
     let mut record = Record {
-        target: config.target,
-        config: config.path,
+        target: config.target.clone(),
+        config: config.path.clone(),
         owner: Some(owner.unwrap_or_else(|| checkout.owner.clone())),
+        database: previous.and_then(|record| record.database),
     };
     remember(&checkout.state, &record)?;
-    let settings = if config.studio_url.is_empty() {
-        "--remove-env-vars=FORGEGENTIC_STUDIO_UPSTREAM".to_owned()
+    let (account, remove_secret, update_secret, remove_env, settings) = if let Some(state) =
+        &config.github_state
+    {
+        let repository = state.workspace_repository.to_ascii_lowercase();
+        (
+            database::service_account(&cloud, &config)?,
+            "--remove-secrets=FORGEGENTIC_DATABASE_URL",
+            format!(
+                "--update-secrets=FORGEGENTIC_GITHUB_APP={}",
+                state.app_secret
+            ),
+            "--remove-env-vars=FORGEGENTIC_STUDIO_UPSTREAM,FORGEGENTIC_ALLOYDB_INSTANCE,FORGEGENTIC_DATABASE_NAMESPACE",
+            format!(
+                "--update-env-vars=FORGEGENTIC_STUDIO_REPOSITORY=https://github.com/{repository},FORGEGENTIC_GITHUB_STATE_REPOSITORY={},FORGEGENTIC_GITHUB_STATE_BRANCH={},FORGEGENTIC_GITHUB_STATE_ALLOW_PUBLIC={}",
+                state.repository,
+                state.branch.as_deref().unwrap_or("forgegentic-state"),
+                u8::from(state.allow_public)
+            ),
+        )
     } else {
-        format!(
-            "--update-env-vars=FORGEGENTIC_STUDIO_UPSTREAM={}",
-            config.studio_url
+        let connection = database::prepare(
+            &cloud,
+            &config,
+            &mut record,
+            &checkout.state,
+            &checkout.owner,
+        )?;
+        let namespace = hash(format!("{project}/{region}/{service}").as_bytes());
+        let repository = github.map_or_else(
+            || "forgegentic".to_owned(),
+            |slug| format!("https://github.com/{slug}"),
+        );
+        (
+            connection.account,
+            "--remove-secrets=FORGEGENTIC_GITHUB_APP",
+            format!(
+                "--update-secrets=FORGEGENTIC_DATABASE_URL={}",
+                connection.secret
+            ),
+            "--remove-env-vars=FORGEGENTIC_STUDIO_UPSTREAM,FORGEGENTIC_GITHUB_STATE_REPOSITORY,FORGEGENTIC_GITHUB_STATE_BRANCH,FORGEGENTIC_GITHUB_STATE_ALLOW_PUBLIC",
+            format!(
+                "--update-env-vars=FORGEGENTIC_DATABASE_NAMESPACE={namespace},FORGEGENTIC_STUDIO_REPOSITORY={repository},FORGEGENTIC_ALLOYDB_INSTANCE={}",
+                connection.instance
+            ),
         )
     };
     let Target {
@@ -439,6 +560,7 @@ pub(super) fn deploy(
         &format!("{image_repo}@{digest}"),
         "--port",
         "8080",
+        "--concurrency=8",
         "--scaling=auto",
         &format!("--min={min}"),
         &format!("--max={}", max.unwrap_or(0)),
@@ -447,13 +569,21 @@ pub(super) fn deploy(
         "--no-allow-unauthenticated",
         "--invoker-iam-check",
         &format!("--update-labels=forgegentic-owner={}", checkout.owner),
+        &format!("--service-account={account}"),
+        remove_secret,
+        &update_secret,
+        remove_env,
         &settings,
     ]))?;
     record.owner = Some(checkout.owner.clone());
     remember(&checkout.state, &record)
 }
 
-pub(super) fn undeploy(checkout: &Checkout, config: Option<PathBuf>) -> Result<()> {
+pub(super) fn undeploy(
+    checkout: &Checkout,
+    config: Option<PathBuf>,
+    delete_database: bool,
+) -> Result<()> {
     let _lock = checkout.lock("cloud-run.lock")?;
     let deployment = checkout.state.join("cloud-run.json");
     let record: Record = match fs::read(&deployment) {
@@ -464,7 +594,7 @@ pub(super) fn undeploy(checkout: &Checkout, config: Option<PathBuf>) -> Result<(
         }
         Err(error) => return Err(error.into()),
     };
-    let mut path = config.unwrap_or(record.config);
+    let mut path = config.unwrap_or_else(|| record.config.clone());
     if !path.exists()
         && let Ok(relative) = path.strip_prefix(&checkout.legacy_root)
     {
@@ -476,6 +606,16 @@ pub(super) fn undeploy(checkout: &Checkout, config: Option<PathBuf>) -> Result<(
         "The config does not identify the recorded deployment."
     );
     let cloud = Cloud::new(&config)?;
+    let database = if delete_database {
+        let database = record
+            .database
+            .as_ref()
+            .context("This deployment has no Forgegentic-managed database to delete.")?;
+        database.confirm_delete(&config.target.project)?;
+        Some(database)
+    } else {
+        None
+    };
     if let Some(owner) = cloud.owner(&config.target)? {
         ensure!(
             owner == checkout.owner
@@ -498,7 +638,18 @@ pub(super) fn undeploy(checkout: &Checkout, config: Option<PathBuf>) -> Result<(
             region,
         ]))?;
     }
-    fs::remove_file(deployment)?;
+    if let Some(database) = database {
+        database.delete(&cloud, &config.target)?;
+        println!("AlloyDB Express cluster and its connection secret removed.");
+    } else if let Some(database) = &record.database {
+        println!(
+            "Retained AlloyDB Express cluster {} for the next deployment.",
+            database.cluster
+        );
+    }
+    if delete_database || record.database.is_none() {
+        fs::remove_file(deployment)?;
+    }
     println!("Cloud Run service removed. Registry images are retained.");
     Ok(())
 }

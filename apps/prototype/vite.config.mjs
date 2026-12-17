@@ -92,7 +92,30 @@ export default defineConfig(async () => {
     const stateRoot = realpathSync(studio)
     if (matchesRepository(stateRoot)) throw new Error('Studio state must resolve outside its managed repositories')
     const { studioBridge } = await import('./studio-bridge.mjs')
-    studioPlugin = studioBridge({ stateRoot, repositories, engine, docker: setting('STUDIO_DOCKER') === '1' })
+    const url = process.env.FORGEGENTIC_DATABASE_URL
+    const historyRepository = process.env.FORGEGENTIC_GITHUB_STATE_REPOSITORY
+    let store
+    let checkout
+    let workspaceRepositories = repositories
+    if (historyRepository) {
+      if (url || repositories.length !== 1) throw new Error('Select only GitHub history and one local checkout.')
+      const { githubStudioStore, githubWorkspaceIdentity } = await import('./github-store.mjs')
+      workspaceRepositories = [githubWorkspaceIdentity(process.env.FORGEGENTIC_WORKSPACE_GITHUB)]
+      checkout = repositories[0]
+      store = await githubStudioStore({
+        repository: historyRepository,
+        branch: process.env.FORGEGENTIC_GITHUB_STATE_BRANCH,
+        allowPublic: process.env.FORGEGENTIC_GITHUB_STATE_ALLOW_PUBLIC === '1',
+      })
+    } else if (url) {
+      const { postgresStudioStore } = await import('./postgres-store.mjs')
+      store = await postgresStudioStore({ engine, namespace: process.env.FORGEGENTIC_DATABASE_NAMESPACE, url })
+    } else {
+      const { fileStudioStore } = await import('./product-store.mjs')
+      store = fileStudioStore(stateRoot)
+    }
+    studioPlugin = studioBridge({ stateRoot, repositories: workspaceRepositories, checkout, engine, store,
+      docker: setting('STUDIO_DOCKER') === '1' })
   }
   return { plugins: [
     ...(executable ? [evaluatorBridge(executable)] : []),
