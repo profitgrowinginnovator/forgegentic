@@ -3,12 +3,15 @@ mod integration;
 mod orchestrator;
 
 use std::{
-    io::{self, Read},
+    io::{self, IsTerminal, Read},
     process::ExitCode,
 };
 
 fn main() -> ExitCode {
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let mut args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.is_empty() && io::stdin().is_terminal() && cli::has_installed_studio() {
+        args.push("studio".into());
+    }
     if let Some(status) = cli::dispatch(&args) {
         return status;
     }

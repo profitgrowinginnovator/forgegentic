@@ -91,7 +91,7 @@ export async function githubStudioStore({ repository, branch = 'forgegentic-stat
   async function head() {
     const result = await graphql(`query ($owner: String!, $name: String!, $ref: String!) {
       repository(owner: $owner, name: $name) {
-        visibility defaultBranchRef { name } ref(qualifiedName: $ref) { target { oid } }
+        visibility defaultBranchRef { name } ref(qualifiedName: $ref) { id target { oid } }
       }
     }`, { owner, name, ref: refName })
     const repo = result.data?.repository
@@ -103,35 +103,36 @@ export async function githubStudioStore({ repository, branch = 'forgegentic-stat
       throw new Error('GitHub Studio requires a dedicated, non-default state branch.')
     }
     const revision = repo.ref?.target?.oid
-    if (!/^[a-f0-9]{40}$|^[a-f0-9]{64}$/.test(revision ?? '')) {
+    const branchId = repo.ref?.id
+    if (!/^[a-f0-9]{40}$|^[a-f0-9]{64}$/.test(revision ?? '') || !branchId) {
       throw new Error('Create the dedicated GitHub Studio state branch before starting Studio.')
     }
-    return revision
+    return { revision, branchId }
   }
   async function snapshot() {
-    const revision = await head()
+    const { revision, branchId } = await head()
     const response = await request(`/repos/${owner}/${name}/contents/studio.json?ref=${revision}`, await token(), {
       accept: 'application/vnd.github.raw+json',
     })
-    if (response.status === 404) return { revision, exists: false, state: { products: [], ideas: [] } }
+    if (response.status === 404) return { revision, branchId, exists: false, state: { products: [], ideas: [] } }
     if (!response.ok) throw new Error(`GitHub Studio could not read history (HTTP ${response.status}).`)
     const data = await response.text()
     if (Buffer.byteLength(data) > maxSize) throw new Error('GitHub Studio history exceeds 1 MiB.')
-    return { revision, exists: true, state: stateFromDocument(JSON.parse(data)) }
+    return { revision, branchId, exists: true, state: stateFromDocument(JSON.parse(data)) }
   }
-  async function save(revision, state) {
+  async function save({ revision, branchId }, state) {
     const json = JSON.stringify({ version: 1, state }, null, 2) + '\n'
     if (Buffer.byteLength(json) > maxSize) throw new Error('GitHub Studio history exceeds 1 MiB. Use PostgreSQL for larger history.')
     const result = await graphql(`mutation ($input: CreateCommitOnBranchInput!) {
       createCommitOnBranch(input: $input) { commit { oid } }
     }`, { input: {
-      branch: { repositoryNameWithOwner: repository, refName },
+      branch: { id: branchId },
       expectedHeadOid: revision,
       message: { headline: 'Update Forgegentic Studio history' },
       fileChanges: { additions: [{ path: 'studio.json', contents: Buffer.from(json).toString('base64') }] },
     } })
     if (result.data?.createCommitOnBranch?.commit?.oid) return true
-    if (await head() !== revision) return false
+    if ((await head()).revision !== revision) return false
     throw new Error('GitHub rejected the Studio history commit. Check repository permissions and branch rules.')
   }
   await head()
@@ -139,16 +140,17 @@ export async function githubStudioStore({ repository, branch = 'forgegentic-stat
     async read() { return (await snapshot()).state },
     async change(mutation) {
       for (let attempt = 0; attempt < 5; attempt++) {
-        const { revision, state } = await snapshot()
+        const current = await snapshot()
+        const { state } = current
         const result = mutation(state)
-        if (await save(revision, state)) return result
+        if (await save(current, state)) return result
       }
       throw new Error('GitHub Studio history changed repeatedly. Retry this action.')
     },
     async import(state) {
       stateFromDocument({ version: 1, state })
-      const { revision, exists } = await snapshot()
-      if (exists || !await save(revision, state)) throw new Error('Import requires a state branch without studio.json.')
+      const current = await snapshot()
+      if (current.exists || !await save(current, state)) throw new Error('Import requires a state branch without studio.json.')
     },
   }
 }

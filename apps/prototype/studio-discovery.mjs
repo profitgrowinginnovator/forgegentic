@@ -12,6 +12,8 @@ const budgetSeconds = 300
 export async function startDiscovery({ engine, stateRoot, idea, product, runId }) {
   const run = join(stateRoot, 'discovery', runId)
   await mkdir(run, { recursive: true, mode: 0o700 })
+  await writeFile(join(run, 'workspace.json'), JSON.stringify({ ideaId: idea.id, productId: idea.productId }),
+    { mode: 0o600, flag: 'wx' })
   const manifest = join(run, 'plan.json')
   const plan = {
     parallelism: 1,
@@ -34,7 +36,8 @@ export async function startDiscovery({ engine, stateRoot, idea, product, runId }
   const log = await open(join(run, 'scheduler.log'), 'a', 0o600)
   try {
     const environment = { ...process.env }
-    delete environment.FORGEGENTIC_DATABASE_URL
+    for (const key of ['FORGEGENTIC_DATABASE_URL', 'FORGEGENTIC_GITHUB_APP', 'GH_TOKEN', 'GITHUB_TOKEN',
+      'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN']) delete environment[key]
     const worker = spawn(engine, ['run', product.repository, manifest, join(run, 'state')], {
       stdio: ['ignore', log.fd, log.fd],
       env: environment,

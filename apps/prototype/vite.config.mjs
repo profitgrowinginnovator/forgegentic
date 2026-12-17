@@ -114,7 +114,7 @@ export default defineConfig(async () => {
       const { fileStudioStore } = await import('./product-store.mjs')
       store = fileStudioStore(stateRoot)
     }
-    studioPlugin = studioBridge({ stateRoot, repositories: workspaceRepositories, checkout, engine, store,
+    studioPlugin = studioBridge({ stateRoot, repositories: workspaceRepositories, checkout, engine, store, enableGitHubSetup: !url && !historyRepository,
       docker: setting('STUDIO_DOCKER') === '1' })
   }
   return { plugins: [

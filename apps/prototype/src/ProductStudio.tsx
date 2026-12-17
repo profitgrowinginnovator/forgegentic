@@ -1,7 +1,11 @@
+import VerifierSettings, { type Verifier } from './VerifierSettings'
 import { useContext, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ArrowRight, Check, ChevronRight, Circle, Clock3, GitBranch, Plus, RotateCcw, Square } from 'lucide-react'
 import { StudioNavigation, workspaceUrl } from './studio-navigation'
+import WorkspaceSetup from './WorkspaceSetup'
+import CandidatePanel from './CandidatePanel'
+import type { Candidate } from './CandidatePanel'
 import StudioReleasePanel from './StudioReleasePanel'
 import type { Prototype, WorkspaceReleaseState } from './studio-types'
 import type { ManagedWorkspace } from './studio-navigation'
@@ -13,10 +17,10 @@ type Idea = {
   id: string; productId: string; title: string; description: string; createdAt: string
   lifecycle?: 'stopped' | 'rework'; reason?: string; history?: { reason?: string }[]
   discovery?: { status: 'running' | 'passed' | 'failed' | 'cancelled'; runId: string; result?: DiscoveryResult; error?: string }
-  answers?: string[]; featureId?: string; prototype?: Prototype
+  answers?: string[]; featureId?: string; prototype?: Prototype; candidateFingerprint?: string
 }
 type Workspace = ManagedWorkspace & WorkspaceReleaseState
-type Studio = { repositories: string[]; products: Workspace[]; ideas: Idea[]; selectedProductId?: string; docker: boolean }
+type Studio = { candidateError?: string; verifier?: Verifier; verifierProfiles?: Record<string, Verifier>; repositories: string[]; products: Workspace[]; ideas: Idea[]; selectedProductId?: string; docker: boolean; candidateBuild?: boolean; candidate?: Candidate; githubSetup?: boolean; githubAuthenticated?: boolean; codexAuthenticated?: boolean; signIns?: { github?: { status: string; code?: string }; codex?: { status: string; code?: string } } }
 type Action = Record<string, unknown>
 type View = 'Overview' | 'Features' | 'Work' | 'Releases & environments' | 'Settings'
 const views: View[] = ['Overview', 'Features', 'Work', 'Releases & environments', 'Settings']
@@ -37,10 +41,15 @@ function ideaStatus(idea: Idea) {
   return 'Ready for discovery'
 }
 
-function StagePanel({ idea, product, busy, mutate }: {
-  idea: Idea; product: Workspace; busy: boolean; mutate: (action: Action) => Promise<Studio | undefined>
+function StagePanel({ idea, product, busy, mutate, candidateBuild, autoBuild }: {
+  idea: Idea; product: Workspace; busy: boolean; candidateBuild: boolean; autoBuild: boolean; mutate: (action: Action) => Promise<Studio | undefined>
 }) {
   const prototype = idea.prototype
+  const [scopeDraft, setScopeDraft] = useState<{ digest: string; text: string }>()
+  const buildScope = scopeDraft && scopeDraft.digest === prototype?.digest ? scopeDraft.text : ''
+  const [launch, setLaunch] = useState<Candidate>()
+  const [launchError, setLaunchError] = useState('')
+  const scope = buildScope.split('\n').map(path => path.trim()).filter(Boolean)
   const [reviewing, setReviewing] = useState(false)
   const [feedback, setFeedback] = useState('')
   const [revisionDraft, setRevisionDraft] = useState<{ digest: string; text: string }>()
@@ -156,10 +165,16 @@ function StagePanel({ idea, product, busy, mutate }: {
           <a className="wp-link" href={workspaceUrl(idea.productId) + '&' + new URLSearchParams({ prototype: idea.id, revision: prototype.digest })}>Open prototype <ArrowRight size={15} /></a>
           {prototype.test && <p>Walkthrough completed at {prototype.test.at}.{prototype.test.note && ` Note: ${prototype.test.note}`}</p>}
           {prototype.decision?.feedback && <p className="studio-note">{prototype.decision.feedback}</p>}
+          {!prototype.decision && !stopped && autoBuild && <label className="studio-form">Build scope (optional)
+            <textarea value={buildScope} onChange={event => setScopeDraft({ digest: prototype.digest, text: event.target.value })} placeholder="One repository-relative path per line" rows={3} />
+          </label>}
           {!prototype.decision && !stopped && <div className="actions">
             <button className="button" disabled={busy} onClick={() => setReviewing(true)}>Request changes</button>
-            <button className="button primary" disabled={busy || !prototype.test} onClick={() =>
-              void mutate({ action: 'decide-prototype', ideaId: idea.id, digest: prototype.digest, decision: 'approve' })}>Approve prototype</button>
+            <button className="button primary" disabled={busy || !prototype.test} onClick={async () => {
+              const build = autoBuild && scope.length ? scope : undefined
+              const result = await mutate({ action: 'decide-prototype', ideaId: idea.id, digest: prototype.digest, decision: 'approve', ...(build ? { buildScope: build } : {}) })
+              if (result && build) { setLaunch(result.candidate); setLaunchError(result.candidateError ?? ''); setSelection('Build') }
+            }}>{autoBuild && scope.length ? 'Approve prototype and build' : 'Approve prototype'}</button>
           </div>}
           {reviewing && !prototype.decision && <form className="studio-form studio-decision" onSubmit={async event => {
             event.preventDefault()
@@ -170,6 +185,11 @@ function StagePanel({ idea, product, busy, mutate }: {
           </form>}
         </>}
       </div>}
+      <div hidden={!['Build', 'Verify', 'Review'].includes(stage)}>
+        {launchError && <p role="alert" className="error">{launchError}</p>}
+        <CandidatePanel initialCandidate={launch} key={idea.candidateFingerprint ?? prototype?.digest} ideaId={idea.id} approved={!stopped && prototype?.decision?.status === 'approved'}
+          prototypeFingerprint={idea.candidateFingerprint} busy={busy} mutate={mutate} configured={candidateBuild} />
+      </div>
       {['Build', 'Verify', 'Review', 'Deploy'].includes(stage) && <div className="studio-stage-section"><h3>{stage}</h3>
         {release ? <>
           <p>Linked release {release.version} · <code>{release.revision}</code></p>
@@ -209,11 +229,14 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
   const [newIdea, setNewIdea] = useState(false)
   const [name, setName] = useState('')
   const [repository, setRepository] = useState('')
+  const [localSetup, setLocalSetup] = useState(false)
+  const [setupRefresh, setSetupRefresh] = useState(0)
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const products = studio?.products.filter(item => !item.archivedAt) ?? []
   const product = workspace === 'new' ? undefined : !workspace || workspace === 'products'
     ? products[0] : products.find(item => item.id === workspace)
+  const verifierProfile = product ? studio?.verifierProfiles?.[product.id] : undefined
   const ideas = (studio?.ideas ?? []).filter(item => item.productId === product?.id).reverse()
   const idea = ideas.find(item => item.id === ideaId) ?? ideas.find(item => item.discovery?.status === 'running') ?? ideas[0]
   const features = product?.features ?? []
@@ -241,7 +264,8 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
         const data: Studio = await response.json()
         setStudio(data)
         updateNavigation?.(data.products)
-        shouldPoll = data.ideas.some(item => item.discovery?.status === 'running')
+        shouldPoll = data.ideas.some(item => item.discovery?.status === 'running') ||
+          Object.values(data.signIns ?? {}).some(session => session.status === 'pending')
       } catch (error) {
         if (!controller.signal.aborted) setError(error instanceof Error ? error.message : 'Workspace service is unavailable.')
       }
@@ -249,7 +273,7 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
     }
     void load()
     return () => { controller.abort(); clearTimeout(timer) }
-  }, [updateNavigation, busy])
+  }, [updateNavigation, busy, setupRefresh])
 
   async function mutate(action: Action) {
     setBusy(true)
@@ -297,11 +321,17 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
   return <main className="studio-page">
     <div className="page-heading"><div>
       <h1>{product?.name ?? (studio?.products ? 'Add workspace' : 'Workspaces')}</h1>
-      <p>{product ? <><GitBranch size={14} /> <code>{product.repository}</code></> : 'Choose a local Git repository for this workspace.'}</p>
+      <p>{product ? <><GitBranch size={14} /> <code>{product.repository}</code></> : studio?.githubSetup && !localSetup ? 'Choose the GitHub repository Studio will use for ideas and releases.' : 'Choose a local Git repository for this workspace.'}</p>
     </div>{product && <button className="button primary" onClick={() => { setView('Work'); setNewIdea(true) }}><Plus size={16} /> New idea</button>}</div>
     {error && <p className="error" role="alert">{error}</p>}
     {!studio && !error && <p role="status">Loading workspace…</p>}
-    {studio && !product && <section className="panel" aria-label="Add workspace">
+    {studio?.githubSetup && !product && <div className="actions setup-switch">
+      <button type="button" className="button" onClick={() => setLocalSetup(!localSetup)}>{localSetup ? 'Set up through GitHub' : 'Use an existing local checkout'}</button>
+    </div>}
+    {studio?.githubSetup && !product && !localSetup && <WorkspaceSetup
+      github={Boolean(studio.githubAuthenticated)} codex={Boolean(studio.codexAuthenticated)} busy={busy} signIns={studio.signIns}
+      refresh={() => setSetupRefresh(value => value + 1)} submit={mutate} />}
+    {studio && !product && (!studio.githubSetup || localSetup) && <section className="panel" aria-label="Add workspace">
       <div className="panel-heading"><h2>Workspace details</h2></div>
       <form className="studio-form studio-create" onSubmit={async event => {
         event.preventDefault()
@@ -386,7 +416,9 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
         </section>}
       </div>}
       {view === 'Releases & environments' && <StudioReleasePanel product={product} ideas={ideas} docker={Boolean(studio?.docker)} busy={busy} mutate={mutate} />}
-      {view === 'Settings' && <section className="wp-panel">
+      {view === 'Settings' && <>{verifierProfile && <VerifierSettings key={product.id}
+        productId={product.id} approved={verifierProfile.status === 'approved' ? verifierProfile : undefined} busy={busy} mutate={mutate} />}
+      <section className="wp-panel">
         <div className="wp-panel-head"><h2>Workspace settings</h2></div>
         <div className="wp-settings-row"><div><h3>Archive workspace</h3><p>Move this workspace to Forgegentic settings. Its records and deployments are retained.</p></div>
           {!archive ? <button className="wp-button" onClick={() => setArchive(true)}>Archive workspace</button> : <div className="actions">
@@ -396,7 +428,7 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
             }}>Confirm archive</button>
           </div>}
         </div>
-      </section>}
+      </section></>}
       {view === 'Work' && <>
       {newIdea && <section className="panel" aria-label="Submit a new idea">
         <div className="panel-heading"><h2>New idea</h2></div>
@@ -426,7 +458,7 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
             </button>
           </li>)}</ul> : <p className="studio-empty">Submit your first idea to start discovery.</p>}
         </section>
-        {idea && <StagePanel key={idea.id} idea={idea} product={product} busy={busy} mutate={mutate} />}
+        {idea && <StagePanel key={idea.id} idea={idea} product={product} busy={busy} mutate={mutate} candidateBuild={Boolean(studio?.candidateBuild || studio?.verifierProfiles?.[product.id]?.status === 'approved')} autoBuild={Boolean(studio?.verifierProfiles?.[product.id]?.autoBuild)} />}
       </div>
       </>}
     </>}

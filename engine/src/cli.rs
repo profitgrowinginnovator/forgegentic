@@ -1,5 +1,8 @@
 mod cloud;
+mod github_workspace;
+mod installed;
 mod studio_database;
+mod verifier_profile;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -26,6 +29,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Start the installed Studio on loopback.
+    Studio {
+        #[arg(long, default_value_t = 5173, value_parser = clap::value_parser!(u16).range(1..))]
+        port: u16,
+    },
     /// Start the Forgegentic development studio on loopback.
     Dev {
         #[arg(long, default_value_t = 5173, value_parser = clap::value_parser!(u16).range(1..))]
@@ -79,7 +87,48 @@ enum ImportSource {
     Postgres,
 }
 
+pub(crate) fn has_installed_studio() -> bool {
+    env::var_os("FORGEGENTIC_STUDIO_RUNTIME").is_some()
+        || env::current_exe()
+            .ok()
+            .and_then(|exe| exe.canonicalize().ok())
+            .and_then(|exe| exe.parent().map(Path::to_path_buf))
+            .is_some_and(|parent| parent.join("forgegentic-studio/version.txt").is_file())
+}
+
 pub(crate) fn dispatch(args: &[OsString]) -> Option<ExitCode> {
+    if let Some(action @ ("verifier-suggest" | "verifier-prepare" | "verifier-run")) =
+        args.first().and_then(|arg| arg.to_str())
+    {
+        return Some(match verifier_profile::dispatch(action, &args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("forgegentic: {error:#}");
+                ExitCode::FAILURE
+            }
+        });
+    }
+    if args
+        .first()
+        .is_some_and(|arg| arg == "studio-candidate-checkout")
+    {
+        return Some(match github_workspace::candidate_checkout(&args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("forgegentic: {error:#}");
+                ExitCode::FAILURE
+            }
+        });
+    }
+    if args.first().is_some_and(|arg| arg == "studio-github") {
+        return Some(match github_workspace::prepare(&args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("forgegentic: {error:#}");
+                ExitCode::FAILURE
+            }
+        });
+    }
     if args.first().is_some_and(|arg| arg == "studio-database") {
         return Some(match studio_database::run(&args[1..]) {
             Ok(()) => ExitCode::SUCCESS,
@@ -92,6 +141,7 @@ pub(crate) fn dispatch(args: &[OsString]) -> Option<ExitCode> {
     if !matches!(
         args.first()?.to_str()?,
         "dev"
+            | "studio"
             | "deploy"
             | "undeploy"
             | "import-studio"
@@ -124,8 +174,12 @@ pub(crate) fn dispatch(args: &[OsString]) -> Option<ExitCode> {
 }
 
 fn run(cli: Cli) -> Result<()> {
+    if let Action::Studio { port } = cli.action {
+        return installed::run(port);
+    }
     let checkout = Checkout::load()?;
     match cli.action {
+        Action::Studio { .. } => unreachable!(),
         Action::Dev { port, workspace } => checkout.dev(port, workspace),
         Action::ImportStudio { from, workspace } => {
             let workspace = expand_home(&workspace.unwrap_or_else(|| checkout.root.clone()))?;

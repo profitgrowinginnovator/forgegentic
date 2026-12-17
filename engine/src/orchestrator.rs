@@ -1,4 +1,6 @@
 use crate::integration::{self, Candidate, Decision};
+#[path = "cli/draft_pr.rs"]
+mod draft_pr;
 use serde::{Deserialize, Serialize};
 use std::{
     ffi::OsString,
@@ -818,11 +820,21 @@ pub fn dispatch(args: &[OsString]) -> Result<bool> {
             Some((base.to_str().ok_or("invalid baseline")?, attempt.to_str().ok_or("invalid attempt")?.parse()?))),
         [mode, root] if mode == "integration-status" => status(Path::new(root)),
         [mode, root] if mode == "integration-decision" => decide(Path::new(root)),
+        [mode, root, task] if mode == "draft-pr-plan" => draft_pr::dispatch(
+            Path::new(root),
+            task.to_str().ok_or("invalid task ID")?,
+            None,
+        ),
+        [mode, root, task, key] if mode == "draft-pr" => draft_pr::dispatch(
+            Path::new(root),
+            task.to_str().ok_or("invalid task ID")?,
+            Some(key.to_str().ok_or("invalid approval key")?),
+        ),
         [mode, root] if mode == "advance" => {
             let root = Path::new(root);
             let run = load_run(root)?;
             orchestrate(&run.repo, run.plan, root)
         }
-        _ => Err("usage: forgegentic run <git-repo> <plan.json> <run-directory> | integration-status|integration-decision|advance <run-directory>".into()),
+        _ => Err("usage: forgegentic run <git-repo> <plan.json> <run-directory> | integration-status|integration-decision|advance <run-directory> | draft-pr-plan <run-directory> <task> | draft-pr <run-directory> <task> <approval-key>".into()),
     }
 }
