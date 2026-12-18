@@ -54,6 +54,8 @@ export default function StudioPrototypeTest({ productId, ideaId }: { productId: 
         <div className="wp-content studio-stage-section">
           <p>{draft.brief}</p>
           {draft.changes && <p className="studio-note">Requested changes · {draft.changes}</p>}
+          <p>Mark each item after checking it, then select <strong>Finish walkthrough</strong> to return to review.</p>
+          <p role="status">{checked.length} of {draft.steps.length} checked</p>
           <ol className="studio-walkthrough">
             {draft.steps.map((step, index) => <li key={index}>
               <button className="wp-button" aria-pressed={checked.includes(index)} onClick={() =>

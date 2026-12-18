@@ -22,9 +22,9 @@ export function studioVerifiers(root, engine) {
 
   function receipt(record, repository) {
     if (!record) return undefined
-    const { key, image } = record.prepared
+    const { key, image, starter } = record.prepared
     return { ...record.summary, key, image, repository, status: 'approved',
-      autoBuild: record.autoBuild, attempts: record.attempts }
+      starter, autoBuild: record.autoBuild, attempts: record.attempts }
   }
 
   async function summaries(products, bindings) {
@@ -46,6 +46,11 @@ export function studioVerifiers(root, engine) {
 
   async function handle(action, repository, data) {
     if (action === 'verifier-status') return receipt(await approved(repository), repository)
+    const automatic = action === 'verifier-auto'
+    if (automatic) {
+      const saved = await approved(repository)
+      if (saved) return receipt(saved, repository)
+    }
     if (operations.has(repository)) throw new Error('This workspace already has a verifier operation in progress.')
     if (action === 'verifier-approve' &&
         (!/^[a-f0-9]{64}$/.test(data.key ?? '') || typeof data.autoBuild !== 'boolean' ||
@@ -60,14 +65,21 @@ export function studioVerifiers(root, engine) {
       const { checkout } = JSON.parse(await call(['studio-candidate-checkout', repository, scratch]))
       const { stdout: base } = await exec('git', ['-C', checkout, 'rev-parse', 'refs/remotes/origin/HEAD'], { timeout: 5000 })
       const args = [checkout, base.trim()]
-      const summary = JSON.parse(await call(['verifier-suggest', ...args]))
+      const { stdout } = await exec('git', ['-C', checkout, 'ls-tree', '-r', '--name-only', args[1], '--',
+        'engine/Cargo.toml', 'engine/Cargo.lock', 'apps/prototype/package.json', 'apps/prototype/package-lock.json'],
+      { timeout: 5000 })
+      const starter = stdout.trim().split('\n').filter(Boolean).length !== 4
+      const summary = starter ? {
+        key: createHash('sha256').update(JSON.stringify(['project-checks-v1', repository, args[1]])).digest('hex'),
+        base: args[1], checks: ['Prepare the project test environment', 'Run the project’s build and automated tests in isolation'],
+      } : JSON.parse(await call(['verifier-suggest', ...args]))
       if (action === 'verifier-suggest') {
         const saved = await approved(repository)
         return { ...summary, status: 'proposed', autoBuild: saved?.autoBuild ?? true, attempts: saved?.attempts ?? 2 }
       }
-      if (data.key !== summary.key) throw new Error('The proposed checks changed. Review the current profile before approving.')
-      const prepared = JSON.parse(await call(['verifier-prepare', ...args, summary.key], 15 * 60 * 1000))
-      const record = { prepared, summary, autoBuild: data.autoBuild, attempts: data.attempts }
+      if (!automatic && data.key !== summary.key) throw new Error('The proposed checks changed. Review the current profile before approving.')
+      const prepared = starter ? { key: summary.key, starter } : JSON.parse(await call(['verifier-prepare', ...args, summary.key], 15 * 60 * 1000))
+      const record = { prepared, summary, autoBuild: automatic ? true : data.autoBuild, attempts: automatic ? 2 : data.attempts }
       const temporary = join(directory, randomUUID() + '.tmp')
       await writeFile(temporary, JSON.stringify(record), { flag: 'wx', mode: 0o600 })
       try {

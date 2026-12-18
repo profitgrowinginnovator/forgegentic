@@ -1,0 +1,365 @@
+{
+  "schema_version": 1,
+  "kind": "proposed_work_graph_not_native_scheduler_manifest",
+  "project": "Forgegentic Next",
+  "spec_snapshot_digest": "13a66fd9b2c100b6b58170da73215ec962d641d2339a1158ceb69c012c1f8a1e",
+  "status": "proposed_not_authorized",
+  "baseline_commit": null,
+  "mandate_receipt": null,
+  "notes": "Resolve actual commit, exact scopes, verifier, mandate and native plan before dispatch. Legacy approval retained until WP-005 verified. Work package DAG governs dispatch; story dependencies govern full acceptance.",
+  "waves": [
+    {
+      "id": "W0",
+      "packages": [
+        "WP-000",
+        "WP-001"
+      ],
+      "purpose": "Pin stable and external QA contract"
+    },
+    {
+      "id": "W1",
+      "packages": [
+        "WP-002",
+        "WP-003",
+        "WP-004"
+      ],
+      "purpose": "First real self-build; 002/003 parallel after QA"
+    },
+    {
+      "id": "W2",
+      "packages": [
+        "WP-005",
+        "WP-006",
+        "WP-007"
+      ],
+      "purpose": "Parallel only if actual scopes disjoint"
+    },
+    {
+      "id": "W3",
+      "packages": [
+        "WP-008"
+      ],
+      "purpose": "Autonomous second self-build"
+    },
+    {
+      "id": "W4",
+      "packages": [
+        "WP-009",
+        "WP-010"
+      ],
+      "purpose": "Studio and operational release"
+    },
+    {
+      "id": "W5",
+      "packages": [
+        "WP-011"
+      ],
+      "purpose": "Promotion decision"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "WP-000",
+      "title": "Bootstrap: freeze stable baseline",
+      "role": "ROLE-REVIEW",
+      "depends_on": [],
+      "implements": [
+        "US-019",
+        "US-020"
+      ],
+      "components": [
+        "COMP-010"
+      ],
+      "story_test_ids": [
+        "TC-019",
+        "TC-020"
+      ],
+      "acceptance_gate": "work-packages/WP-000-baseline-and-guardrails.md",
+      "writable_paths": null,
+      "native_verifier": null
+    },
+    {
+      "id": "WP-001",
+      "title": "Bootstrap: freeze shared interfaces and independent tests",
+      "role": "ROLE-QA",
+      "depends_on": [
+        "WP-000"
+      ],
+      "implements": [
+        "US-001",
+        "US-002",
+        "US-010",
+        "US-013",
+        "US-019"
+      ],
+      "components": [
+        "COMP-001",
+        "COMP-005",
+        "COMP-006",
+        "COMP-010"
+      ],
+      "story_test_ids": [
+        "TC-001",
+        "TC-002",
+        "TC-010",
+        "TC-013",
+        "TC-019"
+      ],
+      "acceptance_gate": "work-packages/WP-001-freeze-contract-and-qa.md",
+      "writable_paths": null,
+      "native_verifier": null
+    },
+    {
+      "id": "WP-002",
+      "title": "First self-build worker A: specification parser and graph",
+      "role": "ROLE-DEV",
+      "depends_on": [
+        "WP-001"
+      ],
+      "implements": [
+        "US-001",
+        "US-002"
+      ],
+      "components": [
+        "COMP-001"
+      ],
+      "story_test_ids": [
+        "TC-001",
+        "TC-002"
+      ],
+      "acceptance_gate": "work-packages/WP-002-spec-core.md",
+      "writable_paths": null,
+      "native_verifier": null
+    },
+    {
+      "id": "WP-003",
+      "title": "First self-build worker B: scoped mandate admission",
+      "role": "ROLE-DEV",
+      "depends_on": [
+        "WP-001"
+      ],
+      "implements": [
+        "US-013"
+      ],
+      "components": [
+        "COMP-006"
+      ],
+      "story_test_ids": [
+        "TC-013"
+      ],
+      "acceptance_gate": "work-packages/WP-003-mandate-core.md",
+      "writable_paths": null,
+      "native_verifier": null
+    },
+    {
+      "id": "WP-004",
+      "title": "First integrated self-build proof",
+      "role": "ROLE-INTEG",
+      "depends_on": [
+        "WP-002",
+        "WP-003"
+      ],
+      "implements": [
+        "US-001",
+        "US-002",
+        "US-013",
+        "US-019"
+      ],
+      "components": [
+        "COMP-001",
+        "COMP-006",
+        "COMP-007",
+        "COMP-010"
+      ],
+      "story_test_ids": [
+        "TC-001",
+        "TC-002",
+        "TC-013",
+        "TC-019"
+      ],
+      "acceptance_gate": "work-packages/WP-004-first-integrated-proof.md",
+      "writable_paths": null,
+      "native_verifier": null
+    },
+    {
+      "id": "WP-005",
+      "title": "Autonomous local integration and standing mandate",
+      "role": "ROLE-INTEG",
+      "depends_on": [
+        "WP-004"
+      ],
+      "implements": [
+        "US-013",
+        "US-014"
+      ],
+      "components": [
+        "COMP-006",
+        "COMP-007",
+        "COMP-005"
+      ],
+      "story_test_ids": [
+        "TC-013",
+        "TC-014"
+      ],
+      "acceptance_gate": "work-packages/WP-005-delivery-mandate.md",
+      "writable_paths": null,
+      "native_verifier": null
+    },
+    {
+      "id": "WP-006",
+      "title": "Persistent worker runtime and typed adapter",
+      "role": "ROLE-DEV",
+      "depends_on": [
+        "WP-004"
+      ],
+      "implements": [
+        "US-006",
+        "US-007",
+        "US-008",
+        "US-009"
+      ],
+      "components": [
+        "COMP-003",
+        "COMP-004"
+      ],
+      "story_test_ids": [
+        "TC-006",
+        "TC-007",
+        "TC-008",
+        "TC-009"
+      ],
+      "acceptance_gate": "work-packages/WP-006-engine-adapter.md",
+      "writable_paths": null,
+      "native_verifier": null
+    },
+    {
+      "id": "WP-007",
+      "title": "Role-driven change plans and spec-to-evidence trace",
+      "role": "ROLE-PLAN",
+      "depends_on": [
+        "WP-004"
+      ],
+      "implements": [
+        "US-003",
+        "US-004",
+        "US-005",
+        "US-010"
+      ],
+      "components": [
+        "COMP-001",
+        "COMP-002",
+        "COMP-005"
+      ],
+      "story_test_ids": [
+        "TC-003",
+        "TC-004",
+        "TC-005",
+        "TC-010"
+      ],
+      "acceptance_gate": "work-packages/WP-007-planner-and-trace.md",
+      "writable_paths": null,
+      "native_verifier": null
+    },
+    {
+      "id": "WP-008",
+      "title": "Autonomous second self-build and targeted repair",
+      "role": "ROLE-DIAG",
+      "depends_on": [
+        "WP-005",
+        "WP-006",
+        "WP-007"
+      ],
+      "implements": [
+        "US-011",
+        "US-012",
+        "US-014",
+        "US-019",
+        "US-020"
+      ],
+      "components": [
+        "COMP-002",
+        "COMP-003",
+        "COMP-005",
+        "COMP-007",
+        "COMP-010"
+      ],
+      "story_test_ids": [
+        "TC-011",
+        "TC-012",
+        "TC-014",
+        "TC-019",
+        "TC-020"
+      ],
+      "acceptance_gate": "work-packages/WP-008-self-hosting-vertical-slice.md",
+      "writable_paths": null,
+      "native_verifier": null
+    },
+    {
+      "id": "WP-009",
+      "title": "Studio control centre and actual generated preview",
+      "role": "ROLE-UX",
+      "depends_on": [
+        "WP-008"
+      ],
+      "implements": [
+        "US-015",
+        "US-016"
+      ],
+      "components": [
+        "COMP-008",
+        "COMP-005"
+      ],
+      "story_test_ids": [
+        "TC-015",
+        "TC-016"
+      ],
+      "acceptance_gate": "work-packages/WP-009-studio-and-preview.md",
+      "writable_paths": null,
+      "native_verifier": null
+    },
+    {
+      "id": "WP-010",
+      "title": "Release pipeline and operations",
+      "role": "ROLE-OPS",
+      "depends_on": [
+        "WP-008"
+      ],
+      "implements": [
+        "US-017",
+        "US-018"
+      ],
+      "components": [
+        "COMP-009"
+      ],
+      "story_test_ids": [
+        "TC-017",
+        "TC-018"
+      ],
+      "acceptance_gate": "work-packages/WP-010-release-and-incidents.md",
+      "writable_paths": null,
+      "native_verifier": null
+    },
+    {
+      "id": "WP-011",
+      "title": "Full benchmark, product walkthrough and promotion decision",
+      "role": "ROLE-REVIEW",
+      "depends_on": [
+        "WP-009",
+        "WP-010"
+      ],
+      "implements": [
+        "US-020"
+      ],
+      "components": [
+        "COMP-010",
+        "COMP-005"
+      ],
+      "story_test_ids": [
+        "TC-020"
+      ],
+      "acceptance_gate": "work-packages/WP-011-final-promotion.md",
+      "writable_paths": null,
+      "native_verifier": null
+    }
+  ]
+}

@@ -4,7 +4,7 @@ import type { FormEvent } from 'react'
 import { ArrowRight, Check, ChevronRight, Circle, Clock3, GitBranch, Plus, RotateCcw, Square } from 'lucide-react'
 import { StudioNavigation, workspaceUrl } from './studio-navigation'
 import WorkspaceSetup from './WorkspaceSetup'
-import CandidatePanel from './CandidatePanel'
+import CandidatePanel, { isCandidateRunning } from './CandidatePanel'
 import type { Candidate } from './CandidatePanel'
 import StudioReleasePanel from './StudioReleasePanel'
 import type { Prototype, WorkspaceReleaseState } from './studio-types'
@@ -26,7 +26,8 @@ type View = 'Overview' | 'Features' | 'Work' | 'Releases & environments' | 'Sett
 const views: View[] = ['Overview', 'Features', 'Work', 'Releases & environments', 'Settings']
 
 const endpoint = '/api/v1/studio'
-const stages = ['Idea', 'Discover', 'Prototype', 'Plan', 'Build', 'Verify', 'Review', 'Deploy', 'Operate', 'Maintain', 'Evolve'] as const
+const stages = ['Idea', 'Discover', 'Prototype', 'Build', 'Verify', 'Review', 'Deploy', 'Operate', 'Maintain', 'Evolve'] as const
+type Mutation = (action: Action, signal?: AbortSignal) => Promise<Studio | undefined>
 type Stage = typeof stages[number]
 
 function ideaStatus(idea: Idea) {
@@ -41,27 +42,42 @@ function ideaStatus(idea: Idea) {
   return 'Ready for discovery'
 }
 
-function StagePanel({ idea, product, busy, mutate, candidateBuild, autoBuild }: {
-  idea: Idea; product: Workspace; busy: boolean; candidateBuild: boolean; autoBuild: boolean; mutate: (action: Action) => Promise<Studio | undefined>
+function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, openSettings }: {
+  idea: Idea; product: Workspace; busy: boolean; candidateBuild: boolean; verifier?: Verifier; openSettings: () => void; mutate: Mutation
 }) {
   const prototype = idea.prototype
-  const [scopeDraft, setScopeDraft] = useState<{ digest: string; text: string }>()
-  const buildScope = scopeDraft && scopeDraft.digest === prototype?.digest ? scopeDraft.text : ''
+  const setupNeeded = verifier?.status === 'unconfigured' && !candidateBuild
+  const projectScope = Boolean(idea.candidateFingerprint)
   const [launch, setLaunch] = useState<Candidate>()
+  const [candidateProgress, setCandidateProgress] = useState<{ digest?: string; candidate?: Candidate }>()
+  const currentCandidate = candidateProgress?.digest === prototype?.digest ? candidateProgress?.candidate : undefined
   const [launchError, setLaunchError] = useState('')
-  const scope = buildScope.split('\n').map(path => path.trim()).filter(Boolean)
   const [reviewing, setReviewing] = useState(false)
   const [feedback, setFeedback] = useState('')
   const [revisionDraft, setRevisionDraft] = useState<{ digest: string; text: string }>()
   const discovery = idea.discovery
   const result = discovery?.result
   const stopped = idea.lifecycle === 'stopped'
+  const buildApproved = !stopped && prototype?.decision?.status === 'approved'
   const active = discovery?.status === 'running'
   const [selection, setSelection] = useState<Stage>()
   const release = product.releases?.filter(item => item.ideaIds?.includes(idea.id)).at(-1)
   const test = release && product.test?.releaseId === release.id ? product.test : undefined
   const deployed = release && product.environment?.current?.releaseId === release.id
-  const stage = selection ?? (deployed ? 'Deploy' : release ? 'Verify' : prototype ? 'Prototype' : discovery ? 'Discover' : 'Idea')
+  const candidateRunning = isCandidateRunning(currentCandidate)
+  const developing = candidateRunning && currentCandidate?.phase !== 'verifying'
+  const deployedBefore = Boolean(deployed || release && product.environment?.history.some(event =>
+    event.releaseId === release.id && event.outcome === 'healthy'))
+  const verifyEnabled = !developing && Boolean(release || currentCandidate?.phase === 'verifying' || currentCandidate?.status === 'passed')
+  const reviewEnabled = !candidateRunning && Boolean(release?.verification || currentCandidate?.status === 'passed')
+  const deployEnabled = Boolean(deployedBefore || release?.approval?.status === 'approved' ||
+    release && product.environment?.operation?.releaseId === release.id)
+  const unlocked: Partial<Record<Stage, boolean>> = {
+    Verify: verifyEnabled, Review: reviewEnabled, Deploy: deployEnabled, Operate: deployedBefore,
+    Maintain: false, Evolve: false,
+  }
+  const requestedStage = selection ?? (deployed ? 'Deploy' : release ? 'Verify' : buildApproved ? 'Build' : prototype ? 'Prototype' : discovery ? 'Discover' : 'Idea')
+  const stage = unlocked[requestedStage] === false ? developing || !verifyEnabled ? 'Build' : 'Verify' : requestedStage
   const [change, setChange] = useState<'stop' | 'rework'>()
   const [reason, setReason] = useState('')
   const [brief, setBrief] = useState(idea.description)
@@ -100,12 +116,15 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, autoBuild }: 
     <div className="stages studio-stages" aria-label="Delivery stages">
       {stages.map(item => {
         const complete = item === 'Idea' || item === 'Discover' && discovery?.status === 'passed' || item === 'Prototype' && prototype?.decision?.status === 'approved'
-          || item === 'Build' && Boolean(release) || item === 'Verify' && Boolean(release?.verification)
+          || item === 'Build' && Boolean(release || currentCandidate?.phase === 'verifying' || currentCandidate?.status === 'passed')
+          || item === 'Verify' && Boolean(release?.verification || currentCandidate?.status === 'passed')
           || item === 'Review' && release?.approval?.status === 'approved' || item === 'Deploy' && deployed
-        const running = item === 'Discover' && active
-        const Icon = complete ? Check : running ? Clock3 : Circle
+        const running = item === 'Discover' && active || item === 'Build' && developing ||
+          item === 'Verify' && candidateRunning && currentCandidate?.phase === 'verifying'
+        const Icon = running ? Clock3 : complete ? Check : Circle
         return <button key={item} className={'stage' + (stage === item ? ' current' : '')} aria-pressed={stage === item}
-          onClick={() => setSelection(item)}><Icon className={complete ? 'succeeded' : running ? 'awaiting_approval' : 'muted'} size={14} />{item}</button>
+          disabled={unlocked[item] === false}
+          onClick={() => setSelection(item)}><Icon className={running ? 'awaiting_approval' : complete ? 'succeeded' : 'muted'} size={14} />{item}</button>
       })}
     </div>
     <div className="studio-stage-body">
@@ -180,19 +199,23 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, autoBuild }: 
         </form>}
         {prototype && <>
           <p>Revision {prototype.revision} · {prototype.decision?.status ?? 'Awaiting review'}</p>
-          <a className="wp-link" href={prototypeUrl(prototype.digest)}>Open prototype <ArrowRight size={15} /></a>
+          {(prototype.test || prototype.decision || stopped) &&
+            <a className="wp-link" href={prototypeUrl(prototype.digest)}>Open prototype <ArrowRight size={15} /></a>}
+          {!prototype.test && !prototype.decision && !stopped &&
+            <p>Finish the walkthrough for this revision to enable approval.</p>}
           {prototype.test && <p>Walkthrough completed at {prototype.test.at}.{prototype.test.note && ` Note: ${prototype.test.note}`}</p>}
           {prototype.decision?.feedback && <p className="studio-note">{prototype.decision.feedback}</p>}
-          {!prototype.decision && !stopped && autoBuild && <label className="studio-form">Build scope (optional)
-            <textarea value={buildScope} onChange={event => setScopeDraft({ digest: prototype.digest, text: event.target.value })} placeholder="One repository-relative path per line" rows={3} />
-          </label>}
           {!prototype.decision && !stopped && <div className="actions">
             <button className="button" disabled={busy} onClick={() => setReviewing(true)}>Request changes</button>
-            <button className="button primary" disabled={busy || !prototype.test} onClick={async () => {
-              const build = autoBuild && scope.length ? scope : undefined
-              const result = await mutate({ action: 'decide-prototype', ideaId: idea.id, digest: prototype.digest, decision: 'approve', ...(build ? { buildScope: build } : {}) })
-              if (result && build) { setLaunch(result.candidate); setLaunchError(result.candidateError ?? ''); setSelection('Build') }
-            }}>{autoBuild && scope.length ? 'Approve prototype and build' : 'Approve prototype'}</button>
+            {prototype.test ? <button className="button primary" disabled={busy} onClick={async () => {
+              const result = await mutate({ action: 'decide-prototype', ideaId: idea.id, digest: prototype.digest, decision: 'approve' })
+              if (result) {
+                setLaunch(result.candidate)
+                setLaunchError(result.candidateError ?? '')
+                setSelection('Build')
+              }
+            }}>{projectScope ? 'Approve prototype and build' : 'Approve prototype'}</button>
+              : <a className="button primary" href={prototypeUrl(prototype.digest)}>Test prototype <ArrowRight size={15} /></a>}
           </div>}
           {reviewing && !prototype.decision && <form className="studio-form studio-decision" onSubmit={async event => {
             event.preventDefault()
@@ -205,10 +228,13 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, autoBuild }: 
       </div>}
       <div hidden={!['Build', 'Verify', 'Review'].includes(stage)}>
         {launchError && <p role="alert" className="error">{launchError}</p>}
-        <CandidatePanel initialCandidate={launch} key={idea.candidateFingerprint ?? prototype?.digest} ideaId={idea.id} approved={!stopped && prototype?.decision?.status === 'approved'}
-          prototypeFingerprint={idea.candidateFingerprint} busy={busy} mutate={mutate} configured={candidateBuild} />
+        <CandidatePanel initialCandidate={launch} key={idea.candidateFingerprint ?? prototype?.digest} ideaId={idea.id} approved={buildApproved}
+          prototypeFingerprint={idea.candidateFingerprint} busy={busy} mutate={mutate} configured={candidateBuild} setupNeeded={setupNeeded} projectScope={projectScope} openSettings={openSettings}
+          showVerification={stage === 'Verify'} verifierChecks={verifier?.checks}
+          onStatus={candidate => setCandidateProgress({ digest: prototype?.digest, candidate })}
+          onVerifying={() => { if (stage === 'Build') setSelection('Verify') }} />
       </div>
-      {['Build', 'Verify', 'Review', 'Deploy'].includes(stage) && <div className="studio-stage-section"><h3>{stage}</h3>
+      {(stage === 'Deploy' || release && ['Build', 'Verify', 'Review'].includes(stage)) && <div className="studio-stage-section"><h3>{stage}</h3>
         {release ? <>
           <p>Linked release {release.version} · <code>{release.revision}</code></p>
           {stage === 'Verify' && release.verification && <p>HTTP health verification recorded at {release.verification.at}.</p>}
@@ -218,8 +244,9 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, autoBuild }: 
         </> : <p>No release artifact is linked to this work item.</p>}
         <a className="wp-link" href={workspaceUrl(idea.productId) + '&view=Releases'}>Open test environments and releases <ArrowRight size={15} /></a>
       </div>}
-      {!['Idea', 'Discover', 'Prototype', 'Build', 'Verify', 'Review', 'Deploy'].includes(stage) && <div className="studio-stage-section">
-        <h3>{stage}</h3><p>{stopped ? 'This idea is stopped.' : 'No work has started at this stage.'}</p>
+      {stage === 'Operate' && <div className="studio-stage-section">
+        <h3>Operate</h3><p>{deployed ? 'This release is running in Local candidate.' : 'This release was previously deployed.'}</p>
+        <a className="wp-link" href={workspaceUrl(idea.productId) + '&view=Releases'}>Open environments <ArrowRight size={15} /></a>
       </div>}
       {!!idea.history?.length && <details className="studio-history"><summary>Idea history ({idea.history.length})</summary>
         <ul>{idea.history.map((entry, index) => <li key={index}>{entry.reason ?? 'Previous discovery run retained'}</li>)}</ul>
@@ -293,20 +320,18 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
     return () => { controller.abort(); clearTimeout(timer) }
   }, [updateNavigation, busy, setupRefresh])
 
-  async function mutate(action: Action) {
-    setBusy(true)
-    setError('')
+  async function mutate(action: Action, signal?: AbortSignal) {
+    if (!signal) { setBusy(true); setError('') }
     try {
-      const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action) })
+      const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action), signal })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || 'Workspace action failed.')
-      setStudio(data)
-      updateNavigation?.(data.products)
+      if (!signal) { setStudio(data); updateNavigation?.(data.products) }
       return data as Studio
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'Workspace action failed.')
+      if (!signal) setError(error instanceof Error ? error.message : 'Workspace action failed.')
     } finally {
-      setBusy(false)
+      if (!signal) setBusy(false)
     }
   }
 
@@ -476,7 +501,9 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
             </button>
           </li>)}</ul> : <p className="studio-empty">Submit your first idea to start discovery.</p>}
         </section>
-        {idea && <StagePanel key={idea.id} idea={idea} product={product} busy={busy} mutate={mutate} candidateBuild={Boolean(studio?.candidateBuild || studio?.verifierProfiles?.[product.id]?.status === 'approved')} autoBuild={Boolean(studio?.verifierProfiles?.[product.id]?.autoBuild)} />}
+        {idea && <StagePanel key={idea.id} idea={idea} product={product} busy={busy} mutate={mutate}
+          candidateBuild={Boolean(studio?.candidateBuild || verifierProfile?.status === 'approved')}
+          verifier={verifierProfile} openSettings={() => setView('Settings')} />}
       </div>
       </>}
     </>}

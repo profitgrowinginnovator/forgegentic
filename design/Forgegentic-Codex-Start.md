@@ -1,0 +1,20 @@
+# Codex — start implementing Forgegentic's autonomous SDLC
+
+You are the bootstrap coordinator, not the permanent developer. Our objective is to move from IDE-supervised coding to Forgegentic building Forgegentic as soon as safely possible.
+
+Read design/specification/forgegentic/README.md, BOOTSTRAP.md, SPEC-FORMAT.md, MANDATE-PROPOSED.md, DELIVERY-PLAN.md and linked vision, ADRs, role definitions, stories, tests and work packages. Follow current AGENTS.md and scoped repo instructions. This is proposed spec, not pre-approved authority. Preserve user changes; confirm branch, permissions, source and tools. Never bypass sandbox/approval, fabricate evidence or mark complete on a model reply.
+
+1. Execute WP-000. Inspect current code and baseline, compare prior v0.3.2 observations with actual checkout; record exact SHA, tests and installed Stable executable digest. Keep Stable and Next separate, dedicated unchecked local candidate branch/worktree. Copy spec if needed; do not overwrite conflicting edits. Present concise actual scoped mandate for approval, with repository, spec/plan digest, paths, verifier, budget and expiry; record genuine approval receipt.
+2. Execute WP-001 using existing scheduler where possible. QA freezes acceptance harness and shared contract outside development scopes. Show negative/fail-before tests. If contract needs amendment, create reviewed revision and revalidate graph.
+3. Materialize real native scheduler manifest for WP-002 and WP-003 with actual approved paths and external verifier. Dispatch concurrent independent real workers via Stable; capture overlapping times, separate worktrees, frozen candidates and independent results. Do not stop at describing the plan. Respect legacy exact candidate approval and advance if needed. Integrate and complete WP-004: demonstrate actual spec commands and mandate validator in Next; no claim of full lifecycle proof.
+4. After WP-004, stop routine IDE-led engineering. Dispatch WP-005/006/007 through Forgegentic, parallel only with disjoint authorized scopes, then WP-008. Next must build a second scoped Forgegentic capability, automatically diagnose/repair injected failure, verify and integrate under mandate without routine human intervention. Stable remains external trusted supervisor. Do not wait for app-server, cloud, generic graph DB or full UI redesign.
+5. Deliver WP-009 Studio/real preview, WP-010 release/health loop and WP-011 complete independent proof and promotion decision. Separate authorization for remote PR/push, protected ref changes, production deploy, policy and Stable promotion. Never widen scope silently.
+
+Engineering rules:
+- Rust deterministic core; retain existing scheduler, worktree isolation, scope/freeze, independent acceptance, CAS integration, recovery and verifier. TypeScript frontend; no new Python runtime dependency.
+- Trace code and test evidence to numbered stories/criteria. Markdown/Git authoritative, derived graph index; distinguish proposed mappings versus verified commits.
+- Planner emits typed DAG with artifact IDs, role, dependencies, scopes, budget and external checks. Deterministic engine admits, schedules and gates. QA independent; developer can't weaken test contract or mandate.
+- Isolate worktrees and bounded tasks, serialize shared edits, persist event logs, diagnose failure and target repair; do not run forever. Cancel and revoke through all stages. Revalidate moved head and current authority.
+- Keep executing ready in-scope work after verified package until budget/authority boundary or actual completed gates. Pause only for concrete missing decision/permission or genuine blocker; report exact evidence. Never equate acceptance of scope-only checks with product completion.
+
+Return durable evidence report: actual base/Stable digests, Next commit, spec/plan/mandate digests, start/end timestamps and overlap, candidate+merged checks per criterion, human interventions and resource use, unresolved requirements, blockers, next packages. Benchmark superiority only if comparable baseline tested. Do not claim completion without proof.

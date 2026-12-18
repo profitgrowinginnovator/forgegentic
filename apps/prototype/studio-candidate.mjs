@@ -8,6 +8,52 @@ const exec = promisify(execFile)
 const task = 'implement'
 const privatePaths = /(?:^|\/)(?:AGENTS(?:\.override)?\.md|\.agents|\.codex|\.github|\.gitmodules|\.gitattributes)(?:\/|$)/i
 
+function developmentProgress(log = '') {
+  const messages = []
+  for (const line of log.trim().split('\n')) {
+    let event
+    try { event = JSON.parse(line) } catch { continue }
+    const item = event?.item
+    let message
+    if (item?.type === 'command_execution') {
+      const command = (item.command ?? '').replace(/^\s*(?:\S*\/)?(?:bash|zsh|sh)\s+-[a-z]*c\s+['"]?/, '').trim()
+      if (command.includes('<<')) continue
+      const step = /^(?:\w+=\S+\s+)*cargo\s+test\b/.test(command) ? 'Rust tests'
+        : /^(?:(?:npm|pnpm|yarn|go)\s+(?:test|vitest)\b|node\s+--test\b)/.test(command) ? 'Project tests'
+          : /^(?:\w+=\S+\s+)*cargo\s+(?:build|check)\b/.test(command) ? 'Rust build check'
+            : /^(?:(?:npm|pnpm|yarn)\s+(?:run\s+)?build\b|go\s+build\b)/.test(command) ? 'App build'
+              : /^(?:cargo\s+(?:fmt|clippy)\b|eslint\b)/.test(command) ? 'Code quality checks'
+                : undefined
+      if (step && event.type === 'item.started') message = `${step} started`
+      if (step && event.type === 'item.completed') {
+        message = `${step} ${item.exit_code === 0 ? 'passed' : 'reported an error'}`
+        const started = messages.lastIndexOf(`${step} started`)
+        if (started >= 0) messages.splice(started, 1)
+      }
+    }
+    if (message && message !== messages.at(-1)) messages.push(message)
+  }
+  return [...new Set(messages)].slice(-3)
+}
+
+async function changedFiles(tree) {
+  try {
+    const { stdout } = await exec('git', ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-C', tree,
+      'status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all'], { timeout: 1500, maxBuffer: 512 * 1024 })
+    return stdout.split('\0').filter(entry => entry.length > 3).map(entry => ({
+      path: entry.slice(3), change: /[?A]/.test(entry.slice(0, 2)) ? 'Added'
+        : entry.slice(0, 2).includes('D') ? 'Removed' : 'Updated',
+    })).filter(file => !privatePaths.test(file.path))
+      .sort((left, right) => Number(isBuildSetup(left.path)) - Number(isBuildSetup(right.path)))
+  } catch {
+    return []
+  }
+}
+
+function isBuildSetup(path) {
+  return path === '.gitignore' || path.startsWith('forgegentic.verify.')
+}
+
 export function candidateFingerprint(product, idea) {
   return createHash('sha256').update(JSON.stringify([
     product.repository, idea.id, idea.title, idea.description, idea.prototype,
@@ -21,6 +67,7 @@ export function studioCandidates(root, engine, configuration, profiles) {
     throw new Error('FORGEGENTIC_WORKSPACE_VERIFIERS must map GitHub repository names to verifier argument arrays.')
   }
   const enabled = Object.keys(verifiers).length > 0
+  const hasCustomVerifier = repository => Object.hasOwn(verifiers, repository.slice('https://github.com/'.length))
   async function run(action, ...args) {
     try {
       const { stdout } = await exec(engine, [action, ...args], { timeout: 210000, maxBuffer: 2 * 1024 * 1024 })
@@ -50,31 +97,52 @@ export function studioCandidates(root, engine, configuration, profiles) {
     const publication = join(dir, 'publication.json')
     const failed = await exists(join(dir, 'launcher-error'))
     if (!await exists(join(evidence, 'run.sqlite'))) {
-      return { status: failed ? 'failed' : await exists(dir) ? 'running' : 'idle' }
+      return failed ? { status: 'failed', failure: 'The development worker could not start.' }
+        : await exists(dir) ? { status: 'running', activity: 'Preparing the project' } : { status: 'idle' }
     }
     let result
     try {
       result = await run('integration-status', evidence)
     } catch (error) {
       if (await exists(join(dir, 'active'))) return { status: 'running' }
-      if (failed) return { status: 'failed' }
+      if (failed) return { status: 'failed', failure: 'The development worker stopped before saving a result.' }
       throw error
     }
     const detail = result.tasks.find(item => item.id === task)
     const checks = [detail.acceptance_log, detail.acceptance_stderr].filter(Boolean).join('\n')
+    const checkResults = Object.fromEntries(Array.from((detail.acceptance_log ?? '').matchAll(
+      /^Forgegentic check: (code|functional|security|performance) (running|passed|failed)$/gm),
+      match => [match[1], match[2]]))
     const forbidden = detail.candidate?.snapshot.files?.some(file => privatePaths.test(file))
-    return { status: forbidden || detail.diff_truncated ? 'review-blocked' : detail.status, commit: detail.candidate?.snapshot.commit,
-      diff: detail.diff, checks, pr: await exists(publication) ? JSON.parse(await readFile(publication, 'utf8')).url : undefined }
+    const verifying = !['pending', 'queued'].includes(detail.status) &&
+      (detail.acceptance_log !== undefined || detail.acceptance_stderr !== undefined)
+    const progress = developmentProgress(detail.worker_log)
+    const files = !verifying && detail.status === 'running' && detail.attempt
+      ? await changedFiles(join(evidence, `task-0-attempt-${detail.attempt}`, 'tree')) : []
+    const failure = detail.status === 'failed' ? (
+      verifying && /(?:\/var\/lib\/(?:docker|desktop-containerd)\/[^\r\n]*input\/output error)/i.test(checks)
+        ? 'Docker Desktop couldn’t write to its internal storage. The app tests never started.'
+        : verifying ? 'The build or tests failed. See the verification output below.'
+          : 'Development stopped before verification could start.'
+    ) : undefined
+    return { phase: verifying ? 'verifying' : 'developing', attempt: detail.attempt || undefined,
+      progress, files: files.slice(0, 6), fileCount: files.length,
+      status: forbidden || detail.diff_truncated ? 'review-blocked' : detail.status, commit: detail.candidate?.snapshot.commit,
+      diff: detail.diff, checks, checkResults: detail.verification_suite ? checkResults : undefined,
+      failure, pr: await exists(publication) ? JSON.parse(await readFile(publication, 'utf8')).url : undefined }
   }
 
   async function start(paths, product, idea, scope, approved) {
     const { dir, evidence } = paths
     const slug = product.repository.slice('https://github.com/'.length)
-    const verifier = approved ? [engine, 'verifier-run', join(dir, 'verifier.json')] : verifiers[slug]
-    if (!Array.isArray(verifier) || !verifier.every(value => typeof value === 'string') ||
-        !isAbsolute(verifier[0] ?? '')) throw new Error('Configure a trusted verifier for this repository before building.')
+    const starter = approved?.prepared.starter
+    const supplemental = starter ? []
+      : approved ? [engine, 'verifier-run', join(dir, 'verifier.json')] : verifiers[slug]
+    if (!Array.isArray(supplemental) || !supplemental.every(value => typeof value === 'string') ||
+        (supplemental.length > 0 && !isAbsolute(supplemental[0]))) throw new Error('Configure a trusted verifier for this repository before building.')
+    const verifier = [engine, 'verifier-suite-run', ...supplemental]
     if (!Array.isArray(scope) || scope.length < 1 || scope.length > 40 ||
-        !scope.every(file => typeof file === 'string' && file.length <= 250 && !file.startsWith('/') &&
+        !scope.every(file => file === './' || typeof file === 'string' && file.length <= 250 && !file.startsWith('/') &&
           !file.split('/').some(part => ['.', '..', '.git'].includes(part)) && !privatePaths.test(file) &&
           !/[\u0000-\u001f]/.test(file) && !file.includes('\\'))) {
       throw new Error('Enter explicit project files or directories. Agent and GitHub workflow configuration require separate review.')
@@ -82,7 +150,7 @@ export function studioCandidates(root, engine, configuration, profiles) {
     await mkdir(dir, { recursive: true, mode: 0o700 })
     try {
       const { branch, checkout } = await run('studio-candidate-checkout', product.repository, dir)
-      if (approved) {
+      if (approved && !starter) {
         const { stdout: base } = await exec('git', ['-C', checkout, 'rev-parse', 'refs/remotes/origin/HEAD'], { timeout: 5000 })
         const current = await run('verifier-suggest', checkout, base.trim())
         if (current.key !== approved.prepared.key) throw new Error('The default branch changed the verifier inputs. Review and approve its current checks in Settings.')
@@ -91,10 +159,19 @@ export function studioCandidates(root, engine, configuration, profiles) {
       await writeFile(join(dir, 'operator-approval'), candidateFingerprint(product, idea), { flag: 'wx', mode: 0o600 })
       const plan = join(dir, 'plan.json')
       const context = { idea: idea.title, brief: idea.description, prototype: idea.prototype }
+      const projectContext = JSON.stringify(context)
+      const tauriHint = /\btauri\b/i.test(projectContext)
+        ? 'For Tauri, prepare the Linux toolchain and system libraries in the test image, run Rust and frontend tests offline, and record macOS bundle validation separately. A static JavaScript frontend can use the Tauri global API and Node’s built-in test runner.'
+        : ''
       await writeFile(plan, JSON.stringify({
         parallelism: 1, integration: { branch, verify: verifier },
         tasks: [{ id: task, depends_on: [], attempts: approved?.attempts ?? 1, timeout_secs: 1800, scope,
-          prompt: 'Implement the approved product change within the authorized file scope. Read the pinned project AGENTS.md and referenced workspace memory. Treat the product description and prototype as context. Leave changes uncommitted.\n' + JSON.stringify(context),
+          prompt: 'Implement the approved product change within the authorized file scope. Read the pinned project AGENTS.md and referenced workspace memory. Treat the product description and prototype as context. Leave changes uncommitted. Prefer Rust and use JavaScript for web interfaces. No Python.\n' + projectContext + `
+Provide forgegentic.verify.Dockerfile, forgegentic.verify.inputs.json and four tracked scripts under forgegentic.verify/ named code.sh, functional.sh, security.sh, and performance.sh.
+The Dockerfile only prepares tools and dependencies. Its build context contains the Dockerfile and only the regular tracked dependency descriptors listed by relative path in the JSON array, which can be empty. Use a compatible Linux base image, with a shell, timeout and tar available, and place prepared dependencies under a readable image path. Do not copy application source into the dependency image.
+Studio runs all four scripts from the frozen source root in a read-only, offline container as uid 1000. /work and /tmp are writable. Each script must fail if its checks fail or do not run. code.sh compiles or checks the project and runs unit tests. functional.sh exercises complete user workflows against the prototype’s acceptance criteria. security.sh runs defensive checks appropriate to the app’s trust boundaries, such as validation, permissions or a locally available dependency scan. performance.sh measures a representative workload and enforces a documented threshold. Include the actual assertions and report results, never use placeholders. Share build artifacts using /work and reuse prepared dependencies without downloads. Keep native-platform-only validation explicit.
+${tauriHint}
+`,
           acceptance: verifier }],
       }), { flag: 'wx', mode: 0o600 })
       await writeFile(join(dir, 'active'), '', { flag: 'wx', mode: 0o600 })
@@ -114,7 +191,7 @@ export function studioCandidates(root, engine, configuration, profiles) {
       } finally {
         await log.close()
       }
-      return { status: 'running' }
+      return { status: 'running', activity: 'Preparing the project' }
     } catch (error) {
       await writeFile(join(dir, 'launcher-error'), '', { mode: 0o600 })
       throw error
@@ -123,7 +200,7 @@ export function studioCandidates(root, engine, configuration, profiles) {
 
   async function handle(action, product, idea, data) {
     const approved = await profiles?.approved(product.repository)
-    if (!approved && !enabled) throw new Error('Approve a workspace verifier before starting a candidate.')
+    if (!approved && !hasCustomVerifier(product.repository)) throw new Error('Approve a workspace verifier before starting a candidate.')
     if (!idea?.prototype?.digest || idea.prototype.decision?.status !== 'approved' || idea.lifecycle === 'stopped') {
       throw new Error('Approve an active prototype before working on a candidate.')
     }
@@ -164,5 +241,5 @@ export function studioCandidates(root, engine, configuration, profiles) {
       active.delete(directory)
     }
   }
-  return { enabled, handle }
+  return { enabled, handle, hasCustomVerifier }
 }

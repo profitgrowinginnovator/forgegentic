@@ -1,0 +1,3647 @@
+{
+  "schema_version": 1,
+  "generated_from": "Markdown front matter, rebuildable not authority",
+  "nodes": [
+    {
+      "id": "ADR-001",
+      "path": "architecture/ADR-001-specification-source-of-truth.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "ADR-001",
+        "type": "architecture_decision",
+        "title": "Git-versioned specifications, derived graph",
+        "revision": 1,
+        "status": "proposed",
+        "addresses": [
+          "US-001",
+          "US-002",
+          "US-003"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "86d66f8c6f8c5ddeaf565c2c92b1fda90d4bc5cf49832763f0268a63269843d3"
+    },
+    {
+      "id": "ADR-002",
+      "path": "architecture/ADR-002-deterministic-control.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "ADR-002",
+        "type": "architecture_decision",
+        "title": "Deterministic control plane, bounded roles",
+        "revision": 1,
+        "status": "proposed",
+        "addresses": [
+          "US-004",
+          "US-005",
+          "US-006",
+          "US-007",
+          "US-008",
+          "US-009"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "97acfe3b3e70a5e964af2b0a0af5095229e074735ae0d04b09ed3ad858b68a43"
+    },
+    {
+      "id": "ADR-003",
+      "path": "architecture/ADR-003-independent-verification.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "ADR-003",
+        "type": "architecture_decision",
+        "title": "Acceptance tests outside developer authority",
+        "revision": 1,
+        "status": "proposed",
+        "addresses": [
+          "US-003",
+          "US-010",
+          "US-011",
+          "US-012"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "81f77b7a7adff09425bbae1fd57871c70a33ede16e1362b1494bbe28ba85a013"
+    },
+    {
+      "id": "ADR-004",
+      "path": "architecture/ADR-004-mandate-and-publication.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "ADR-004",
+        "type": "architecture_decision",
+        "title": "Standing mandate plus serialized integration",
+        "revision": 1,
+        "status": "proposed",
+        "addresses": [
+          "US-013",
+          "US-014",
+          "US-019"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "de739b8c137d5d9cd857d7c7050f210e09accbe241fa91494f517336018634ca"
+    },
+    {
+      "id": "ADR-005",
+      "path": "architecture/ADR-005-stable-next.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "ADR-005",
+        "type": "architecture_decision",
+        "title": "Separate Stable from Next",
+        "revision": 1,
+        "status": "proposed",
+        "addresses": [
+          "US-019",
+          "US-020"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "59d65b71bd459c80e4ed798b371062fd8d6720b0b64e9bcbabf71411ce262398"
+    },
+    {
+      "id": "ADR-006",
+      "path": "architecture/ADR-006-event-and-state.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "ADR-006",
+        "type": "architecture_decision",
+        "title": "One authoritative delivery state and audit trail",
+        "revision": 1,
+        "status": "proposed",
+        "addresses": [
+          "US-006",
+          "US-007",
+          "US-009",
+          "US-016"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "df526363d9402dfc5fb690973095cec2daf6cd3142cdf3259b75f85da7bc922b"
+    },
+    {
+      "id": "ADR-007",
+      "path": "architecture/ADR-007-stack-profiles.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "ADR-007",
+        "type": "architecture_decision",
+        "title": "Stack-specific preview, verification and release",
+        "revision": 1,
+        "status": "proposed",
+        "addresses": [
+          "US-010",
+          "US-011",
+          "US-015",
+          "US-017",
+          "US-018"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "f6b7d8a3218e207becd3d0c4ca9f056f017437aae54b760016b818043d8111a3"
+    },
+    {
+      "id": "ADR-008",
+      "path": "architecture/ADR-008-incremental-migration.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "ADR-008",
+        "type": "architecture_decision",
+        "title": "Incremental migration from the existing repository",
+        "revision": 1,
+        "status": "proposed",
+        "addresses": [
+          "US-006",
+          "US-008",
+          "US-013",
+          "US-014",
+          "US-019",
+          "US-020"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "bb0f49a0ca17bc41af163e8097c5fc6d53b4b2740170d5a1e3cee20d6a99eade"
+    },
+    {
+      "id": "COMP-001",
+      "path": "components/COMP-001-specification.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "COMP-001",
+        "type": "component",
+        "title": "Specification graph",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "VIS-001"
+      },
+      "sha256": "c73dcb6ba6e9c9c33c4595c20571aad06e63189a92f68295e8bc3d6100f02189"
+    },
+    {
+      "id": "COMP-002",
+      "path": "components/COMP-002-planning.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "COMP-002",
+        "type": "component",
+        "title": "Planning and role registry",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "VIS-001"
+      },
+      "sha256": "086caee12de84c78bfb852894a603fc4f350f2a708459fe1790c459c8e679819"
+    },
+    {
+      "id": "COMP-003",
+      "path": "components/COMP-003-runtime.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "COMP-003",
+        "type": "component",
+        "title": "Delivery runtime and scheduler",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "VIS-001"
+      },
+      "sha256": "d24f2de103df276650c6a8c2153f203b8d091f071a26fd53d4b4bd54256baee5"
+    },
+    {
+      "id": "COMP-004",
+      "path": "components/COMP-004-agent-adapter.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "COMP-004",
+        "type": "component",
+        "title": "Agent adapter and event collection",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "VIS-001"
+      },
+      "sha256": "c48a14942969d6431005d0de91764f7f65afa8b4603fccb211fd091077092d72"
+    },
+    {
+      "id": "COMP-005",
+      "path": "components/COMP-005-verification.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "COMP-005",
+        "type": "component",
+        "title": "Verification and evidence",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "VIS-001"
+      },
+      "sha256": "c3e18cf8393e7e73b4d2c572e818411096eef6bc3f7566f279105863c2b9a3dd"
+    },
+    {
+      "id": "COMP-006",
+      "path": "components/COMP-006-authority.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "COMP-006",
+        "type": "component",
+        "title": "Mandates and policy",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "VIS-001"
+      },
+      "sha256": "24d751cc4ebdbb6cf7bd10a394e6e13f2250ab239b01da5fd9b0feaae392c303"
+    },
+    {
+      "id": "COMP-007",
+      "path": "components/COMP-007-integration.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "COMP-007",
+        "type": "component",
+        "title": "Integration and publication",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "VIS-001"
+      },
+      "sha256": "27def4c35808f61a7a93c2d738918919c1d963c5bf1970549d1a032bc5a70ce6"
+    },
+    {
+      "id": "COMP-008",
+      "path": "components/COMP-008-studio.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "COMP-008",
+        "type": "component",
+        "title": "Studio and preview",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "VIS-001"
+      },
+      "sha256": "71f6ef029cc7f7246615710dbbb2b7d1bbac43a1c0120c551551cf8d2fb95b43"
+    },
+    {
+      "id": "COMP-009",
+      "path": "components/COMP-009-release.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "COMP-009",
+        "type": "component",
+        "title": "Release and incident provider",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "VIS-001"
+      },
+      "sha256": "b661e15e95fcf26af2ffe3a970dc0bdf2465075f68be5193dc2270e341fdff40"
+    },
+    {
+      "id": "COMP-010",
+      "path": "components/COMP-010-bootstrap.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "COMP-010",
+        "type": "component",
+        "title": "Self-build and evaluation",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "VIS-001"
+      },
+      "sha256": "4083e1892db0b055c25d25c4723b740f8041527345cd78236b265b30b29d3258"
+    },
+    {
+      "id": "EP-001",
+      "path": "epics/EP-001-living-specification.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "EP-001",
+        "type": "epic",
+        "title": "Living specification and impact analysis",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "VIS-001",
+        "priority": "P0"
+      },
+      "sha256": "ddef9164cb7914ca92e4e0aa93073cbd5d5683a9725b82d62b8a32d1052ff1da"
+    },
+    {
+      "id": "EP-002",
+      "path": "epics/EP-002-agent-team.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "EP-002",
+        "type": "epic",
+        "title": "Agent team and engineering planning",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "VIS-001",
+        "priority": "P0"
+      },
+      "sha256": "e536a754a8ef2d208e19db7bf2973a8fa12e4657344d2abd5e1a64143d1e8b29"
+    },
+    {
+      "id": "EP-003",
+      "path": "epics/EP-003-delivery-runtime.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "EP-003",
+        "type": "epic",
+        "title": "Persistent delivery runtime",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "VIS-001",
+        "priority": "P0"
+      },
+      "sha256": "7a628901715e8cc7b53b48fe1249062d0d97f0b867263bbfa22f9fbcdc05b843"
+    },
+    {
+      "id": "EP-004",
+      "path": "epics/EP-004-evidence-and-quality.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "EP-004",
+        "type": "epic",
+        "title": "Independent evidence and repair",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "VIS-001",
+        "priority": "P0"
+      },
+      "sha256": "f1c6a53a68d2f7f40a97662685d455bdbccf92ba2096ad83e72fedc234f19746"
+    },
+    {
+      "id": "EP-005",
+      "path": "epics/EP-005-mandate-integration.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "EP-005",
+        "type": "epic",
+        "title": "Mandate-based integration and Git publication",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "VIS-001",
+        "priority": "P0"
+      },
+      "sha256": "b53269c72e29f2a9732be76382ebdc1ee2eaca8b2398e9d900376de45b8ab557"
+    },
+    {
+      "id": "EP-006",
+      "path": "epics/EP-006-studio-and-design.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "EP-006",
+        "type": "epic",
+        "title": "Product experience and design",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "VIS-001",
+        "priority": "P1"
+      },
+      "sha256": "5d12076aaccbde20d5d3824c0ce1893157b7e2e2dda6367bf223729a969d07e7"
+    },
+    {
+      "id": "EP-007",
+      "path": "epics/EP-007-releases-and-operations.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "EP-007",
+        "type": "epic",
+        "title": "Build, deploy and operate",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "VIS-001",
+        "priority": "P1"
+      },
+      "sha256": "32d7e7bf0f86e786ef7b3d6fbfcedfe6569a3aa3e02488e8477418f875f758c9"
+    },
+    {
+      "id": "EP-008",
+      "path": "epics/EP-008-self-hosting.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "EP-008",
+        "type": "epic",
+        "title": "Forgegentic builds Forgegentic",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "VIS-001",
+        "priority": "P0"
+      },
+      "sha256": "2b859ec8c7ab5f1b01febf62c8a6948e915848fa943be6a39b8c7323d95f2dfa"
+    },
+    {
+      "id": "ROLE-ARCH",
+      "path": "agents/ROLE-ARCH-architect.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "ROLE-ARCH",
+        "type": "agent_role",
+        "title": "Solution architect",
+        "revision": 1,
+        "status": "proposed",
+        "priority": "P0"
+      },
+      "sha256": "5f1e3fa1538264ca60311641c4d3d72ed2ebefd433a39ee0aa2a10a862e1fb99"
+    },
+    {
+      "id": "ROLE-DEV",
+      "path": "agents/ROLE-DEV-developer.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "ROLE-DEV",
+        "type": "agent_role",
+        "title": "Implementation specialist",
+        "revision": 1,
+        "status": "proposed",
+        "priority": "P0"
+      },
+      "sha256": "b8277c72d97faf8340bcf83a3bbdf950f036808f89e744baa7e6cf70416bb84b"
+    },
+    {
+      "id": "ROLE-DIAG",
+      "path": "agents/ROLE-DIAG-diagnostician.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "ROLE-DIAG",
+        "type": "agent_role",
+        "title": "Failure diagnostician",
+        "revision": 1,
+        "status": "proposed",
+        "priority": "P0"
+      },
+      "sha256": "980ee3b205f103ae6af2166bd43820165f20b553f8f68782c70a4d7d42f5a031"
+    },
+    {
+      "id": "ROLE-INTEG",
+      "path": "agents/ROLE-INTEG-integration-engineer.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "ROLE-INTEG",
+        "type": "agent_role",
+        "title": "Integration specialist",
+        "revision": 1,
+        "status": "proposed",
+        "priority": "P0"
+      },
+      "sha256": "5bbe03b43fb66f1f5b3def93ea2a642898e48f5f30451c2eedafe764e34ecebb"
+    },
+    {
+      "id": "ROLE-OPS",
+      "path": "agents/ROLE-OPS-devops.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "ROLE-OPS",
+        "type": "agent_role",
+        "title": "Release and operations specialist",
+        "revision": 1,
+        "status": "proposed",
+        "priority": "P0"
+      },
+      "sha256": "a71d779359bb3373fe82762e0558a288dd6dc701d434b55f021609389b4b5b13"
+    },
+    {
+      "id": "ROLE-PLAN",
+      "path": "agents/ROLE-PLAN-planner.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "ROLE-PLAN",
+        "type": "agent_role",
+        "title": "Engineering planner",
+        "revision": 1,
+        "status": "proposed",
+        "priority": "P0"
+      },
+      "sha256": "97395cb0bb786067ab09588241d908ea9222a8ed5907a07d2463eac0dbea5a92"
+    },
+    {
+      "id": "ROLE-PM",
+      "path": "agents/ROLE-PM-product-manager.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "ROLE-PM",
+        "type": "agent_role",
+        "title": "Product manager",
+        "revision": 1,
+        "status": "proposed",
+        "priority": "P0"
+      },
+      "sha256": "73af248a9333c8cb809406298f7824b6f0c95de509b4b6e9b7f772c454e17279"
+    },
+    {
+      "id": "ROLE-QA",
+      "path": "agents/ROLE-QA-qa.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "ROLE-QA",
+        "type": "agent_role",
+        "title": "Independent QA",
+        "revision": 1,
+        "status": "proposed",
+        "priority": "P0"
+      },
+      "sha256": "154598e8bc19e6b21f495dbbc9e4bd5b666b41219916bb2ba89581f77ae9ed60"
+    },
+    {
+      "id": "ROLE-REVIEW",
+      "path": "agents/ROLE-REVIEW-reviewer.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "ROLE-REVIEW",
+        "type": "agent_role",
+        "title": "Independent reviewer",
+        "revision": 1,
+        "status": "proposed",
+        "priority": "P0"
+      },
+      "sha256": "abf6561c0cbc666299bf10aa9793e81e61943b4209cc43b5139e42d7d47a67fc"
+    },
+    {
+      "id": "ROLE-UX",
+      "path": "agents/ROLE-UX-ux-designer.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "ROLE-UX",
+        "type": "agent_role",
+        "title": "UX designer",
+        "revision": 1,
+        "status": "proposed",
+        "priority": "P0"
+      },
+      "sha256": "bd06bf2e7440c1fbe6523a39f4847cafa7f3c684273233d3adae5392a6c7ae85"
+    },
+    {
+      "id": "TC-001",
+      "path": "test-cases/TC-001-artifact-format.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "TC-001",
+        "type": "test_case",
+        "title": "Acceptance: Versioned specification artifacts",
+        "revision": 1,
+        "status": "proposed",
+        "verifies": [
+          "US-001"
+        ],
+        "criteria": [
+          "AC-001-01",
+          "AC-001-02"
+        ],
+        "components": [
+          "COMP-001"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "9cc0efb3fd054369adee93e5bda6b338c8f8b8187d171cf3151778bc79642ba7"
+    },
+    {
+      "id": "TC-002",
+      "path": "test-cases/TC-002-dependency-graph.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "TC-002",
+        "type": "test_case",
+        "title": "Acceptance: Queryable traceability graph",
+        "revision": 1,
+        "status": "proposed",
+        "verifies": [
+          "US-002"
+        ],
+        "criteria": [
+          "AC-002-01",
+          "AC-002-02"
+        ],
+        "components": [
+          "COMP-001"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "4cd22733f268fb41a55bb5aab27fb1fd9ce76c8fc45800c3d876e8014bf4b4f5"
+    },
+    {
+      "id": "TC-003",
+      "path": "test-cases/TC-003-implementation-trace.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "TC-003",
+        "type": "test_case",
+        "title": "Acceptance: Code and test traceability",
+        "revision": 1,
+        "status": "proposed",
+        "verifies": [
+          "US-003"
+        ],
+        "criteria": [
+          "AC-003-01",
+          "AC-003-02"
+        ],
+        "components": [
+          "COMP-001",
+          "COMP-005"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "f20228d1d5c1c5cd222ef795f98cf943a3d33aad929048a4458ac36afbfa72cc"
+    },
+    {
+      "id": "TC-004",
+      "path": "test-cases/TC-004-change-planning.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "TC-004",
+        "type": "test_case",
+        "title": "Acceptance: Change-driven plan generation",
+        "revision": 1,
+        "status": "proposed",
+        "verifies": [
+          "US-004"
+        ],
+        "criteria": [
+          "AC-004-01",
+          "AC-004-02"
+        ],
+        "components": [
+          "COMP-001",
+          "COMP-002",
+          "COMP-006"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "b742254b303a3239dcf6a3054124e3ce492b63a9eed4302a1df58bf75d14da62"
+    },
+    {
+      "id": "TC-005",
+      "path": "test-cases/TC-005-role-agents.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "TC-005",
+        "type": "test_case",
+        "title": "Acceptance: Specialised engineering team",
+        "revision": 1,
+        "status": "proposed",
+        "verifies": [
+          "US-005"
+        ],
+        "criteria": [
+          "AC-005-01",
+          "AC-005-02"
+        ],
+        "components": [
+          "COMP-002",
+          "COMP-003",
+          "COMP-004",
+          "COMP-005"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "4c7ca9bab9cd525de41d2317fb1e57e970d88fa1826be02ddf8ffbc3e04ba76f"
+    },
+    {
+      "id": "TC-006",
+      "path": "test-cases/TC-006-event-scheduling.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "TC-006",
+        "type": "test_case",
+        "title": "Acceptance: Event-driven bounded scheduling",
+        "revision": 1,
+        "status": "proposed",
+        "verifies": [
+          "US-006"
+        ],
+        "criteria": [
+          "AC-006-01",
+          "AC-006-02"
+        ],
+        "components": [
+          "COMP-003",
+          "COMP-007"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "a1df2c76c0d05b0a5797b0ebf936f8f996ab27b93cb0510e61985f5db7caf3b8"
+    },
+    {
+      "id": "TC-007",
+      "path": "test-cases/TC-007-persistent-runtime.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "TC-007",
+        "type": "test_case",
+        "title": "Acceptance: Durable lifecycle and no IDE dependency",
+        "revision": 1,
+        "status": "proposed",
+        "verifies": [
+          "US-007"
+        ],
+        "criteria": [
+          "AC-007-01",
+          "AC-007-02"
+        ],
+        "components": [
+          "COMP-003",
+          "COMP-008"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "3fd0aff993751b5c7e5c4cda583f7427ec04dd32da8c96b4d6c93de9f6a97a9b"
+    },
+    {
+      "id": "TC-008",
+      "path": "test-cases/TC-008-agent-adapter.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "TC-008",
+        "type": "test_case",
+        "title": "Acceptance: Interchangeable Codex execution adapter",
+        "revision": 1,
+        "status": "proposed",
+        "verifies": [
+          "US-008"
+        ],
+        "criteria": [
+          "AC-008-01",
+          "AC-008-02"
+        ],
+        "components": [
+          "COMP-004",
+          "COMP-003"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "65970df52ddc42c2b13cd4ebee37672bd60768f3666c19cf52f79ac3a26e09aa"
+    },
+    {
+      "id": "TC-009",
+      "path": "test-cases/TC-009-cancellation.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "TC-009",
+        "type": "test_case",
+        "title": "Acceptance: End-to-end cancellation and budgets",
+        "revision": 1,
+        "status": "proposed",
+        "verifies": [
+          "US-009"
+        ],
+        "criteria": [
+          "AC-009-01",
+          "AC-009-02"
+        ],
+        "components": [
+          "COMP-003",
+          "COMP-004",
+          "COMP-006",
+          "COMP-007",
+          "COMP-009"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "6c32edb7502aa676ec282ac11f6d508acf87dc036a2d21d843470d8aa3d5934a"
+    },
+    {
+      "id": "TC-010",
+      "path": "test-cases/TC-010-test-contract.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "TC-010",
+        "type": "test_case",
+        "title": "Acceptance: Independent acceptance contracts",
+        "revision": 1,
+        "status": "proposed",
+        "verifies": [
+          "US-010"
+        ],
+        "criteria": [
+          "AC-010-01",
+          "AC-010-02"
+        ],
+        "components": [
+          "COMP-005",
+          "COMP-001",
+          "COMP-006"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "ec7df2cf236789f53778c4bebfc5cff400541a0252febe277a2ccd2b8c03a8b7"
+    },
+    {
+      "id": "TC-011",
+      "path": "test-cases/TC-011-evidence-gates.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "TC-011",
+        "type": "test_case",
+        "title": "Acceptance: Evidence-based acceptance and coverage",
+        "revision": 1,
+        "status": "proposed",
+        "verifies": [
+          "US-011"
+        ],
+        "criteria": [
+          "AC-011-01",
+          "AC-011-02"
+        ],
+        "components": [
+          "COMP-005",
+          "COMP-007"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "4f80a658346290ef1602328b08d8fb6a66927b70d935c800285305055f2d443d"
+    },
+    {
+      "id": "TC-012",
+      "path": "test-cases/TC-012-intelligent-repair.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "TC-012",
+        "type": "test_case",
+        "title": "Acceptance: Diagnostic repair loop",
+        "revision": 1,
+        "status": "proposed",
+        "verifies": [
+          "US-012"
+        ],
+        "criteria": [
+          "AC-012-01",
+          "AC-012-02"
+        ],
+        "components": [
+          "COMP-002",
+          "COMP-003",
+          "COMP-004",
+          "COMP-005",
+          "COMP-007"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "0cb5591ecc0a3b1d35b902a2bb2b947f7c57a0cfb272a60c341951fe1114ef81"
+    },
+    {
+      "id": "TC-013",
+      "path": "test-cases/TC-013-standing-mandate.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "TC-013",
+        "type": "test_case",
+        "title": "Acceptance: Scoped engineering mandate",
+        "revision": 1,
+        "status": "proposed",
+        "verifies": [
+          "US-013"
+        ],
+        "criteria": [
+          "AC-013-01",
+          "AC-013-02"
+        ],
+        "components": [
+          "COMP-006",
+          "COMP-003",
+          "COMP-007"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "c57ddad6894c0a28dd1860839f53c1617a468153aee5b4f1abae5ffc5effdb50"
+    },
+    {
+      "id": "TC-014",
+      "path": "test-cases/TC-014-automatic-integration.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "TC-014",
+        "type": "test_case",
+        "title": "Acceptance: Serialized autonomous integration",
+        "revision": 1,
+        "status": "proposed",
+        "verifies": [
+          "US-014"
+        ],
+        "criteria": [
+          "AC-014-01",
+          "AC-014-02"
+        ],
+        "components": [
+          "COMP-007",
+          "COMP-005",
+          "COMP-006",
+          "COMP-003"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "9a30aa5d749c74b7416ba3e412bbd0266d6127455ee3a98a9779f69befdd6563"
+    },
+    {
+      "id": "TC-015",
+      "path": "test-cases/TC-015-generated-preview.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "TC-015",
+        "type": "test_case",
+        "title": "Acceptance: Real generated preview artifact",
+        "revision": 1,
+        "status": "proposed",
+        "verifies": [
+          "US-015"
+        ],
+        "criteria": [
+          "AC-015-01",
+          "AC-015-02"
+        ],
+        "components": [
+          "COMP-008",
+          "COMP-005",
+          "COMP-002"
+        ],
+        "priority": "P1"
+      },
+      "sha256": "04f373ccf14ea94d25963fa7c5d9dcff113ff1ed834bb03c085eec99dab5f3b0"
+    },
+    {
+      "id": "TC-016",
+      "path": "test-cases/TC-016-decision-centre.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "TC-016",
+        "type": "test_case",
+        "title": "Acceptance: Delivery dashboard and exception inbox",
+        "revision": 1,
+        "status": "proposed",
+        "verifies": [
+          "US-016"
+        ],
+        "criteria": [
+          "AC-016-01",
+          "AC-016-02"
+        ],
+        "components": [
+          "COMP-008",
+          "COMP-003",
+          "COMP-001"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "c4da08be088bbc7bd098b8841ec53f42f73df0e08e71c8c67447ac5390504d59"
+    },
+    {
+      "id": "TC-017",
+      "path": "test-cases/TC-017-release-pipeline.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "TC-017",
+        "type": "test_case",
+        "title": "Acceptance: Verified release and preview deployment",
+        "revision": 1,
+        "status": "proposed",
+        "verifies": [
+          "US-017"
+        ],
+        "criteria": [
+          "AC-017-01",
+          "AC-017-02"
+        ],
+        "components": [
+          "COMP-009",
+          "COMP-005",
+          "COMP-006",
+          "COMP-007"
+        ],
+        "priority": "P1"
+      },
+      "sha256": "e944b6fb8596ac56155688ae72f4eff812d795e7cd94e76968483abbe2618c18"
+    },
+    {
+      "id": "TC-018",
+      "path": "test-cases/TC-018-operational-loop.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "TC-018",
+        "type": "test_case",
+        "title": "Acceptance: Health and incident-driven evolution",
+        "revision": 1,
+        "status": "proposed",
+        "verifies": [
+          "US-018"
+        ],
+        "criteria": [
+          "AC-018-01",
+          "AC-018-02"
+        ],
+        "components": [
+          "COMP-009",
+          "COMP-003",
+          "COMP-001"
+        ],
+        "priority": "P2"
+      },
+      "sha256": "9719f7d46519c21f40a61d72fd005d56b862951800e3b593ca36b9a9b2159367"
+    },
+    {
+      "id": "TC-019",
+      "path": "test-cases/TC-019-stable-next.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "TC-019",
+        "type": "test_case",
+        "title": "Acceptance: Bootstrap self-development using stable",
+        "revision": 1,
+        "status": "proposed",
+        "verifies": [
+          "US-019"
+        ],
+        "criteria": [
+          "AC-019-01",
+          "AC-019-02"
+        ],
+        "components": [
+          "COMP-010",
+          "COMP-002",
+          "COMP-003",
+          "COMP-005",
+          "COMP-007"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "b25da1b5b1260e8cc1d9b6af802f0d0d1930d317b1f1710067e958231a0774b1"
+    },
+    {
+      "id": "TC-020",
+      "path": "test-cases/TC-020-benchmark-promotion.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "TC-020",
+        "type": "test_case",
+        "title": "Acceptance: Independent self-hosting promotion and benchmark",
+        "revision": 1,
+        "status": "proposed",
+        "verifies": [
+          "US-020"
+        ],
+        "criteria": [
+          "AC-020-01",
+          "AC-020-02"
+        ],
+        "components": [
+          "COMP-010",
+          "COMP-009",
+          "COMP-005",
+          "COMP-006"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "da197948056bf5b948d7cc8888ca6b3b6c398ec94a3395a685b5781fbf813c83"
+    },
+    {
+      "id": "US-001",
+      "path": "user-stories/US-001-artifact-format.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "US-001",
+        "type": "user_story",
+        "title": "Versioned specification artifacts",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "EP-001",
+        "priority": "P0",
+        "depends_on": [],
+        "components": [
+          "COMP-001"
+        ],
+        "acceptance_ids": [
+          "AC-001-01",
+          "AC-001-02"
+        ]
+      },
+      "sha256": "43240197aff1061c36e1cc9d7bf3730db12584a995a8c752d2d6baf595d22f5c"
+    },
+    {
+      "id": "US-002",
+      "path": "user-stories/US-002-dependency-graph.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "US-002",
+        "type": "user_story",
+        "title": "Queryable traceability graph",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "EP-001",
+        "priority": "P0",
+        "depends_on": [
+          "US-001"
+        ],
+        "components": [
+          "COMP-001"
+        ],
+        "acceptance_ids": [
+          "AC-002-01",
+          "AC-002-02"
+        ]
+      },
+      "sha256": "c04325733afebcd75553290d643e50d67479ca8671fc1b5d2613b0006900b701"
+    },
+    {
+      "id": "US-003",
+      "path": "user-stories/US-003-implementation-trace.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "US-003",
+        "type": "user_story",
+        "title": "Code and test traceability",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "EP-001",
+        "priority": "P0",
+        "depends_on": [
+          "US-002"
+        ],
+        "components": [
+          "COMP-001",
+          "COMP-005"
+        ],
+        "acceptance_ids": [
+          "AC-003-01",
+          "AC-003-02"
+        ]
+      },
+      "sha256": "0208435359359c468c29fb47f7ee78007780ed1e9e76aede1c22d3053bfecda7"
+    },
+    {
+      "id": "US-004",
+      "path": "user-stories/US-004-change-planning.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "US-004",
+        "type": "user_story",
+        "title": "Change-driven plan generation",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "EP-002",
+        "priority": "P0",
+        "depends_on": [
+          "US-002"
+        ],
+        "components": [
+          "COMP-001",
+          "COMP-002",
+          "COMP-006"
+        ],
+        "acceptance_ids": [
+          "AC-004-01",
+          "AC-004-02"
+        ]
+      },
+      "sha256": "8d5568feb3987934c048f3a23233fd79f1ec54ec6133e2e0149c659b0d0a958d"
+    },
+    {
+      "id": "US-005",
+      "path": "user-stories/US-005-role-agents.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "US-005",
+        "type": "user_story",
+        "title": "Specialised engineering team",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "EP-002",
+        "priority": "P0",
+        "depends_on": [
+          "US-004"
+        ],
+        "components": [
+          "COMP-002",
+          "COMP-003",
+          "COMP-004",
+          "COMP-005"
+        ],
+        "acceptance_ids": [
+          "AC-005-01",
+          "AC-005-02"
+        ]
+      },
+      "sha256": "a467b3adabc611966cd4ad33be6206648fff392844e16ee7fa1641716f156352"
+    },
+    {
+      "id": "US-006",
+      "path": "user-stories/US-006-event-scheduling.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "US-006",
+        "type": "user_story",
+        "title": "Event-driven bounded scheduling",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "EP-003",
+        "priority": "P0",
+        "depends_on": [],
+        "components": [
+          "COMP-003",
+          "COMP-007"
+        ],
+        "acceptance_ids": [
+          "AC-006-01",
+          "AC-006-02"
+        ]
+      },
+      "sha256": "5fe6b1d8584586d5aed5328b82ff77feecec9f43169de51f63c937077426ddd1"
+    },
+    {
+      "id": "US-007",
+      "path": "user-stories/US-007-persistent-runtime.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "US-007",
+        "type": "user_story",
+        "title": "Durable lifecycle and no IDE dependency",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "EP-003",
+        "priority": "P0",
+        "depends_on": [
+          "US-006"
+        ],
+        "components": [
+          "COMP-003",
+          "COMP-008"
+        ],
+        "acceptance_ids": [
+          "AC-007-01",
+          "AC-007-02"
+        ]
+      },
+      "sha256": "79d9e1d8477d724a4aee16afc6d2481eb7fcd1196f9789454dacbebdf845906c"
+    },
+    {
+      "id": "US-008",
+      "path": "user-stories/US-008-agent-adapter.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "US-008",
+        "type": "user_story",
+        "title": "Interchangeable Codex execution adapter",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "EP-003",
+        "priority": "P0",
+        "depends_on": [],
+        "components": [
+          "COMP-004",
+          "COMP-003"
+        ],
+        "acceptance_ids": [
+          "AC-008-01",
+          "AC-008-02"
+        ]
+      },
+      "sha256": "30c2fa793a8bf592dd96fe8b37ae2f7e17ce6fa99139804d752e0598dd95e5a0"
+    },
+    {
+      "id": "US-009",
+      "path": "user-stories/US-009-cancellation.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "US-009",
+        "type": "user_story",
+        "title": "End-to-end cancellation and budgets",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "EP-003",
+        "priority": "P0",
+        "depends_on": [
+          "US-007",
+          "US-008"
+        ],
+        "components": [
+          "COMP-003",
+          "COMP-004",
+          "COMP-006",
+          "COMP-007",
+          "COMP-009"
+        ],
+        "acceptance_ids": [
+          "AC-009-01",
+          "AC-009-02"
+        ]
+      },
+      "sha256": "68de08e34a258684e38ab23e4d6e05e2d1b50634621686cee74fd1fc421e96ae"
+    },
+    {
+      "id": "US-010",
+      "path": "user-stories/US-010-test-contract.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "US-010",
+        "type": "user_story",
+        "title": "Independent acceptance contracts",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "EP-004",
+        "priority": "P0",
+        "depends_on": [
+          "US-001"
+        ],
+        "components": [
+          "COMP-005",
+          "COMP-001",
+          "COMP-006"
+        ],
+        "acceptance_ids": [
+          "AC-010-01",
+          "AC-010-02"
+        ]
+      },
+      "sha256": "4d4da269a0c2ece4fc50ad0a6f477a132d86d782b83002b51d0386a89d21387c"
+    },
+    {
+      "id": "US-011",
+      "path": "user-stories/US-011-evidence-gates.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "US-011",
+        "type": "user_story",
+        "title": "Evidence-based acceptance and coverage",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "EP-004",
+        "priority": "P0",
+        "depends_on": [
+          "US-003",
+          "US-010"
+        ],
+        "components": [
+          "COMP-005",
+          "COMP-007"
+        ],
+        "acceptance_ids": [
+          "AC-011-01",
+          "AC-011-02"
+        ]
+      },
+      "sha256": "e4a01c82fa6bcabbbc6846bf131ac657b1001459c1b65f478890850e1ad0a58c"
+    },
+    {
+      "id": "US-012",
+      "path": "user-stories/US-012-intelligent-repair.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "US-012",
+        "type": "user_story",
+        "title": "Diagnostic repair loop",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "EP-004",
+        "priority": "P0",
+        "depends_on": [
+          "US-007",
+          "US-010",
+          "US-011"
+        ],
+        "components": [
+          "COMP-002",
+          "COMP-003",
+          "COMP-004",
+          "COMP-005",
+          "COMP-007"
+        ],
+        "acceptance_ids": [
+          "AC-012-01",
+          "AC-012-02"
+        ]
+      },
+      "sha256": "99fbb54cfa523b94eaf309859c59ca2425f20057d21557d707e536a7154e98c4"
+    },
+    {
+      "id": "US-013",
+      "path": "user-stories/US-013-standing-mandate.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "US-013",
+        "type": "user_story",
+        "title": "Scoped engineering mandate",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "EP-005",
+        "priority": "P0",
+        "depends_on": [
+          "US-004"
+        ],
+        "components": [
+          "COMP-006",
+          "COMP-003",
+          "COMP-007"
+        ],
+        "acceptance_ids": [
+          "AC-013-01",
+          "AC-013-02"
+        ]
+      },
+      "sha256": "09ce177763f6541100dd9967e238b8150b38caa797e5c11eac828eef8b5f45d1"
+    },
+    {
+      "id": "US-014",
+      "path": "user-stories/US-014-automatic-integration.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "US-014",
+        "type": "user_story",
+        "title": "Serialized autonomous integration",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "EP-005",
+        "priority": "P0",
+        "depends_on": [
+          "US-011",
+          "US-013"
+        ],
+        "components": [
+          "COMP-007",
+          "COMP-005",
+          "COMP-006",
+          "COMP-003"
+        ],
+        "acceptance_ids": [
+          "AC-014-01",
+          "AC-014-02"
+        ]
+      },
+      "sha256": "417d4f4883d7774fb58ca840ddc20aae518401db5706ee9f412c6a98715028e2"
+    },
+    {
+      "id": "US-015",
+      "path": "user-stories/US-015-generated-preview.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "US-015",
+        "type": "user_story",
+        "title": "Real generated preview artifact",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "EP-006",
+        "priority": "P1",
+        "depends_on": [
+          "US-004",
+          "US-010"
+        ],
+        "components": [
+          "COMP-008",
+          "COMP-005",
+          "COMP-002"
+        ],
+        "acceptance_ids": [
+          "AC-015-01",
+          "AC-015-02"
+        ]
+      },
+      "sha256": "542b1b45d744c5b0d4270f331da389fecdb2e5fa3b80003daf6e1e82d8f25413"
+    },
+    {
+      "id": "US-016",
+      "path": "user-stories/US-016-decision-centre.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "US-016",
+        "type": "user_story",
+        "title": "Delivery dashboard and exception inbox",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "EP-006",
+        "priority": "P0",
+        "depends_on": [
+          "US-007",
+          "US-013"
+        ],
+        "components": [
+          "COMP-008",
+          "COMP-003",
+          "COMP-001"
+        ],
+        "acceptance_ids": [
+          "AC-016-01",
+          "AC-016-02"
+        ]
+      },
+      "sha256": "8d802942bd85d8123f2333dc0b5d06e92eb51ae35e19cfa41cb7c50497bf0489"
+    },
+    {
+      "id": "US-017",
+      "path": "user-stories/US-017-release-pipeline.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "US-017",
+        "type": "user_story",
+        "title": "Verified release and preview deployment",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "EP-007",
+        "priority": "P1",
+        "depends_on": [
+          "US-011",
+          "US-014"
+        ],
+        "components": [
+          "COMP-009",
+          "COMP-005",
+          "COMP-006",
+          "COMP-007"
+        ],
+        "acceptance_ids": [
+          "AC-017-01",
+          "AC-017-02"
+        ]
+      },
+      "sha256": "2cf46537d6b26aac8cb510342bd221fd692d457560ecc678a9ee699241a4fe30"
+    },
+    {
+      "id": "US-018",
+      "path": "user-stories/US-018-operational-loop.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "US-018",
+        "type": "user_story",
+        "title": "Health and incident-driven evolution",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "EP-007",
+        "priority": "P2",
+        "depends_on": [
+          "US-017"
+        ],
+        "components": [
+          "COMP-009",
+          "COMP-003",
+          "COMP-001"
+        ],
+        "acceptance_ids": [
+          "AC-018-01",
+          "AC-018-02"
+        ]
+      },
+      "sha256": "fe3c58ddfd8d01e300156dc16ce8006e4f3f1f4bd4359522088dadaf5456a29f"
+    },
+    {
+      "id": "US-019",
+      "path": "user-stories/US-019-stable-next.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "US-019",
+        "type": "user_story",
+        "title": "Bootstrap self-development using stable",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "EP-008",
+        "priority": "P0",
+        "depends_on": [
+          "US-005",
+          "US-010",
+          "US-013",
+          "US-014"
+        ],
+        "components": [
+          "COMP-010",
+          "COMP-002",
+          "COMP-003",
+          "COMP-005",
+          "COMP-007"
+        ],
+        "acceptance_ids": [
+          "AC-019-01",
+          "AC-019-02"
+        ]
+      },
+      "sha256": "b701140b8c8a7639d2b679b1f59216869a88e2daea1256830e07341910a3b3bb"
+    },
+    {
+      "id": "US-020",
+      "path": "user-stories/US-020-benchmark-promotion.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "US-020",
+        "type": "user_story",
+        "title": "Independent self-hosting promotion and benchmark",
+        "revision": 1,
+        "status": "proposed",
+        "parent": "EP-008",
+        "priority": "P0",
+        "depends_on": [
+          "US-012",
+          "US-016",
+          "US-019"
+        ],
+        "components": [
+          "COMP-010",
+          "COMP-009",
+          "COMP-005",
+          "COMP-006"
+        ],
+        "acceptance_ids": [
+          "AC-020-01",
+          "AC-020-02"
+        ]
+      },
+      "sha256": "6fe32bb2461c3ff45859ffde6a585486f100cce8f402257606a86e2d19ee3019"
+    },
+    {
+      "id": "VIS-001",
+      "path": "vision/VIS-001-forgegentic-autonomous-delivery.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "VIS-001",
+        "type": "vision",
+        "title": "Forgegentic: autonomous software engineering",
+        "revision": 1,
+        "status": "proposed",
+        "priority": "P0"
+      },
+      "sha256": "2fc013a11b1f57f2e8910046555dbf449ca0a898cc26a98bd3a9304b00ea9a6b"
+    },
+    {
+      "id": "WP-000",
+      "path": "work-packages/WP-000-baseline-and-guardrails.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "WP-000",
+        "type": "work_package",
+        "title": "Bootstrap: freeze stable baseline",
+        "revision": 1,
+        "status": "proposed",
+        "role": "ROLE-REVIEW",
+        "depends_on": [],
+        "implements": [
+          "US-019",
+          "US-020"
+        ],
+        "components": [
+          "COMP-010"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "899a4fcfee7c073e682d3b26aacdb271927d8e33b453f30a64b54a084318216c"
+    },
+    {
+      "id": "WP-001",
+      "path": "work-packages/WP-001-freeze-contract-and-qa.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "WP-001",
+        "type": "work_package",
+        "title": "Bootstrap: freeze shared interfaces and independent tests",
+        "revision": 1,
+        "status": "proposed",
+        "role": "ROLE-QA",
+        "depends_on": [
+          "WP-000"
+        ],
+        "implements": [
+          "US-001",
+          "US-002",
+          "US-010",
+          "US-013",
+          "US-019"
+        ],
+        "components": [
+          "COMP-001",
+          "COMP-005",
+          "COMP-006",
+          "COMP-010"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "fe66b703551a2cb57c206ac949aee2819241d8a17cb05d3d8a20e464eace0db2"
+    },
+    {
+      "id": "WP-002",
+      "path": "work-packages/WP-002-spec-core.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "WP-002",
+        "type": "work_package",
+        "title": "First self-build worker A: specification parser and graph",
+        "revision": 1,
+        "status": "proposed",
+        "role": "ROLE-DEV",
+        "depends_on": [
+          "WP-001"
+        ],
+        "implements": [
+          "US-001",
+          "US-002"
+        ],
+        "components": [
+          "COMP-001"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "38d41b92c166ef5e78d8cbeb43905406c435e2eb85ea01df067cd82a03fda789"
+    },
+    {
+      "id": "WP-003",
+      "path": "work-packages/WP-003-mandate-core.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "WP-003",
+        "type": "work_package",
+        "title": "First self-build worker B: scoped mandate admission",
+        "revision": 1,
+        "status": "proposed",
+        "role": "ROLE-DEV",
+        "depends_on": [
+          "WP-001"
+        ],
+        "implements": [
+          "US-013"
+        ],
+        "components": [
+          "COMP-006"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "7d22afc68f6cd171488d38b5692d1b52703b85d828fa167ae1157e7847803393"
+    },
+    {
+      "id": "WP-004",
+      "path": "work-packages/WP-004-first-integrated-proof.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "WP-004",
+        "type": "work_package",
+        "title": "First integrated self-build proof",
+        "revision": 1,
+        "status": "proposed",
+        "role": "ROLE-INTEG",
+        "depends_on": [
+          "WP-002",
+          "WP-003"
+        ],
+        "implements": [
+          "US-001",
+          "US-002",
+          "US-013",
+          "US-019"
+        ],
+        "components": [
+          "COMP-001",
+          "COMP-006",
+          "COMP-007",
+          "COMP-010"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "00dd964e86629262a5029f94483a78ec16c28824c373851faf50f01accb70b3a"
+    },
+    {
+      "id": "WP-005",
+      "path": "work-packages/WP-005-delivery-mandate.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "WP-005",
+        "type": "work_package",
+        "title": "Autonomous local integration and standing mandate",
+        "revision": 1,
+        "status": "proposed",
+        "role": "ROLE-INTEG",
+        "depends_on": [
+          "WP-004"
+        ],
+        "implements": [
+          "US-013",
+          "US-014"
+        ],
+        "components": [
+          "COMP-006",
+          "COMP-007",
+          "COMP-005"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "96cd6d4ef0a15fcfd8c3c695c53cb4f31692dfde318805b7a63e0b820b0830b5"
+    },
+    {
+      "id": "WP-006",
+      "path": "work-packages/WP-006-engine-adapter.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "WP-006",
+        "type": "work_package",
+        "title": "Persistent worker runtime and typed adapter",
+        "revision": 1,
+        "status": "proposed",
+        "role": "ROLE-DEV",
+        "depends_on": [
+          "WP-004"
+        ],
+        "implements": [
+          "US-006",
+          "US-007",
+          "US-008",
+          "US-009"
+        ],
+        "components": [
+          "COMP-003",
+          "COMP-004"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "70868cfe38b7d1b2a439fb4adf73dec9ca4310fccfef13da9467e500a1577461"
+    },
+    {
+      "id": "WP-007",
+      "path": "work-packages/WP-007-planner-and-trace.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "WP-007",
+        "type": "work_package",
+        "title": "Role-driven change plans and spec-to-evidence trace",
+        "revision": 1,
+        "status": "proposed",
+        "role": "ROLE-PLAN",
+        "depends_on": [
+          "WP-004"
+        ],
+        "implements": [
+          "US-003",
+          "US-004",
+          "US-005",
+          "US-010"
+        ],
+        "components": [
+          "COMP-001",
+          "COMP-002",
+          "COMP-005"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "42723f2108b9e51cef0531a6871a43a234bb3c0ff56bd249822926012bf00cab"
+    },
+    {
+      "id": "WP-008",
+      "path": "work-packages/WP-008-self-hosting-vertical-slice.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "WP-008",
+        "type": "work_package",
+        "title": "Autonomous second self-build and targeted repair",
+        "revision": 1,
+        "status": "proposed",
+        "role": "ROLE-DIAG",
+        "depends_on": [
+          "WP-005",
+          "WP-006",
+          "WP-007"
+        ],
+        "implements": [
+          "US-011",
+          "US-012",
+          "US-014",
+          "US-019",
+          "US-020"
+        ],
+        "components": [
+          "COMP-002",
+          "COMP-003",
+          "COMP-005",
+          "COMP-007",
+          "COMP-010"
+        ],
+        "priority": "P0"
+      },
+      "sha256": "f71c2a6cfbae9ff81f4ad0be39aeef3fbd5a9d9a73edc88b47d5ae0becd499c8"
+    },
+    {
+      "id": "WP-009",
+      "path": "work-packages/WP-009-studio-and-preview.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "WP-009",
+        "type": "work_package",
+        "title": "Studio control centre and actual generated preview",
+        "revision": 1,
+        "status": "proposed",
+        "role": "ROLE-UX",
+        "depends_on": [
+          "WP-008"
+        ],
+        "implements": [
+          "US-015",
+          "US-016"
+        ],
+        "components": [
+          "COMP-008",
+          "COMP-005"
+        ],
+        "priority": "P1"
+      },
+      "sha256": "ae23a270e3d4c078058c48884d991b7dfa4199f3c612b561aa2916ed25395f98"
+    },
+    {
+      "id": "WP-010",
+      "path": "work-packages/WP-010-release-and-incidents.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "WP-010",
+        "type": "work_package",
+        "title": "Release pipeline and operations",
+        "revision": 1,
+        "status": "proposed",
+        "role": "ROLE-OPS",
+        "depends_on": [
+          "WP-008"
+        ],
+        "implements": [
+          "US-017",
+          "US-018"
+        ],
+        "components": [
+          "COMP-009"
+        ],
+        "priority": "P1"
+      },
+      "sha256": "266d169caab9b8ca5ec979731a6506273d211f82b3b82a67e6dd796fb1dc7a48"
+    },
+    {
+      "id": "WP-011",
+      "path": "work-packages/WP-011-final-promotion.md",
+      "metadata": {
+        "schema_version": 1,
+        "id": "WP-011",
+        "type": "work_package",
+        "title": "Full benchmark, product walkthrough and promotion decision",
+        "revision": 1,
+        "status": "proposed",
+        "role": "ROLE-REVIEW",
+        "depends_on": [
+          "WP-009",
+          "WP-010"
+        ],
+        "implements": [
+          "US-020"
+        ],
+        "components": [
+          "COMP-010",
+          "COMP-005"
+        ],
+        "priority": "P1"
+      },
+      "sha256": "b121132b015abda8ba51361004537fb535e41627cc3a767329a4c46450d298b0"
+    }
+  ],
+  "edges": [
+    {
+      "source": "ADR-001",
+      "relation": "addresses",
+      "target": "US-001"
+    },
+    {
+      "source": "ADR-001",
+      "relation": "addresses",
+      "target": "US-002"
+    },
+    {
+      "source": "ADR-001",
+      "relation": "addresses",
+      "target": "US-003"
+    },
+    {
+      "source": "ADR-002",
+      "relation": "addresses",
+      "target": "US-004"
+    },
+    {
+      "source": "ADR-002",
+      "relation": "addresses",
+      "target": "US-005"
+    },
+    {
+      "source": "ADR-002",
+      "relation": "addresses",
+      "target": "US-006"
+    },
+    {
+      "source": "ADR-002",
+      "relation": "addresses",
+      "target": "US-007"
+    },
+    {
+      "source": "ADR-002",
+      "relation": "addresses",
+      "target": "US-008"
+    },
+    {
+      "source": "ADR-002",
+      "relation": "addresses",
+      "target": "US-009"
+    },
+    {
+      "source": "ADR-003",
+      "relation": "addresses",
+      "target": "US-003"
+    },
+    {
+      "source": "ADR-003",
+      "relation": "addresses",
+      "target": "US-010"
+    },
+    {
+      "source": "ADR-003",
+      "relation": "addresses",
+      "target": "US-011"
+    },
+    {
+      "source": "ADR-003",
+      "relation": "addresses",
+      "target": "US-012"
+    },
+    {
+      "source": "ADR-004",
+      "relation": "addresses",
+      "target": "US-013"
+    },
+    {
+      "source": "ADR-004",
+      "relation": "addresses",
+      "target": "US-014"
+    },
+    {
+      "source": "ADR-004",
+      "relation": "addresses",
+      "target": "US-019"
+    },
+    {
+      "source": "ADR-005",
+      "relation": "addresses",
+      "target": "US-019"
+    },
+    {
+      "source": "ADR-005",
+      "relation": "addresses",
+      "target": "US-020"
+    },
+    {
+      "source": "ADR-006",
+      "relation": "addresses",
+      "target": "US-006"
+    },
+    {
+      "source": "ADR-006",
+      "relation": "addresses",
+      "target": "US-007"
+    },
+    {
+      "source": "ADR-006",
+      "relation": "addresses",
+      "target": "US-009"
+    },
+    {
+      "source": "ADR-006",
+      "relation": "addresses",
+      "target": "US-016"
+    },
+    {
+      "source": "ADR-007",
+      "relation": "addresses",
+      "target": "US-010"
+    },
+    {
+      "source": "ADR-007",
+      "relation": "addresses",
+      "target": "US-011"
+    },
+    {
+      "source": "ADR-007",
+      "relation": "addresses",
+      "target": "US-015"
+    },
+    {
+      "source": "ADR-007",
+      "relation": "addresses",
+      "target": "US-017"
+    },
+    {
+      "source": "ADR-007",
+      "relation": "addresses",
+      "target": "US-018"
+    },
+    {
+      "source": "ADR-008",
+      "relation": "addresses",
+      "target": "US-006"
+    },
+    {
+      "source": "ADR-008",
+      "relation": "addresses",
+      "target": "US-008"
+    },
+    {
+      "source": "ADR-008",
+      "relation": "addresses",
+      "target": "US-013"
+    },
+    {
+      "source": "ADR-008",
+      "relation": "addresses",
+      "target": "US-014"
+    },
+    {
+      "source": "ADR-008",
+      "relation": "addresses",
+      "target": "US-019"
+    },
+    {
+      "source": "ADR-008",
+      "relation": "addresses",
+      "target": "US-020"
+    },
+    {
+      "source": "COMP-001",
+      "relation": "parent",
+      "target": "VIS-001"
+    },
+    {
+      "source": "COMP-002",
+      "relation": "parent",
+      "target": "VIS-001"
+    },
+    {
+      "source": "COMP-003",
+      "relation": "parent",
+      "target": "VIS-001"
+    },
+    {
+      "source": "COMP-004",
+      "relation": "parent",
+      "target": "VIS-001"
+    },
+    {
+      "source": "COMP-005",
+      "relation": "parent",
+      "target": "VIS-001"
+    },
+    {
+      "source": "COMP-006",
+      "relation": "parent",
+      "target": "VIS-001"
+    },
+    {
+      "source": "COMP-007",
+      "relation": "parent",
+      "target": "VIS-001"
+    },
+    {
+      "source": "COMP-008",
+      "relation": "parent",
+      "target": "VIS-001"
+    },
+    {
+      "source": "COMP-009",
+      "relation": "parent",
+      "target": "VIS-001"
+    },
+    {
+      "source": "COMP-010",
+      "relation": "parent",
+      "target": "VIS-001"
+    },
+    {
+      "source": "EP-001",
+      "relation": "parent",
+      "target": "VIS-001"
+    },
+    {
+      "source": "EP-002",
+      "relation": "parent",
+      "target": "VIS-001"
+    },
+    {
+      "source": "EP-003",
+      "relation": "parent",
+      "target": "VIS-001"
+    },
+    {
+      "source": "EP-004",
+      "relation": "parent",
+      "target": "VIS-001"
+    },
+    {
+      "source": "EP-005",
+      "relation": "parent",
+      "target": "VIS-001"
+    },
+    {
+      "source": "EP-006",
+      "relation": "parent",
+      "target": "VIS-001"
+    },
+    {
+      "source": "EP-007",
+      "relation": "parent",
+      "target": "VIS-001"
+    },
+    {
+      "source": "EP-008",
+      "relation": "parent",
+      "target": "VIS-001"
+    },
+    {
+      "source": "TC-001",
+      "relation": "components",
+      "target": "COMP-001"
+    },
+    {
+      "source": "TC-001",
+      "relation": "verifies",
+      "target": "US-001"
+    },
+    {
+      "source": "TC-002",
+      "relation": "components",
+      "target": "COMP-001"
+    },
+    {
+      "source": "TC-002",
+      "relation": "verifies",
+      "target": "US-002"
+    },
+    {
+      "source": "TC-003",
+      "relation": "components",
+      "target": "COMP-001"
+    },
+    {
+      "source": "TC-003",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "TC-003",
+      "relation": "verifies",
+      "target": "US-003"
+    },
+    {
+      "source": "TC-004",
+      "relation": "components",
+      "target": "COMP-001"
+    },
+    {
+      "source": "TC-004",
+      "relation": "components",
+      "target": "COMP-002"
+    },
+    {
+      "source": "TC-004",
+      "relation": "components",
+      "target": "COMP-006"
+    },
+    {
+      "source": "TC-004",
+      "relation": "verifies",
+      "target": "US-004"
+    },
+    {
+      "source": "TC-005",
+      "relation": "components",
+      "target": "COMP-002"
+    },
+    {
+      "source": "TC-005",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "TC-005",
+      "relation": "components",
+      "target": "COMP-004"
+    },
+    {
+      "source": "TC-005",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "TC-005",
+      "relation": "verifies",
+      "target": "US-005"
+    },
+    {
+      "source": "TC-006",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "TC-006",
+      "relation": "components",
+      "target": "COMP-007"
+    },
+    {
+      "source": "TC-006",
+      "relation": "verifies",
+      "target": "US-006"
+    },
+    {
+      "source": "TC-007",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "TC-007",
+      "relation": "components",
+      "target": "COMP-008"
+    },
+    {
+      "source": "TC-007",
+      "relation": "verifies",
+      "target": "US-007"
+    },
+    {
+      "source": "TC-008",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "TC-008",
+      "relation": "components",
+      "target": "COMP-004"
+    },
+    {
+      "source": "TC-008",
+      "relation": "verifies",
+      "target": "US-008"
+    },
+    {
+      "source": "TC-009",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "TC-009",
+      "relation": "components",
+      "target": "COMP-004"
+    },
+    {
+      "source": "TC-009",
+      "relation": "components",
+      "target": "COMP-006"
+    },
+    {
+      "source": "TC-009",
+      "relation": "components",
+      "target": "COMP-007"
+    },
+    {
+      "source": "TC-009",
+      "relation": "components",
+      "target": "COMP-009"
+    },
+    {
+      "source": "TC-009",
+      "relation": "verifies",
+      "target": "US-009"
+    },
+    {
+      "source": "TC-010",
+      "relation": "components",
+      "target": "COMP-001"
+    },
+    {
+      "source": "TC-010",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "TC-010",
+      "relation": "components",
+      "target": "COMP-006"
+    },
+    {
+      "source": "TC-010",
+      "relation": "verifies",
+      "target": "US-010"
+    },
+    {
+      "source": "TC-011",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "TC-011",
+      "relation": "components",
+      "target": "COMP-007"
+    },
+    {
+      "source": "TC-011",
+      "relation": "verifies",
+      "target": "US-011"
+    },
+    {
+      "source": "TC-012",
+      "relation": "components",
+      "target": "COMP-002"
+    },
+    {
+      "source": "TC-012",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "TC-012",
+      "relation": "components",
+      "target": "COMP-004"
+    },
+    {
+      "source": "TC-012",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "TC-012",
+      "relation": "components",
+      "target": "COMP-007"
+    },
+    {
+      "source": "TC-012",
+      "relation": "verifies",
+      "target": "US-012"
+    },
+    {
+      "source": "TC-013",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "TC-013",
+      "relation": "components",
+      "target": "COMP-006"
+    },
+    {
+      "source": "TC-013",
+      "relation": "components",
+      "target": "COMP-007"
+    },
+    {
+      "source": "TC-013",
+      "relation": "verifies",
+      "target": "US-013"
+    },
+    {
+      "source": "TC-014",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "TC-014",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "TC-014",
+      "relation": "components",
+      "target": "COMP-006"
+    },
+    {
+      "source": "TC-014",
+      "relation": "components",
+      "target": "COMP-007"
+    },
+    {
+      "source": "TC-014",
+      "relation": "verifies",
+      "target": "US-014"
+    },
+    {
+      "source": "TC-015",
+      "relation": "components",
+      "target": "COMP-002"
+    },
+    {
+      "source": "TC-015",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "TC-015",
+      "relation": "components",
+      "target": "COMP-008"
+    },
+    {
+      "source": "TC-015",
+      "relation": "verifies",
+      "target": "US-015"
+    },
+    {
+      "source": "TC-016",
+      "relation": "components",
+      "target": "COMP-001"
+    },
+    {
+      "source": "TC-016",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "TC-016",
+      "relation": "components",
+      "target": "COMP-008"
+    },
+    {
+      "source": "TC-016",
+      "relation": "verifies",
+      "target": "US-016"
+    },
+    {
+      "source": "TC-017",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "TC-017",
+      "relation": "components",
+      "target": "COMP-006"
+    },
+    {
+      "source": "TC-017",
+      "relation": "components",
+      "target": "COMP-007"
+    },
+    {
+      "source": "TC-017",
+      "relation": "components",
+      "target": "COMP-009"
+    },
+    {
+      "source": "TC-017",
+      "relation": "verifies",
+      "target": "US-017"
+    },
+    {
+      "source": "TC-018",
+      "relation": "components",
+      "target": "COMP-001"
+    },
+    {
+      "source": "TC-018",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "TC-018",
+      "relation": "components",
+      "target": "COMP-009"
+    },
+    {
+      "source": "TC-018",
+      "relation": "verifies",
+      "target": "US-018"
+    },
+    {
+      "source": "TC-019",
+      "relation": "components",
+      "target": "COMP-002"
+    },
+    {
+      "source": "TC-019",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "TC-019",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "TC-019",
+      "relation": "components",
+      "target": "COMP-007"
+    },
+    {
+      "source": "TC-019",
+      "relation": "components",
+      "target": "COMP-010"
+    },
+    {
+      "source": "TC-019",
+      "relation": "verifies",
+      "target": "US-019"
+    },
+    {
+      "source": "TC-020",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "TC-020",
+      "relation": "components",
+      "target": "COMP-006"
+    },
+    {
+      "source": "TC-020",
+      "relation": "components",
+      "target": "COMP-009"
+    },
+    {
+      "source": "TC-020",
+      "relation": "components",
+      "target": "COMP-010"
+    },
+    {
+      "source": "TC-020",
+      "relation": "verifies",
+      "target": "US-020"
+    },
+    {
+      "source": "US-001",
+      "relation": "components",
+      "target": "COMP-001"
+    },
+    {
+      "source": "US-001",
+      "relation": "parent",
+      "target": "EP-001"
+    },
+    {
+      "source": "US-002",
+      "relation": "components",
+      "target": "COMP-001"
+    },
+    {
+      "source": "US-002",
+      "relation": "depends_on",
+      "target": "US-001"
+    },
+    {
+      "source": "US-002",
+      "relation": "parent",
+      "target": "EP-001"
+    },
+    {
+      "source": "US-003",
+      "relation": "components",
+      "target": "COMP-001"
+    },
+    {
+      "source": "US-003",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "US-003",
+      "relation": "depends_on",
+      "target": "US-002"
+    },
+    {
+      "source": "US-003",
+      "relation": "parent",
+      "target": "EP-001"
+    },
+    {
+      "source": "US-004",
+      "relation": "components",
+      "target": "COMP-001"
+    },
+    {
+      "source": "US-004",
+      "relation": "components",
+      "target": "COMP-002"
+    },
+    {
+      "source": "US-004",
+      "relation": "components",
+      "target": "COMP-006"
+    },
+    {
+      "source": "US-004",
+      "relation": "depends_on",
+      "target": "US-002"
+    },
+    {
+      "source": "US-004",
+      "relation": "parent",
+      "target": "EP-002"
+    },
+    {
+      "source": "US-005",
+      "relation": "components",
+      "target": "COMP-002"
+    },
+    {
+      "source": "US-005",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "US-005",
+      "relation": "components",
+      "target": "COMP-004"
+    },
+    {
+      "source": "US-005",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "US-005",
+      "relation": "depends_on",
+      "target": "US-004"
+    },
+    {
+      "source": "US-005",
+      "relation": "parent",
+      "target": "EP-002"
+    },
+    {
+      "source": "US-006",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "US-006",
+      "relation": "components",
+      "target": "COMP-007"
+    },
+    {
+      "source": "US-006",
+      "relation": "parent",
+      "target": "EP-003"
+    },
+    {
+      "source": "US-007",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "US-007",
+      "relation": "components",
+      "target": "COMP-008"
+    },
+    {
+      "source": "US-007",
+      "relation": "depends_on",
+      "target": "US-006"
+    },
+    {
+      "source": "US-007",
+      "relation": "parent",
+      "target": "EP-003"
+    },
+    {
+      "source": "US-008",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "US-008",
+      "relation": "components",
+      "target": "COMP-004"
+    },
+    {
+      "source": "US-008",
+      "relation": "parent",
+      "target": "EP-003"
+    },
+    {
+      "source": "US-009",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "US-009",
+      "relation": "components",
+      "target": "COMP-004"
+    },
+    {
+      "source": "US-009",
+      "relation": "components",
+      "target": "COMP-006"
+    },
+    {
+      "source": "US-009",
+      "relation": "components",
+      "target": "COMP-007"
+    },
+    {
+      "source": "US-009",
+      "relation": "components",
+      "target": "COMP-009"
+    },
+    {
+      "source": "US-009",
+      "relation": "depends_on",
+      "target": "US-007"
+    },
+    {
+      "source": "US-009",
+      "relation": "depends_on",
+      "target": "US-008"
+    },
+    {
+      "source": "US-009",
+      "relation": "parent",
+      "target": "EP-003"
+    },
+    {
+      "source": "US-010",
+      "relation": "components",
+      "target": "COMP-001"
+    },
+    {
+      "source": "US-010",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "US-010",
+      "relation": "components",
+      "target": "COMP-006"
+    },
+    {
+      "source": "US-010",
+      "relation": "depends_on",
+      "target": "US-001"
+    },
+    {
+      "source": "US-010",
+      "relation": "parent",
+      "target": "EP-004"
+    },
+    {
+      "source": "US-011",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "US-011",
+      "relation": "components",
+      "target": "COMP-007"
+    },
+    {
+      "source": "US-011",
+      "relation": "depends_on",
+      "target": "US-003"
+    },
+    {
+      "source": "US-011",
+      "relation": "depends_on",
+      "target": "US-010"
+    },
+    {
+      "source": "US-011",
+      "relation": "parent",
+      "target": "EP-004"
+    },
+    {
+      "source": "US-012",
+      "relation": "components",
+      "target": "COMP-002"
+    },
+    {
+      "source": "US-012",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "US-012",
+      "relation": "components",
+      "target": "COMP-004"
+    },
+    {
+      "source": "US-012",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "US-012",
+      "relation": "components",
+      "target": "COMP-007"
+    },
+    {
+      "source": "US-012",
+      "relation": "depends_on",
+      "target": "US-007"
+    },
+    {
+      "source": "US-012",
+      "relation": "depends_on",
+      "target": "US-010"
+    },
+    {
+      "source": "US-012",
+      "relation": "depends_on",
+      "target": "US-011"
+    },
+    {
+      "source": "US-012",
+      "relation": "parent",
+      "target": "EP-004"
+    },
+    {
+      "source": "US-013",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "US-013",
+      "relation": "components",
+      "target": "COMP-006"
+    },
+    {
+      "source": "US-013",
+      "relation": "components",
+      "target": "COMP-007"
+    },
+    {
+      "source": "US-013",
+      "relation": "depends_on",
+      "target": "US-004"
+    },
+    {
+      "source": "US-013",
+      "relation": "parent",
+      "target": "EP-005"
+    },
+    {
+      "source": "US-014",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "US-014",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "US-014",
+      "relation": "components",
+      "target": "COMP-006"
+    },
+    {
+      "source": "US-014",
+      "relation": "components",
+      "target": "COMP-007"
+    },
+    {
+      "source": "US-014",
+      "relation": "depends_on",
+      "target": "US-011"
+    },
+    {
+      "source": "US-014",
+      "relation": "depends_on",
+      "target": "US-013"
+    },
+    {
+      "source": "US-014",
+      "relation": "parent",
+      "target": "EP-005"
+    },
+    {
+      "source": "US-015",
+      "relation": "components",
+      "target": "COMP-002"
+    },
+    {
+      "source": "US-015",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "US-015",
+      "relation": "components",
+      "target": "COMP-008"
+    },
+    {
+      "source": "US-015",
+      "relation": "depends_on",
+      "target": "US-004"
+    },
+    {
+      "source": "US-015",
+      "relation": "depends_on",
+      "target": "US-010"
+    },
+    {
+      "source": "US-015",
+      "relation": "parent",
+      "target": "EP-006"
+    },
+    {
+      "source": "US-016",
+      "relation": "components",
+      "target": "COMP-001"
+    },
+    {
+      "source": "US-016",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "US-016",
+      "relation": "components",
+      "target": "COMP-008"
+    },
+    {
+      "source": "US-016",
+      "relation": "depends_on",
+      "target": "US-007"
+    },
+    {
+      "source": "US-016",
+      "relation": "depends_on",
+      "target": "US-013"
+    },
+    {
+      "source": "US-016",
+      "relation": "parent",
+      "target": "EP-006"
+    },
+    {
+      "source": "US-017",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "US-017",
+      "relation": "components",
+      "target": "COMP-006"
+    },
+    {
+      "source": "US-017",
+      "relation": "components",
+      "target": "COMP-007"
+    },
+    {
+      "source": "US-017",
+      "relation": "components",
+      "target": "COMP-009"
+    },
+    {
+      "source": "US-017",
+      "relation": "depends_on",
+      "target": "US-011"
+    },
+    {
+      "source": "US-017",
+      "relation": "depends_on",
+      "target": "US-014"
+    },
+    {
+      "source": "US-017",
+      "relation": "parent",
+      "target": "EP-007"
+    },
+    {
+      "source": "US-018",
+      "relation": "components",
+      "target": "COMP-001"
+    },
+    {
+      "source": "US-018",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "US-018",
+      "relation": "components",
+      "target": "COMP-009"
+    },
+    {
+      "source": "US-018",
+      "relation": "depends_on",
+      "target": "US-017"
+    },
+    {
+      "source": "US-018",
+      "relation": "parent",
+      "target": "EP-007"
+    },
+    {
+      "source": "US-019",
+      "relation": "components",
+      "target": "COMP-002"
+    },
+    {
+      "source": "US-019",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "US-019",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "US-019",
+      "relation": "components",
+      "target": "COMP-007"
+    },
+    {
+      "source": "US-019",
+      "relation": "components",
+      "target": "COMP-010"
+    },
+    {
+      "source": "US-019",
+      "relation": "depends_on",
+      "target": "US-005"
+    },
+    {
+      "source": "US-019",
+      "relation": "depends_on",
+      "target": "US-010"
+    },
+    {
+      "source": "US-019",
+      "relation": "depends_on",
+      "target": "US-013"
+    },
+    {
+      "source": "US-019",
+      "relation": "depends_on",
+      "target": "US-014"
+    },
+    {
+      "source": "US-019",
+      "relation": "parent",
+      "target": "EP-008"
+    },
+    {
+      "source": "US-020",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "US-020",
+      "relation": "components",
+      "target": "COMP-006"
+    },
+    {
+      "source": "US-020",
+      "relation": "components",
+      "target": "COMP-009"
+    },
+    {
+      "source": "US-020",
+      "relation": "components",
+      "target": "COMP-010"
+    },
+    {
+      "source": "US-020",
+      "relation": "depends_on",
+      "target": "US-012"
+    },
+    {
+      "source": "US-020",
+      "relation": "depends_on",
+      "target": "US-016"
+    },
+    {
+      "source": "US-020",
+      "relation": "depends_on",
+      "target": "US-019"
+    },
+    {
+      "source": "US-020",
+      "relation": "parent",
+      "target": "EP-008"
+    },
+    {
+      "source": "WP-000",
+      "relation": "components",
+      "target": "COMP-010"
+    },
+    {
+      "source": "WP-000",
+      "relation": "implements",
+      "target": "US-019"
+    },
+    {
+      "source": "WP-000",
+      "relation": "implements",
+      "target": "US-020"
+    },
+    {
+      "source": "WP-000",
+      "relation": "role",
+      "target": "ROLE-REVIEW"
+    },
+    {
+      "source": "WP-001",
+      "relation": "components",
+      "target": "COMP-001"
+    },
+    {
+      "source": "WP-001",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "WP-001",
+      "relation": "components",
+      "target": "COMP-006"
+    },
+    {
+      "source": "WP-001",
+      "relation": "components",
+      "target": "COMP-010"
+    },
+    {
+      "source": "WP-001",
+      "relation": "depends_on",
+      "target": "WP-000"
+    },
+    {
+      "source": "WP-001",
+      "relation": "implements",
+      "target": "US-001"
+    },
+    {
+      "source": "WP-001",
+      "relation": "implements",
+      "target": "US-002"
+    },
+    {
+      "source": "WP-001",
+      "relation": "implements",
+      "target": "US-010"
+    },
+    {
+      "source": "WP-001",
+      "relation": "implements",
+      "target": "US-013"
+    },
+    {
+      "source": "WP-001",
+      "relation": "implements",
+      "target": "US-019"
+    },
+    {
+      "source": "WP-001",
+      "relation": "role",
+      "target": "ROLE-QA"
+    },
+    {
+      "source": "WP-002",
+      "relation": "components",
+      "target": "COMP-001"
+    },
+    {
+      "source": "WP-002",
+      "relation": "depends_on",
+      "target": "WP-001"
+    },
+    {
+      "source": "WP-002",
+      "relation": "implements",
+      "target": "US-001"
+    },
+    {
+      "source": "WP-002",
+      "relation": "implements",
+      "target": "US-002"
+    },
+    {
+      "source": "WP-002",
+      "relation": "role",
+      "target": "ROLE-DEV"
+    },
+    {
+      "source": "WP-003",
+      "relation": "components",
+      "target": "COMP-006"
+    },
+    {
+      "source": "WP-003",
+      "relation": "depends_on",
+      "target": "WP-001"
+    },
+    {
+      "source": "WP-003",
+      "relation": "implements",
+      "target": "US-013"
+    },
+    {
+      "source": "WP-003",
+      "relation": "role",
+      "target": "ROLE-DEV"
+    },
+    {
+      "source": "WP-004",
+      "relation": "components",
+      "target": "COMP-001"
+    },
+    {
+      "source": "WP-004",
+      "relation": "components",
+      "target": "COMP-006"
+    },
+    {
+      "source": "WP-004",
+      "relation": "components",
+      "target": "COMP-007"
+    },
+    {
+      "source": "WP-004",
+      "relation": "components",
+      "target": "COMP-010"
+    },
+    {
+      "source": "WP-004",
+      "relation": "depends_on",
+      "target": "WP-002"
+    },
+    {
+      "source": "WP-004",
+      "relation": "depends_on",
+      "target": "WP-003"
+    },
+    {
+      "source": "WP-004",
+      "relation": "implements",
+      "target": "US-001"
+    },
+    {
+      "source": "WP-004",
+      "relation": "implements",
+      "target": "US-002"
+    },
+    {
+      "source": "WP-004",
+      "relation": "implements",
+      "target": "US-013"
+    },
+    {
+      "source": "WP-004",
+      "relation": "implements",
+      "target": "US-019"
+    },
+    {
+      "source": "WP-004",
+      "relation": "role",
+      "target": "ROLE-INTEG"
+    },
+    {
+      "source": "WP-005",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "WP-005",
+      "relation": "components",
+      "target": "COMP-006"
+    },
+    {
+      "source": "WP-005",
+      "relation": "components",
+      "target": "COMP-007"
+    },
+    {
+      "source": "WP-005",
+      "relation": "depends_on",
+      "target": "WP-004"
+    },
+    {
+      "source": "WP-005",
+      "relation": "implements",
+      "target": "US-013"
+    },
+    {
+      "source": "WP-005",
+      "relation": "implements",
+      "target": "US-014"
+    },
+    {
+      "source": "WP-005",
+      "relation": "role",
+      "target": "ROLE-INTEG"
+    },
+    {
+      "source": "WP-006",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "WP-006",
+      "relation": "components",
+      "target": "COMP-004"
+    },
+    {
+      "source": "WP-006",
+      "relation": "depends_on",
+      "target": "WP-004"
+    },
+    {
+      "source": "WP-006",
+      "relation": "implements",
+      "target": "US-006"
+    },
+    {
+      "source": "WP-006",
+      "relation": "implements",
+      "target": "US-007"
+    },
+    {
+      "source": "WP-006",
+      "relation": "implements",
+      "target": "US-008"
+    },
+    {
+      "source": "WP-006",
+      "relation": "implements",
+      "target": "US-009"
+    },
+    {
+      "source": "WP-006",
+      "relation": "role",
+      "target": "ROLE-DEV"
+    },
+    {
+      "source": "WP-007",
+      "relation": "components",
+      "target": "COMP-001"
+    },
+    {
+      "source": "WP-007",
+      "relation": "components",
+      "target": "COMP-002"
+    },
+    {
+      "source": "WP-007",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "WP-007",
+      "relation": "depends_on",
+      "target": "WP-004"
+    },
+    {
+      "source": "WP-007",
+      "relation": "implements",
+      "target": "US-003"
+    },
+    {
+      "source": "WP-007",
+      "relation": "implements",
+      "target": "US-004"
+    },
+    {
+      "source": "WP-007",
+      "relation": "implements",
+      "target": "US-005"
+    },
+    {
+      "source": "WP-007",
+      "relation": "implements",
+      "target": "US-010"
+    },
+    {
+      "source": "WP-007",
+      "relation": "role",
+      "target": "ROLE-PLAN"
+    },
+    {
+      "source": "WP-008",
+      "relation": "components",
+      "target": "COMP-002"
+    },
+    {
+      "source": "WP-008",
+      "relation": "components",
+      "target": "COMP-003"
+    },
+    {
+      "source": "WP-008",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "WP-008",
+      "relation": "components",
+      "target": "COMP-007"
+    },
+    {
+      "source": "WP-008",
+      "relation": "components",
+      "target": "COMP-010"
+    },
+    {
+      "source": "WP-008",
+      "relation": "depends_on",
+      "target": "WP-005"
+    },
+    {
+      "source": "WP-008",
+      "relation": "depends_on",
+      "target": "WP-006"
+    },
+    {
+      "source": "WP-008",
+      "relation": "depends_on",
+      "target": "WP-007"
+    },
+    {
+      "source": "WP-008",
+      "relation": "implements",
+      "target": "US-011"
+    },
+    {
+      "source": "WP-008",
+      "relation": "implements",
+      "target": "US-012"
+    },
+    {
+      "source": "WP-008",
+      "relation": "implements",
+      "target": "US-014"
+    },
+    {
+      "source": "WP-008",
+      "relation": "implements",
+      "target": "US-019"
+    },
+    {
+      "source": "WP-008",
+      "relation": "implements",
+      "target": "US-020"
+    },
+    {
+      "source": "WP-008",
+      "relation": "role",
+      "target": "ROLE-DIAG"
+    },
+    {
+      "source": "WP-009",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "WP-009",
+      "relation": "components",
+      "target": "COMP-008"
+    },
+    {
+      "source": "WP-009",
+      "relation": "depends_on",
+      "target": "WP-008"
+    },
+    {
+      "source": "WP-009",
+      "relation": "implements",
+      "target": "US-015"
+    },
+    {
+      "source": "WP-009",
+      "relation": "implements",
+      "target": "US-016"
+    },
+    {
+      "source": "WP-009",
+      "relation": "role",
+      "target": "ROLE-UX"
+    },
+    {
+      "source": "WP-010",
+      "relation": "components",
+      "target": "COMP-009"
+    },
+    {
+      "source": "WP-010",
+      "relation": "depends_on",
+      "target": "WP-008"
+    },
+    {
+      "source": "WP-010",
+      "relation": "implements",
+      "target": "US-017"
+    },
+    {
+      "source": "WP-010",
+      "relation": "implements",
+      "target": "US-018"
+    },
+    {
+      "source": "WP-010",
+      "relation": "role",
+      "target": "ROLE-OPS"
+    },
+    {
+      "source": "WP-011",
+      "relation": "components",
+      "target": "COMP-005"
+    },
+    {
+      "source": "WP-011",
+      "relation": "components",
+      "target": "COMP-010"
+    },
+    {
+      "source": "WP-011",
+      "relation": "depends_on",
+      "target": "WP-009"
+    },
+    {
+      "source": "WP-011",
+      "relation": "depends_on",
+      "target": "WP-010"
+    },
+    {
+      "source": "WP-011",
+      "relation": "implements",
+      "target": "US-020"
+    },
+    {
+      "source": "WP-011",
+      "relation": "role",
+      "target": "ROLE-REVIEW"
+    }
+  ],
+  "snapshot_digest": "13a66fd9b2c100b6b58170da73215ec962d641d2339a1158ceb69c012c1f8a1e"
+}

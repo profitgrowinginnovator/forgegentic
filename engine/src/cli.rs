@@ -99,8 +99,13 @@ pub(crate) fn has_installed_studio() -> bool {
 }
 
 pub(crate) fn dispatch(args: &[OsString]) -> Option<ExitCode> {
-    if let Some(action @ ("verifier-suggest" | "verifier-prepare" | "verifier-run")) =
-        args.first().and_then(|arg| arg.to_str())
+    if let Some(
+        action @ ("verifier-suggest"
+        | "verifier-prepare"
+        | "verifier-run"
+        | "verifier-starter-run"
+        | "verifier-suite-run"),
+    ) = args.first().and_then(|arg| arg.to_str())
     {
         return Some(match verifier_profile::dispatch(action, &args[1..]) {
             Ok(()) => ExitCode::SUCCESS,

@@ -1,0 +1,18 @@
+{
+  "artifacts": 89,
+  "criteria": 40,
+  "edges": 333,
+  "stories": 20,
+  "test_cases": 20,
+  "work_packages": 12,
+  "checks": [
+    "jsonschema validation passed",
+    "unique artifact and acceptance IDs",
+    "typed relationship targets and types",
+    "acyclic prerequisite DAGs",
+    "complete proposed criterion-to-test coverage",
+    "relative Markdown links verified",
+    "front matter and SHA-256 integrity matched"
+  ],
+  "runtime_tests": "not executed; specifications, not implemented code"
+}

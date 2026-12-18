@@ -10,6 +10,8 @@ use std::{
 };
 use tempfile::TempDir;
 
+mod starter;
+
 const INPUTS: &[&str] = &[
     "engine/Cargo.toml",
     "engine/Cargo.lock",
@@ -305,6 +307,21 @@ fn verify(prepared_file: &Path) -> Result<()> {
 }
 
 pub(super) fn dispatch(action: &str, args: &[OsString]) -> Result<()> {
+    if action == "verifier-suite-run" {
+        starter::verify(true)?;
+        if let Some((program, arguments)) = args.split_first() {
+            ensure!(
+                Path::new(program).is_absolute(),
+                "Use an absolute verifier command."
+            );
+            checked(Command::new(program).args(arguments))?;
+        }
+        return Ok(());
+    }
+    if action == "verifier-starter-run" {
+        ensure!(args.is_empty(), "Usage: forgegentic verifier-starter-run");
+        return starter::verify(false);
+    }
     if action == "verifier-run" {
         let [prepared] = args else {
             anyhow::bail!("Usage: forgegentic verifier-run <prepared-profile.json>")

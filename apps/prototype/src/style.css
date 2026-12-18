@@ -85,6 +85,7 @@ tbody tr:last-child > * { border-bottom: none; }
 .event-footer { display: flex; align-items: center; gap: 6px; padding: 10px 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 .stages { display: flex; flex-wrap: wrap; gap: 7px; padding: 13px 18px; }
 .stage { display: inline-flex; align-items: center; gap: 5px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: white; color: #26342c; font-size: 12px; }
+.stage:disabled { cursor: default; }
 .stage:hover, .stage.current { border-color: #82a890; background: #edf5ed; }
 .stage-detail { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin: 0 18px 16px; border-top: 1px solid var(--line); padding-top: 11px; }
 .stage-detail h3 { font-size: 14px; }

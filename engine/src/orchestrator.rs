@@ -180,7 +180,7 @@ fn validate(plan: &Plan) -> Result<()> {
                     || task
                         .scope
                         .iter()
-                        .any(|path| !integration::valid_scope(path))
+                        .any(|path| path != "./" && !integration::valid_scope(path))
             }))
     {
         return Err(
@@ -518,6 +518,33 @@ fn run_process_at(
 
 fn supervise(dir: &Path, freeze: Option<(&str, u32)>) -> Result<bool> {
     let task: Task = serde_json::from_slice(&fs::read(dir.join("task.json"))?)?;
+    let mut prompt = task.prompt;
+    if let Some((_, attempt)) = freeze
+        && attempt > 1
+        && task
+            .acceptance
+            .get(1)
+            .is_some_and(|action| action == "verifier-suite-run")
+        && let Some((prefix, _)) = dir
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.rsplit_once("-attempt-"))
+    {
+        let previous = dir.with_file_name(format!("{prefix}-attempt-{}", attempt - 1));
+        if let Ok(output) = fs::read_to_string(previous.join("acceptance.stdout")) {
+            let failed: Vec<_> = ["code", "functional", "security", "performance"]
+                .into_iter()
+                .filter(|check| {
+                    output
+                        .lines()
+                        .any(|line| line == format!("Forgegentic check: {check} failed"))
+                })
+                .collect();
+            if !failed.is_empty() {
+                prompt.push_str(&format!("\nThe previous attempt failed these checks: {}. Address those failures and keep every check enabled.", failed.join(", ")));
+            }
+        }
+    }
     let deadline = Instant::now() + Duration::from_secs(task.timeout_secs);
     let state_dir = dir.join("codex-state");
     fs::create_dir(&state_dir)?;
@@ -545,7 +572,7 @@ fn supervise(dir: &Path, freeze: Option<(&str, u32)>) -> Result<bool> {
             "never",
             "--",
         ])
-        .arg(&task.prompt);
+        .arg(prompt);
     let outcome = match run_process(&mut worker, dir, "worker", deadline)? {
         ProcessResult::Passed => {
             let snapshot = freeze
@@ -743,6 +770,7 @@ fn status(root: &Path) -> Result<bool> {
         let candidate: Option<Candidate> = integration::read(&dir.join("candidate.json"))?;
         let mut detail = serde_json::json!({
             "id":task.id,"status":state.status,"attempt":state.attempts,"brief":task.prompt,
+            "verification_suite":task.acceptance.get(1).is_some_and(|action| action == "verifier-suite-run"),
             "depends_on":task.depends_on, "candidate":candidate,
             "integrated": integration::read::<String>(&dir.join("integrated.json"))?,
             "decision": integration::read::<Decision>(&dir.join("final-decision.json"))?

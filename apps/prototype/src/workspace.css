@@ -59,3 +59,5 @@
 .wp-back-test { justify-self: start; }
 @media (max-width: 950px) { .wp-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 650px) { .wp-main, .wp-top { padding: 14px; } .wp-tabs { gap: 12px; } .wp-deployment-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.studio-run-output { max-height: 18rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

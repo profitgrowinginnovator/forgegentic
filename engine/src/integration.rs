@@ -111,17 +111,38 @@ fn changed(repo: &Path, base: &str, commit: &str) -> Result<Vec<String>> {
 }
 
 fn ensure_scope(files: &[String], scope: &[String]) -> Result<()> {
+    let whole_project = scope.iter().any(|allowed| allowed == "./");
     if files.is_empty()
         || files.iter().any(|file| {
             !valid_scope(file)
-                || !scope.iter().any(|allowed| {
-                    file == allowed || allowed.ends_with('/') && file.starts_with(allowed)
-                })
+                || if whole_project {
+                    protected_project_path(file)
+                } else {
+                    !scope.iter().any(|allowed| {
+                        file == allowed || allowed.ends_with('/') && file.starts_with(allowed)
+                    })
+                }
         })
     {
         return Err("candidate contains no changes or changes outside its approved scope".into());
     }
     Ok(())
+}
+
+fn protected_project_path(path: &str) -> bool {
+    path.split('/').any(|part| {
+        matches!(
+            part.to_ascii_lowercase().as_str(),
+            ".git"
+                | ".github"
+                | ".codex"
+                | ".agents"
+                | ".gitmodules"
+                | ".gitattributes"
+                | "agents.md"
+                | "agents.override.md"
+        )
+    })
 }
 
 fn commit(repo: &Path, tree: &str, parents: &[&str], message: &str) -> Result<String> {
@@ -415,4 +436,22 @@ pub(crate) fn recover(repo: &Path, dir: &Path, policy: &Integration) -> Result<O
         }
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod starter_scope_tests {
+    use super::ensure_scope;
+
+    #[test]
+    fn whole_project_scope_excludes_protected_configuration() {
+        let scope = ["./".to_owned()];
+        assert!(ensure_scope(&["src/main.rs".to_owned()], &scope).is_ok());
+        for path in [
+            ".github/workflows/release.yml",
+            "src/.codex/config.toml",
+            "docs/AGENTS.override.md",
+        ] {
+            assert!(ensure_scope(&[path.to_owned()], &scope).is_err());
+        }
+    }
 }
