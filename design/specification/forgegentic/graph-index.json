@@ -1648,7 +1648,7 @@
     },
     {
       "id": "WP-000",
-      "path": "work-packages/WP-000-baseline-and-guardrails.md",
+      "path": "work-packages/done/WP-000-baseline-and-guardrails.md",
       "metadata": {
         "schema_version": 1,
         "id": "WP-000",
@@ -1671,7 +1671,7 @@
     },
     {
       "id": "WP-001",
-      "path": "work-packages/WP-001-freeze-contract-and-qa.md",
+      "path": "work-packages/done/WP-001-freeze-contract-and-qa.md",
       "metadata": {
         "schema_version": 1,
         "id": "WP-001",
@@ -1702,7 +1702,7 @@
     },
     {
       "id": "WP-002",
-      "path": "work-packages/WP-002-spec-core.md",
+      "path": "work-packages/done/WP-002-spec-core.md",
       "metadata": {
         "schema_version": 1,
         "id": "WP-002",
@@ -1727,7 +1727,7 @@
     },
     {
       "id": "WP-003",
-      "path": "work-packages/WP-003-mandate-core.md",
+      "path": "work-packages/done/WP-003-mandate-core.md",
       "metadata": {
         "schema_version": 1,
         "id": "WP-003",

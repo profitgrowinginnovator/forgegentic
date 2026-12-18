@@ -74,7 +74,7 @@
         "TC-019",
         "TC-020"
       ],
-      "acceptance_gate": "work-packages/WP-000-baseline-and-guardrails.md",
+      "acceptance_gate": "work-packages/done/WP-000-baseline-and-guardrails.md",
       "writable_paths": null,
       "native_verifier": null
     },
@@ -105,7 +105,7 @@
         "TC-013",
         "TC-019"
       ],
-      "acceptance_gate": "work-packages/WP-001-freeze-contract-and-qa.md",
+      "acceptance_gate": "work-packages/done/WP-001-freeze-contract-and-qa.md",
       "writable_paths": null,
       "native_verifier": null
     },
@@ -127,7 +127,7 @@
         "TC-001",
         "TC-002"
       ],
-      "acceptance_gate": "work-packages/WP-002-spec-core.md",
+      "acceptance_gate": "work-packages/done/WP-002-spec-core.md",
       "writable_paths": null,
       "native_verifier": null
     },
@@ -147,7 +147,7 @@
       "story_test_ids": [
         "TC-013"
       ],
-      "acceptance_gate": "work-packages/WP-003-mandate-core.md",
+      "acceptance_gate": "work-packages/done/WP-003-mandate-core.md",
       "writable_paths": null,
       "native_verifier": null
     },
