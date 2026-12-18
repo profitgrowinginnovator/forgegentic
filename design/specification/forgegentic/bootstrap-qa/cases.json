@@ -1,0 +1,17 @@
+{
+  "TC-001": [
+    {"test": "tc001_rename_and_exact_bytes", "criteria": ["AC-001-01", "AC-001-02"], "input": "Same valid Markdown bytes at old.md and new.md, then append LF", "expect": "Stable ID, revision and exact digest across rename, new path and changed digest after edit"},
+    {"test": "tc001_invalid_input_diagnostics", "criteria": ["AC-001-01"], "input": ["JSON array", "missing closing fence", "duplicate revision key", "missing revision", "unknown metadata", "unsupported version", "relative traversal", "absolute path"], "expect": "Typed rejection with supplied path for every input"},
+    {"test": "tc001_rejected_rebuild_preserves_previous_graph", "criteria": ["AC-001-01", "AC-001-02"], "input": "Two files contain VIS-A", "expect": "DuplicateId on second.md and original graph retained"}
+  ],
+  "TC-002": [
+    {"test": "tc002_impact_follows_inverse_dependencies_and_test_edges", "criteria": ["AC-002-01", "AC-002-02"], "input": "Change US-B body under US-A -> US-B, TC-A -> US-A and unrelated US-C", "expect": "Sorted TC-A, US-A, US-B with required reason paths from US-B. Empty impact for identical snapshots"},
+    {"test": "tc002_reject_invalid_graphs", "criteria": ["AC-002-01"], "input": ["missing prerequisite", "vision as story prerequisite", "self-cycle", "two-story cycle", "repeated prerequisite"], "expect": "MissingTarget, InvalidEdge, DependencyCycle, DependencyCycle, InvalidMetadata with offending path"}
+  ],
+  "TC-013": [
+    {"test": "tc013_valid_and_missing_authority", "criteria": ["AC-013-01"], "input": "Matching local request one second before expiry, then remove receipt", "expect": "Admit, then Missing"},
+    {"test": "tc013_full_baseline_identity", "criteria": ["AC-013-01", "AC-013-02"], "input": ["cf5f8159600961b9501e5119e30b0e0b3c48639a920a25ff83c1a5003a0b093b", "40-character prefix", "last digit changed to 0"], "expect": ["Admit", "Baseline", "Baseline"]},
+    {"test": "tc013_expiry_and_revocation", "criteria": ["AC-013-02"], "input": ["at expiry", "after expiry", "revoked before expiry"], "expect": "Expired, Expired, Revoked"},
+    {"test": "tc013_refuses_mismatches", "criteria": ["AC-013-02"], "input": ["repository", "baseline commit", "Stable digest", "spec digest", "spec revision", "work package", "destination ref", "extra path", "traversal path", "verifier digest", "workers", "attempts", "attempt duration", "aggregate duration"], "expect": ["Repository", "Baseline", "Baseline", "Specification", "Specification", "Package", "Destination", "Scope", "Scope", "Verifier", "Budget", "Budget", "Budget", "Budget"]}
+  ]
+}
