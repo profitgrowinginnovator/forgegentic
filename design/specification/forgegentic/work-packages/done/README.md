@@ -6,5 +6,4 @@
 | WP-001 | Corrected QA contract accepted and integrated as `96a380b`. Intake and fail-before evidence recorded. |
 | WP-002 | Specification core integrated as `fdcf918`. Five independent tests passed. |
 | WP-003 | Mandate core integrated as `74c12f2`. The combined tree passed all nine independent tests. |
-
-These packages establish the isolated cores and their combined acceptance. WP-004 covers the first integrated CLI proof.
+| WP-004 | First integrated CLI proof at `5aea837`. All nine module tests passed. The CLI validated the 89-artifact pack, reported change impact, and rejected a shortened SHA-256 baseline. |
