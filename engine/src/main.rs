@@ -1,8 +1,10 @@
 mod cli;
 #[cfg(unix)]
 mod integration;
+pub mod mandate;
 #[cfg(unix)]
 mod orchestrator;
+pub mod specification;
 
 use std::{
     io::{self, IsTerminal, Read},

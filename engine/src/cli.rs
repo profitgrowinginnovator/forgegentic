@@ -1,6 +1,7 @@
 mod cloud;
 mod github_workspace;
 mod installed;
+mod specification;
 mod studio_database;
 mod verifier_profile;
 
@@ -30,6 +31,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Validate a specification or inspect proposed change impact.
+    #[command(subcommand)]
+    Spec(specification::Spec),
+    /// Check supplied policy data offline without granting execution authority.
+    #[command(subcommand)]
+    Mandate(specification::Policy),
     /// Start the installed Studio on loopback.
     Studio {
         #[arg(long, default_value_t = 5173, value_parser = clap::value_parser!(u16).range(1..))]
@@ -147,7 +154,9 @@ pub(crate) fn dispatch(args: &[OsString]) -> Option<ExitCode> {
     }
     if !matches!(
         args.first()?.to_str()?,
-        "dev"
+        "spec"
+            | "mandate"
+            | "dev"
             | "studio"
             | "deploy"
             | "undeploy"
@@ -185,6 +194,8 @@ pub(crate) fn dispatch(args: &[OsString]) -> Option<ExitCode> {
 
 fn run(cli: Cli) -> Result<()> {
     match &cli.action {
+        Action::Spec(command) => return command.run(),
+        Action::Mandate(command) => return command.run(),
         Action::Studio { port } => return installed::run(*port),
         Action::Dev { port, workspace } if has_installed_studio() => {
             ensure!(
@@ -197,7 +208,7 @@ fn run(cli: Cli) -> Result<()> {
     }
     let checkout = Checkout::load()?;
     match cli.action {
-        Action::Studio { .. } => unreachable!(),
+        Action::Studio { .. } | Action::Spec(_) | Action::Mandate(_) => unreachable!(),
         #[cfg(unix)]
         Action::Dev { port, workspace } => checkout.dev(port, workspace),
         #[cfg(not(unix))]
