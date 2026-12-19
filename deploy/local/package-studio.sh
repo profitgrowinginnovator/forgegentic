@@ -21,12 +21,15 @@ cp "$app/package.json" "$app/package-lock.json" "$app/tsconfig.json" "$app/index
 mkdir -p "$package/archive/forgegentic-studio"
 runtime=$package/archive/forgegentic-studio
 cp -R "$package/frontend/dist" "$runtime/"
-for file in installed-studio managed-workspaces product-store studio-bridge studio-lifecycle studio-releases studio-discovery studio-verify studio-verifiers studio-docker github-store postgres-store; do
+for file in installed-studio managed-workspaces product-store github-store postgres-store; do
   cp "$app/$file.mjs" "$runtime/"
 done
-# Ship the local GitHub workflow modules alongside the bridge.
-for file in "$app"/studio-github*.mjs "$app"/studio-publish*.mjs "$app"/studio-managed*.mjs "$app"/studio-candidate*.mjs; do
-  if [ -f "$file" ]; then cp "$file" "$runtime/"; fi
+# Ship the Studio bridge and its runtime modules together.
+for file in "$app"/studio-*.mjs; do
+  case "$file" in
+    *.test.mjs) continue ;;
+  esac
+  cp "$file" "$runtime/"
 done
 sed -n 's/^version = "\(.*\)"$/\1/p' "$root/engine/Cargo.toml" > "$runtime/version.txt"
 tar -C "$runtime" -czf "$package/studio.tar.gz" .
