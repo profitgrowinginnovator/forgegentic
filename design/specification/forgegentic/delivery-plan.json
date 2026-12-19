@@ -228,7 +228,7 @@
         "TC-008",
         "TC-009"
       ],
-      "acceptance_gate": "work-packages/WP-006-engine-adapter.md",
+      "acceptance_gate": "work-packages/done/WP-006-engine-adapter.md",
       "writable_paths": null,
       "native_verifier": null
     },
