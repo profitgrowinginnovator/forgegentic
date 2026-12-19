@@ -129,7 +129,7 @@ fn ensure_scope(files: &[String], scope: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn protected_project_path(path: &str) -> bool {
+pub(crate) fn protected_project_path(path: &str) -> bool {
     path.split('/').any(|part| {
         matches!(
             part.to_ascii_lowercase().as_str(),
@@ -287,7 +287,7 @@ pub(crate) fn key(binding: &Binding) -> Result<String> {
     digest(&serde_json::to_vec(binding)?)
 }
 
-fn assert_unchecked(repo: &Path, reference: &str) -> Result<()> {
+pub(crate) fn assert_unchecked(repo: &Path, reference: &str) -> Result<()> {
     let listing = git(git_at(repo).args(["worktree", "list", "--porcelain"]))?;
     if listing
         .lines()
@@ -307,6 +307,7 @@ pub(crate) fn fetch_destination(repo: &Path, mirror: &Path, expected: &str) -> R
 }
 
 pub(crate) fn publish(
+    authorize: impl Fn() -> Result<()>,
     repo: &Path,
     root: &Path,
     dir: &Path,
@@ -328,6 +329,7 @@ pub(crate) fn publish(
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) } != 0 {
         return Err("integration destination is currently locked".into());
     }
+    authorize()?;
     let mirror = root.join("repo.git");
     let reference = format!("refs/heads/{}", policy.branch);
     let journal = dir.join(format!("publication-{}.json", key(binding)?));
@@ -369,6 +371,7 @@ pub(crate) fn publish(
                 .args(["worktree", "add", "--detach"])
                 .arg(&checkout)
                 .arg(&id))?;
+            authorize()?;
             let args = &policy.verify;
             if !matches!(
                 run_process(
@@ -408,8 +411,10 @@ pub(crate) fn publish(
         .arg(&mirror)
         .arg(&publication.commit))?;
     assert_unchecked(repo, &reference)?;
+    authorize()?;
     git(git_at(repo).args([
         "update-ref",
+        "--no-deref",
         &reference,
         &publication.commit,
         &binding.expected,

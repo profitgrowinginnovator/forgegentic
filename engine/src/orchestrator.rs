@@ -1,4 +1,6 @@
+mod authority;
 use crate::integration::{self, Candidate, Decision};
+use authority::Authority;
 #[path = "cli/draft_pr.rs"]
 mod draft_pr;
 use serde::{Deserialize, Serialize};
@@ -48,6 +50,8 @@ struct Task {
 
 #[derive(Serialize, Deserialize)]
 struct Run {
+    #[serde(default)]
+    authority: Option<Authority>,
     repo: PathBuf,
     baseline: String,
     plan: Plan,
@@ -199,7 +203,13 @@ pub(crate) fn git(command: &mut Command) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?.trim_end().to_owned())
 }
 
-fn initialize(store: &Store, root: &Path, repo: PathBuf, plan: Plan) -> Result<Run> {
+fn initialize(
+    store: &Store,
+    root: &Path,
+    repo: PathBuf,
+    plan: Plan,
+    authority: Option<Authority>,
+) -> Result<Run> {
     store.sql(
         "CREATE TABLE IF NOT EXISTS run (definition TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS tasks (position INTEGER PRIMARY KEY, status TEXT NOT NULL, tries INTEGER NOT NULL);
@@ -209,15 +219,28 @@ fn initialize(store: &Store, root: &Path, repo: PathBuf, plan: Plan) -> Result<R
     let mirror = root.join("repo.git");
     if !existing.is_empty() {
         let run: Run = serde_json::from_str(&existing)?;
+        if run.authority != authority {
+            return Err(
+                "run authority changed or missing. Resume authorized runs with advance or run-authorized"
+                    .into(),
+            );
+        }
         if run.plan != plan || run.repo != repo {
             return Err("run directory belongs to a different plan or repository".into());
         }
+        run.check(root)?;
         return Ok(run);
     }
     let baseline = git(Command::new("git")
         .arg("-C")
         .arg(&repo)
         .args(["rev-parse", "HEAD"]))?;
+    if let Some(a) = &authority {
+        a.check(root, &repo, &plan, &baseline)?;
+        if integration::head(&repo, plan.integration.as_ref().unwrap())? != baseline {
+            return Err("stale mandate baseline".into());
+        }
+    }
     // A crash during initial cloning can leave a partial mirror. No attempts exist yet.
     if mirror.exists() {
         fs::remove_dir_all(&mirror)?;
@@ -232,9 +255,18 @@ fn initialize(store: &Store, root: &Path, repo: PathBuf, plan: Plan) -> Result<R
         &format!("{baseline}^{{commit}}"),
     ]))?;
     let run = Run {
+        authority,
         repo,
         baseline,
         plan,
+    };
+    let tracking = if run.authority.is_some() {
+        format!(
+            "CREATE TABLE authorized_head (head TEXT NOT NULL); INSERT INTO authorized_head VALUES ('{}');",
+            run.baseline
+        )
+    } else {
+        String::new()
     };
     let definition = serde_json::to_string(&run)?.replace('\'', "''");
     let rows = (0..run.plan.tasks.len())
@@ -242,7 +274,7 @@ fn initialize(store: &Store, root: &Path, repo: PathBuf, plan: Plan) -> Result<R
         .collect::<Vec<_>>()
         .join(",");
     store.sql(&format!(
-        "BEGIN; INSERT INTO run VALUES ('{definition}'); INSERT INTO tasks VALUES {rows}; COMMIT;"
+        "BEGIN; {tracking} INSERT INTO run VALUES ('{definition}'); INSERT INTO tasks VALUES {rows}; COMMIT;"
     ))?;
     Ok(run)
 }
@@ -310,14 +342,14 @@ fn load_run(root: &Path) -> Result<Run> {
     )?)
 }
 
-fn orchestrate(repo: &Path, plan: Plan, root: &Path) -> Result<bool> {
+fn orchestrate(authority: Option<Authority>, repo: &Path, plan: Plan, root: &Path) -> Result<bool> {
     validate(&plan)?;
     fs::create_dir_all(root)?;
     let root = root.canonicalize()?;
     let repo = repo.canonicalize()?;
     let lock = lock_run(&root)?;
     let store = Store(root.join("run.sqlite"));
-    let run = initialize(&store, &root, repo, plan)?;
+    let run = initialize(&store, &root, repo, plan, authority)?;
     for (position, state) in store.states()?.iter().enumerate() {
         if state.status == "running" {
             let outcome =
@@ -379,6 +411,9 @@ fn orchestrate(repo: &Path, plan: Plan, root: &Path) -> Result<bool> {
         } else {
             run.baseline.clone()
         };
+        if run.authority.is_some() && baseline != store.expected()? {
+            return Err("unaccounted branch movement".into());
+        }
         for (position, task) in run.plan.tasks.iter().enumerate() {
             if states[position].status != "pending" {
                 continue;
@@ -420,6 +455,13 @@ fn orchestrate(repo: &Path, plan: Plan, root: &Path) -> Result<bool> {
                     }
                 }
                 let attempt = states[position].attempts + 1;
+                run.check(&root)?;
+                if run.authority.is_some()
+                    && integration::head(&run.repo, run.plan.integration.as_ref().unwrap())?
+                        != baseline
+                {
+                    return Err("destination moved before dispatch".into());
+                }
                 store.start(position, attempt)?;
                 launched += 1;
                 match launch(&root, &lock, &run, &baseline, position, attempt) {
@@ -641,16 +683,32 @@ fn process_promotions(root: &Path, run: &Run, policy: &Integration, store: &Stor
         let dir = attempt_dir(root, position, state.attempts);
         let candidate: Candidate =
             integration::read(&dir.join("candidate.json"))?.ok_or("missing accepted candidate")?;
-        if let Some(commit) = integration::recover(&run.repo, &dir, policy)? {
+        let automatic = run.authority.is_some();
+        run.check(root)?;
+        if !automatic && let Some(commit) = integration::recover(&run.repo, &dir, policy)? {
             integration::save(&dir.join("integrated.json"), &commit)?;
             store.set_status(position, "integrated")?;
             continue;
         }
-        let proposal = integration::binding(&run.repo, policy, candidate, &task.scope)?;
+        let mut proposal = integration::binding(&run.repo, policy, candidate, &task.scope)?;
+        if automatic {
+            if proposal.candidate.task != task.id || proposal.candidate.attempt != state.attempts {
+                return Err("candidate identity mismatch".into());
+            }
+            // Reopen only the journal bound to the last recorded head, even after a crash following CAS.
+            proposal.expected = store.expected()?;
+        }
         let key = integration::key(&proposal)?;
-        let Some(decision): Option<Decision> =
+        let Some(decision): Option<Decision> = (if automatic {
+            Some(Decision {
+                binding: proposal.clone(),
+                action: "approve".into(),
+                feedback: "Standing mandate".into(),
+                recorded_unix_seconds: authority::now()?,
+            })
+        } else {
             integration::read(&dir.join(format!("approval-{key}.json")))?
-        else {
+        }) else {
             continue;
         };
         if decision.binding != proposal {
@@ -670,6 +728,7 @@ fn process_promotions(root: &Path, run: &Run, policy: &Integration, store: &Stor
         let result = integration::verify_candidate(&dir, &proposal.candidate, &task.scope)
             .and_then(|()| {
                 integration::publish(
+                    || run.check(root),
                     &run.repo,
                     root,
                     &dir,
@@ -682,7 +741,7 @@ fn process_promotions(root: &Path, run: &Run, policy: &Integration, store: &Stor
             Ok(commit) => {
                 integration::save(&dir.join("final-decision.json"), &decision)?;
                 integration::save(&dir.join("integrated.json"), &commit)?;
-                store.set_status(position, "integrated")?;
+                store.integrated(position, &commit, automatic)?;
             }
             Err(error) => integration::save(
                 &dir.join(format!("integration-error-{key}.json")),
@@ -840,8 +899,13 @@ fn status(root: &Path) -> Result<bool> {
 
 pub fn dispatch(args: &[OsString]) -> Result<bool> {
     match args {
+        [mode, repo, manifest, root, receipt, digest] if mode == "run-authorized" => {
+            let bytes = fs::read(manifest)?;
+            let authority = Authority::new(Path::new(receipt), digest, &bytes)?;
+            orchestrate(Some(authority), Path::new(repo), serde_json::from_slice(&bytes)?, Path::new(root))
+        }
         [mode, repo, manifest, root] if mode == "run" => {
-            orchestrate(Path::new(repo), serde_json::from_slice(&fs::read(manifest)?)?, Path::new(root))
+            orchestrate(None, Path::new(repo), serde_json::from_slice(&fs::read(manifest)?)?, Path::new(root))
         }
         [mode, dir] if mode == "_attempt" => supervise(Path::new(dir), None),
         [mode, dir, base, attempt] if mode == "_attempt" => supervise(Path::new(dir),
@@ -861,8 +925,8 @@ pub fn dispatch(args: &[OsString]) -> Result<bool> {
         [mode, root] if mode == "advance" => {
             let root = Path::new(root);
             let run = load_run(root)?;
-            orchestrate(&run.repo, run.plan, root)
+            orchestrate(run.authority, &run.repo, run.plan, root)
         }
-        _ => Err("usage: forgegentic run <git-repo> <plan.json> <run-directory> | integration-status|integration-decision|advance <run-directory> | draft-pr-plan <run-directory> <task> | draft-pr <run-directory> <task> <approval-key>".into()),
+        _ => Err("usage: forgegentic run-authorized <repo> <native-plan.json> <run-directory> <receipt.json> <approved-sha256> | run <git-repo> <plan.json> <run-directory> | integration-status|integration-decision|advance <run-directory> | draft-pr-plan <run-directory> <task> | draft-pr <run-directory> <task> <approval-key>".into()),
     }
 }
