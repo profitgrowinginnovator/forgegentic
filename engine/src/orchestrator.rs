@@ -1,4 +1,5 @@
 mod authority;
+mod runtime;
 use crate::integration::{self, Candidate, Decision};
 use authority::Authority;
 #[path = "cli/draft_pr.rs"]
@@ -228,7 +229,6 @@ fn initialize(
         if run.plan != plan || run.repo != repo {
             return Err("run directory belongs to a different plan or repository".into());
         }
-        run.check(root)?;
         return Ok(run);
     }
     let baseline = git(Command::new("git")
@@ -260,6 +260,13 @@ fn initialize(
         baseline,
         plan,
     };
+    if let Some(auth) = &run.authority {
+        let (seconds, expiry) = auth.limits()?;
+        integration::save(
+            &root.join("deadline.json"),
+            &expiry.min(authority::now()?.saturating_add(seconds)),
+        )?;
+    }
     let tracking = if run.authority.is_some() {
         format!(
             "CREATE TABLE authorized_head (head TEXT NOT NULL); INSERT INTO authorized_head VALUES ('{}');",
@@ -350,6 +357,14 @@ fn orchestrate(authority: Option<Authority>, repo: &Path, plan: Plan, root: &Pat
     let lock = lock_run(&root)?;
     let store = Store(root.join("run.sqlite"));
     let run = initialize(&store, &root, repo, plan, authority)?;
+    store.prepare_runtime()?;
+    if run.authority.is_some() && !root.join("deadline.json").try_exists()? {
+        // Pre-runtime runs are still bounded by their original receipt expiry.
+        integration::save(
+            &root.join("deadline.json"),
+            &run.authority.as_ref().unwrap().limits()?.1,
+        )?;
+    }
     for (position, state) in store.states()?.iter().enumerate() {
         if state.status == "running" {
             let outcome =
@@ -369,14 +384,28 @@ fn orchestrate(authority: Option<Authority>, repo: &Path, plan: Plan, root: &Pat
         .enumerate()
         .map(|(position, task)| (task.id.as_str(), position))
         .collect();
+    let mut stopping = !store
+        .sql("SELECT identity FROM run_events WHERE kind='stop'")?
+        .is_empty();
+    let mut remaining = store.available(&run)?;
+    let mut idle = false;
     let mut active: Vec<Active> = Vec::new();
     loop {
+        if !stopping && runtime::cancelled(&root) {
+            store.stop("cancelled")?;
+            stopping = true;
+        }
+        if !stopping && runtime::deadline(&root, 3600)? <= Instant::now() {
+            store.stop("budget_exhausted")?;
+            stopping = true;
+        }
         let mut next = 0;
         while next < active.len() {
             if active[next].child.try_wait()?.is_none() {
                 next += 1;
                 continue;
             }
+            idle = false;
             let finished = active.remove(next);
             let limit = run.plan.tasks[finished.position].attempts;
             let outcome = read_outcome(
@@ -385,18 +414,22 @@ fn orchestrate(authority: Option<Authority>, repo: &Path, plan: Plan, root: &Pat
             );
             store.finish(finished.position, finished.attempt, outcome, limit)?;
         }
-        // Finish a whole batch before picking the next one so completion timing
-        // cannot change which tasks are selected together.
-        if !active.is_empty() {
+        if stopping && active.is_empty() {
+            if runtime::cancelled(&root) {
+                store.stop("cancelled")?;
+            }
+            return Ok(false);
+        }
+        if stopping || idle || active.len() == run.plan.parallelism {
             thread::sleep(POLL_INTERVAL);
             continue;
         }
-        if root.join("cancel.request").exists() {
-            store.sql("UPDATE tasks SET status='cancelled' WHERE status='pending'")?;
-            return Ok(false);
-        }
+        run.check(&root)?;
         if let Some(policy) = &run.plan.integration {
             process_promotions(&root, &run, policy, &store)?;
+            if runtime::cancelled(&root) || runtime::deadline(&root, 3600)? <= Instant::now() {
+                continue;
+            }
         }
         let states = store.states()?;
         let mut changed = false;
@@ -430,7 +463,7 @@ fn orchestrate(authority: Option<Authority>, repo: &Path, plan: Plan, root: &Pat
                     "UPDATE tasks SET status='blocked' WHERE position={position}"
                 ))?;
                 changed = true;
-            } else if launched < run.plan.parallelism
+            } else if active.len() < run.plan.parallelism
                 && dependencies.clone().all(|status| status == required)
             {
                 if run.plan.integration.is_some() && launched == 0 {
@@ -462,7 +495,18 @@ fn orchestrate(authority: Option<Authority>, repo: &Path, plan: Plan, root: &Pat
                 {
                     return Err("destination moved before dispatch".into());
                 }
+                if runtime::cancelled(&root) || runtime::deadline(&root, 3600)? <= Instant::now() {
+                    changed = true;
+                    break;
+                }
+                if remaining < task.timeout_secs {
+                    store.stop("budget_exhausted")?;
+                    stopping = true;
+                    changed = true;
+                    break;
+                }
                 store.start(position, attempt)?;
+                remaining -= task.timeout_secs;
                 launched += 1;
                 match launch(&root, &lock, &run, &baseline, position, attempt) {
                     Ok(child) => active.push(Active {
@@ -477,6 +521,11 @@ fn orchestrate(authority: Option<Authority>, repo: &Path, plan: Plan, root: &Pat
                 }
                 changed = true;
             }
+        }
+        if !changed && !active.is_empty() {
+            idle = true;
+            thread::sleep(POLL_INTERVAL);
+            continue;
         }
         if !changed {
             for (task, state) in run.plan.tasks.iter().zip(&states) {
@@ -521,8 +570,13 @@ fn run_process_at(
     name: &str,
     deadline: Instant,
 ) -> Result<ProcessResult> {
-    let cancellation = dir.parent().map(|root| root.join("cancel.request"));
-    let cancelled = || cancellation.as_ref().is_some_and(|path| path.exists());
+    let root = dir.parent().ok_or("missing run directory")?;
+    let root = if name == "verification" {
+        root.parent().ok_or("missing integration root")?
+    } else {
+        root
+    };
+    let cancelled = || runtime::cancelled(root);
     if cancelled() {
         return Ok(ProcessResult::Cancelled);
     }
@@ -587,35 +641,9 @@ fn supervise(dir: &Path, freeze: Option<(&str, u32)>) -> Result<bool> {
             }
         }
     }
-    let deadline = Instant::now() + Duration::from_secs(task.timeout_secs);
-    let state_dir = dir.join("codex-state");
-    fs::create_dir(&state_dir)?;
-    let sqlite_home = format!("sqlite_home={}", serde_json::to_string(&state_dir)?);
-    let mut worker = Command::new("codex");
-    if let Some(model) = &task.model {
-        worker.args(["-m", model]);
-    }
-    worker
-        .args([
-            "-a",
-            "never",
-            "exec",
-            "--sandbox",
-            "workspace-write",
-            "--ephemeral",
-            "-c",
-            &sqlite_home,
-            "-c",
-            "sandbox_workspace_write.writable_roots=[]",
-            "-c",
-            "sandbox_workspace_write.network_access=false",
-            "--json",
-            "--color",
-            "never",
-            "--",
-        ])
-        .arg(prompt);
-    let outcome = match run_process(&mut worker, dir, "worker", deadline)? {
+    let deadline = runtime::deadline(dir.parent().ok_or("missing run")?, task.timeout_secs)?;
+    use runtime::Worker;
+    let outcome = match runtime::Codex.execute(dir, task.model.as_deref(), &prompt, deadline)? {
         ProcessResult::Passed => {
             let snapshot = freeze
                 .map(|(base, _)| {
@@ -677,6 +705,9 @@ fn supervise(dir: &Path, freeze: Option<(&str, u32)>) -> Result<bool> {
 
 fn process_promotions(root: &Path, run: &Run, policy: &Integration, store: &Store) -> Result<()> {
     for (position, (task, state)) in run.plan.tasks.iter().zip(store.states()?).enumerate() {
+        if runtime::cancelled(root) || runtime::deadline(root, 3600)? <= Instant::now() {
+            break;
+        }
         if state.status != "passed" {
             continue;
         }
@@ -728,13 +759,24 @@ fn process_promotions(root: &Path, run: &Run, policy: &Integration, store: &Stor
         let result = integration::verify_candidate(&dir, &proposal.candidate, &task.scope)
             .and_then(|()| {
                 integration::publish(
-                    || run.check(root),
+                    || {
+                        run.check(root)?;
+                        if runtime::cancelled(root) {
+                            store.stop("cancelled")?;
+                            return Err("cancelled".into());
+                        }
+                        if runtime::deadline(root, 3600)? <= Instant::now() {
+                            store.stop("budget_exhausted")?;
+                            return Err("budget exhausted".into());
+                        }
+                        Ok(())
+                    },
                     &run.repo,
                     root,
                     &dir,
                     &proposal,
                     policy,
-                    Instant::now() + Duration::from_secs(task.timeout_secs),
+                    runtime::deadline(root, task.timeout_secs)?,
                 )
             });
         match result {

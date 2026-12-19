@@ -38,6 +38,15 @@ pub(super) fn now() -> Result<u64> {
 }
 
 impl Authority {
+    pub(super) fn limits(&self) -> Result<(u64, u64)> {
+        let bytes = fs::read(&self.path)?;
+        if hash(&bytes) != self.approved {
+            return Err("receipt digest mismatch".into());
+        }
+        let receipt: Receipt = serde_json::from_slice(&bytes)?;
+        Ok((receipt.max_worker_seconds, receipt.expires_at))
+    }
+
     pub(super) fn new(path: &Path, approved: &OsString, bytes: &[u8]) -> Result<Self> {
         let metadata = fs::symlink_metadata(path)?;
         if !metadata.is_file() {
