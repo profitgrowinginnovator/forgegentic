@@ -1,3 +1,4 @@
+import { validateDraft } from './studio-generated-preview.mjs'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { readFile, realpath } from 'node:fs/promises'
@@ -15,7 +16,7 @@ const text = (value, limit) => typeof value === 'string' && value.trim() && valu
 
 const lifecycleActions = ['archive-workspace', 'restore-workspace', 'delete-workspace', 'create-feature', 'retire-feature',
   'generate-prototype', 'test-prototype', 'decide-prototype']
-const candidateActions = ['candidate-start', 'candidate-status', 'candidate-review', 'candidate-publish']
+const candidateActions = ['candidate-exception', 'candidate-pause', 'candidate-resume', 'candidate-cancel', 'candidate-start', 'candidate-status', 'candidate-review', 'candidate-publish']
 const verifierActions = ['verifier-suggest', 'verifier-approve', 'verifier-auto', 'verifier-status']
 
 export function studioBridge({ repositories, stateRoot, engine, docker, store, hosted = false, checkout, enableGitHubSetup = false }) {
@@ -61,8 +62,24 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
     delete history.bindings
     for (const idea of history.ideas) {
       const product = history.products.find(item => item.id === idea.productId)
+      if (idea.prototype?.artifact || idea.prototype?.test?.digest) {
+        try { validateDraft(idea.id, idea.prototype) }
+        catch {
+          delete idea.prototype.artifact
+          delete idea.prototype.test
+          idea.prototype.invalid = true
+          continue
+        }
+      }
       if (idea.prototype && product && bindings.some(binding => binding.repository === product.repository)) {
         idea.candidateFingerprint = candidateFingerprint(product, idea)
+        idea.planned = await candidates.planned(product, idea)
+        if (idea.prototype.decision?.status === 'approved' && !product.archivedAt) {
+          try {
+            const { status, phase } = await candidates.handle('candidate-status', product, idea, {})
+            if (status !== 'idle') idea.latest = { status, phase }
+          } catch { /* Keep history readable while a controller is unavailable. */ }
+        }
       }
     }
     const verifierProfiles = await verifiers?.summaries(history.products, bindings)
@@ -128,13 +145,14 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
           if (!candidates || !bound(product)) {
             return send(403, { error: 'Candidate actions require a locally connected GitHub workspace and a trusted verifier.' })
           }
-          if (data.action === 'candidate-start' && !candidates.hasCustomVerifier(product.repository) &&
+          if (data.action === 'candidate-start' && idea.prototype && !await candidates.planned(product, idea) && !candidates.hasCustomVerifier(product.repository) &&
               idea.prototype?.decision?.status === 'approved' && idea.lifecycle !== 'stopped' &&
               data.prototypeFingerprint === candidateFingerprint(product, idea)) {
             await verifiers.handle('verifier-auto', product.repository)
           }
           const candidate = await candidates.handle(data.action, product, idea,
-            data.action === 'candidate-start' && data.projectScope === true ? { ...data, scope: ['./'] } : data)
+            data.action === 'candidate-start' ? { prototypeFingerprint: data.prototypeFingerprint, scope: ['./'] } : data,
+            bindings.find(item => item.repository === product.repository)?.checkout)
           return send(200, { ...await load(), candidate })
         }
         const allowed = [...repositories, ...bindings.map(binding => binding.repository)]
@@ -154,18 +172,18 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
             const idea = state.ideas.find(item => item.id === data.ideaId)
             return { idea, product: state.products.find(item => item.id === idea?.productId) }
           })
-          const buildScope = Array.isArray(data.buildScope) && data.buildScope.length ? data.buildScope : ['./']
+          const buildScope = ['./']
           if (approved && managed) {
             try {
               if (!bound(approved.product)) {
                 throw new Error('Automatic builds require a locally connected GitHub workspace.')
               }
-              if (!candidates.hasCustomVerifier(approved.product.repository)) {
+              if (!await candidates.planned(approved.product, approved.idea) && !candidates.hasCustomVerifier(approved.product.repository)) {
                 await verifiers.handle('verifier-auto', approved.product.repository)
               }
               candidate = await candidates.handle('candidate-start', approved.product, approved.idea, {
                 prototypeFingerprint: candidateFingerprint(approved.product, approved.idea), scope: buildScope,
-              })
+              }, await localCheckout(approved.product.repository))
             } catch (error) {
               candidateError = error.message
             }

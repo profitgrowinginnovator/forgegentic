@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Prototype } from './studio-types'
 import { workspaceUrl } from './studio-navigation'
 import ChecklistPrototype from './ChecklistPrototype'
@@ -9,17 +9,38 @@ export default function StudioPrototypeTest({ productId, ideaId }: { productId: 
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const checklist = draft?.acceptance.some(item => /\bchecklist\b/i.test(item)) &&
+  const frame = useRef<HTMLIFrameElement>(null)
+  const [shipments, setShipments] = useState<number[]>([])
+  const html = draft?.artifact?.html
+  useEffect(() => {
+    function receive(event: MessageEvent) {
+      if (!html || event.source !== frame.current?.contentWindow || event.origin !== 'null' ||
+        event.data?.spec !== draft?.artifact?.specSha256 || !Number.isSafeInteger(event.data.units)) return
+      setShipments(previous => [...previous, event.data.units])
+    }
+    window.addEventListener('message', receive)
+    return () => window.removeEventListener('message', receive)
+  }, [draft, html])
+  let remaining = 8
+  let rejected = false
+  for (const units of shipments) {
+    if (units > remaining) rejected = true
+    else remaining -= units
+  }
+  const checklist = !html && draft?.acceptance.some(item => /\bchecklist\b/i.test(item)) &&
     draft.acceptance.some(item => /\b(add|complete)\b/i.test(item))
   const back = workspaceUrl(productId ?? 'products') + '&view=Work&idea=' + encodeURIComponent(ideaId)
   useEffect(() => {
+    setChecked([])
+    setShipments([])
+    setDraft(undefined)
     const controller = new AbortController()
     fetch('/api/v1/studio', { signal: controller.signal }).then(async response => {
       if (!response.ok) throw new Error('The workspace is unavailable.')
       const data = await response.json()
       const idea = data.ideas.find((item: { id: string; productId: string }) => item.id === ideaId && item.productId === productId)
       const revision = new URLSearchParams(location.search).get('revision')
-      if (!idea?.prototype || idea.prototype.digest !== revision) throw new Error('This prototype revision is unavailable. Open the current revision from Work.')
+      if (!idea?.prototype || idea.prototype.invalid || idea.prototype.digest !== revision) throw new Error('This prototype revision is unavailable. Open the current revision from Work.')
       setDraft(idea.prototype)
     }).catch(error => { if (!controller.signal.aborted) setError(error.message) })
     return () => controller.abort()
@@ -32,7 +53,7 @@ export default function StudioPrototypeTest({ productId, ideaId }: { productId: 
     try {
       const response = await fetch('/api/v1/studio', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'test-prototype', ideaId, digest: draft.digest, checked, note }),
+        body: JSON.stringify({ action: 'test-prototype', ideaId, digest: draft.digest, checked, note, shipments }),
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error)
@@ -48,6 +69,12 @@ export default function StudioPrototypeTest({ productId, ideaId }: { productId: 
       <a className="wp-link wp-back-test" href={back}>← Back to prototype review</a>
       <h1>{draft?.title ?? 'Prototype walkthrough'}</h1>
       {error && <p role="alert" className="error">{error}</p>}
+      {html && <>
+        <p>Use synthetic data to try a valid quantity and one above the remaining capacity.</p>
+        <iframe ref={frame} title="Generated preview" sandbox="allow-scripts" referrerPolicy="no-referrer"
+          srcDoc={html} width="100%" height="210" />
+        <p role="status">Valid input {remaining < 8 ? 'recorded' : 'pending'} · Over-capacity test {rejected ? 'passed' : 'pending'}</p>
+      </>}
       {draft && checklist && <ChecklistPrototype key={draft.digest} digest={draft.digest} />}
       {draft && <section className="wp-panel">
         <div className="wp-panel-head"><h2>Walk through the proposed behavior</h2></div>
@@ -70,7 +97,7 @@ export default function StudioPrototypeTest({ productId, ideaId }: { productId: 
           </details>
           <label className="studio-form">Test note (optional)<textarea value={note} maxLength={500} rows={2} onChange={event => setNote(event.target.value)} /></label>
           <div className="wp-actions"><a className="wp-button" href={back}>Cancel test</a>
-            <button className="wp-button primary" disabled={busy || checked.length !== draft.steps.length} onClick={() => void finish()}>Finish walkthrough</button></div>
+            <button className="wp-button primary" disabled={busy || Boolean(html && (!rejected || remaining === 8)) || checked.length !== draft.steps.length} onClick={() => void finish()}>Finish walkthrough</button></div>
         </div>
       </section>}
     </main>
