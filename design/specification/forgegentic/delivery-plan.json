@@ -335,7 +335,7 @@
         "TC-017",
         "TC-018"
       ],
-      "acceptance_gate": "work-packages/WP-010-release-and-incidents.md",
+      "acceptance_gate": "work-packages/done/WP-010-release-and-incidents.md",
       "writable_paths": null,
       "native_verifier": null
     },
