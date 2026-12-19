@@ -1,6 +1,7 @@
 mod cloud;
 mod github_workspace;
 mod installed;
+mod local_release;
 #[cfg(unix)]
 mod planning;
 mod specification;
@@ -33,6 +34,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    #[command(subcommand)]
+    Release(local_release::Release),
     #[cfg(unix)]
     #[command(subcommand)]
     Plan(planning::Plan),
@@ -164,6 +167,7 @@ pub(crate) fn dispatch(args: &[OsString]) -> Option<ExitCode> {
         args.first()?.to_str()?,
         "spec"
             | "mandate"
+            | "release"
             | "plan"
             | "trace"
             | "dev"
@@ -204,6 +208,7 @@ pub(crate) fn dispatch(args: &[OsString]) -> Option<ExitCode> {
 
 fn run(cli: Cli) -> Result<()> {
     match &cli.action {
+        Action::Release(command) => return command.run(),
         #[cfg(unix)]
         Action::Plan(command) => return command.run(),
         #[cfg(unix)]
@@ -222,6 +227,7 @@ fn run(cli: Cli) -> Result<()> {
     }
     let checkout = Checkout::load()?;
     match cli.action {
+        Action::Release(_) => unreachable!(),
         #[cfg(unix)]
         Action::Plan(_) | Action::Trace(_) => unreachable!(),
         Action::Studio { .. } | Action::Spec(_) | Action::Mandate(_) => unreachable!(),

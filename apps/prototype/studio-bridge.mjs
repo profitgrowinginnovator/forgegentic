@@ -2,7 +2,7 @@ import { validateDraft } from './studio-generated-preview.mjs'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { readFile, realpath } from 'node:fs/promises'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 import { managedWorkspaces } from './managed-workspaces.mjs'
 import { candidateFingerprint, studioCandidates } from './studio-candidate.mjs'
@@ -19,7 +19,7 @@ const lifecycleActions = ['archive-workspace', 'restore-workspace', 'delete-work
 const candidateActions = ['candidate-exception', 'candidate-pause', 'candidate-resume', 'candidate-cancel', 'candidate-start', 'candidate-status', 'candidate-review', 'candidate-publish']
 const verifierActions = ['verifier-suggest', 'verifier-approve', 'verifier-auto', 'verifier-status']
 
-export function studioBridge({ repositories, stateRoot, engine, docker, store, hosted = false, checkout, enableGitHubSetup = false }) {
+export function studioBridge({ repositories, stateRoot, engine, docker, store, hosted = false, checkout, enableGitHubSetup = false, releasePolicies = JSON.parse(process.env.FORGEGENTIC_RELEASE_POLICIES ?? "{}") }) {
   const managed = !hosted && enableGitHubSetup ? managedWorkspaces({ root: stateRoot, engine, local: store }) : undefined
   const verifiers = managed && studioVerifiers(stateRoot, engine)
   const candidates = managed && studioCandidates(stateRoot, engine, process.env.FORGEGENTIC_WORKSPACE_VERIFIERS ?? '{}', verifiers)
@@ -83,6 +83,15 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
       }
     }
     const verifierProfiles = await verifiers?.summaries(history.products, bindings)
+    for (const product of history.products) {
+      delete product.localRelease
+      const policy = Object.hasOwn(releasePolicies, product.id) ? releasePolicies[product.id] : undefined
+      if (docker && engine && !product.archivedAt && policy?.releaseLocal === true && policy.repository === product.repository &&
+          (repositories.includes(product.repository) || bindings.some(binding => binding.repository === product.repository)) &&
+          typeof policy.profile === 'string' && isAbsolute(policy.profile)) {
+        product.localRelease = { buildEnabled: true }
+      }
+    }
     return { repositories, docker, ...history, ...await managed?.authentication(), verifierProfiles, candidateBuild: Boolean(candidates?.enabled) }
   }
 
@@ -189,8 +198,8 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
             }
           }
         } else if (releaseActions.includes(data.action)) {
-          if (!docker) return send(403, { error: 'The local Docker provider is not enabled.' })
-          await runReleaseAction({ store: activeStore, data, repositories: allowed,
+          if (hosted || !docker) return send(403, { error: 'The local Docker provider is not enabled.' })
+          await runReleaseAction({ store: activeStore, data, repositories: allowed, engine, releasePolicies,
             checkout: await localCheckout(snapshot?.products.find(item => item.id === productId)?.repository) })
         } else if (data.action === 'register') {
           const repo = data.repository ?? (repositories.length === 1 ? repositories[0] : undefined)

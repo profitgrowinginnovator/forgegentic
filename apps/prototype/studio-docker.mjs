@@ -140,10 +140,11 @@ export async function startContainer({ imageId, productId, id, port }) {
   return { containerId: container.Id, url: publishedUrl(container, port) };
 }
 
-export async function stopContainer({ productId, id }) {
+export async function stopContainer({ productId, id, imageId, containerId }) {
   const name = studioName(productId, id);
   const container = await ownedContainer(name, productId, id);
   if (!container) return;
+  if ((imageId && imageId !== container.Image) || (containerId && containerId !== container.Id)) throw new Error('Container identity changed');
 
   // Remove by immutable ID so a replacement with the same name is never removed.
   try {
@@ -153,7 +154,7 @@ export async function stopContainer({ productId, id }) {
   }
 }
 
-export async function containerStatus({ productId, id, port, healthPath }) {
+export async function containerStatus({ productId, id, port, healthPath, imageId, containerId, functionalPath, functionalBody }) {
   const name = studioName(productId, id);
   validatePort(port);
   if (typeof healthPath !== 'string' || !healthPath.startsWith('/')
@@ -162,17 +163,38 @@ export async function containerStatus({ productId, id, port, healthPath }) {
   }
 
   const container = await ownedContainer(name, productId, id);
-  if (!container?.State?.Running) return { url: null, healthy: false };
+  if (!container) return { url: null, healthy: false, category: 'missing' };
+  if ((imageId && container.Image !== imageId) || (containerId && container.Id !== containerId)) {
+    throw new Error('Container identity changed');
+  }
+  if (!container.State?.Running) return { url: null, healthy: false, category: 'stopped' };
 
   const url = publishedUrl(container, port);
+  const evidence = { url, containerId: container.Id, imageId: container.Image, healthy: false };
+  let stage = 'health';
   try {
-    const response = await fetch(url + healthPath, {
-      redirect: 'error',
-      signal: AbortSignal.timeout(2_000),
-    });
-    if (response.body) void response.body.cancel().catch(() => {});
-    return { url, healthy: response.ok };
-  } catch {
-    return { url, healthy: false };
+    const request = path => fetch(url + path, { redirect: 'manual', signal: AbortSignal.timeout(2000) });
+    const response = await request(healthPath);
+    evidence.healthStatus = response.status;
+    await response.body?.cancel();
+    if (!response.ok) return { ...evidence, category: stage };
+    if (functionalPath !== undefined) {
+      stage = 'functional';
+      if (!/^\/[a-zA-Z0-9/_-]*$/.test(functionalPath) || functionalPath.includes('//')
+          || functionalPath === healthPath || !functionalBody) return { ...evidence, category: stage };
+      const result = await request(functionalPath);
+      evidence.functionalStatus = result.status;
+      const expected = Buffer.from(functionalBody);
+      let offset = 0;
+      for await (const chunk of result.body ?? []) {
+        if (!expected.subarray(offset, offset + chunk.length).equals(chunk)) return { ...evidence, category: stage };
+        offset += chunk.length;
+      }
+      if (!result.ok || offset !== expected.length) return { ...evidence, category: stage };
+      evidence.functionalPassed = true;
+    }
+    return { ...evidence, healthy: true, category: null };
+  } catch (error) {
+    return { ...evidence, category: stage + (error.name === 'TimeoutError' ? '-timeout' : '-unreachable') };
   }
 }
