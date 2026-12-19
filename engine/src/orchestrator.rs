@@ -1,4 +1,5 @@
 mod authority;
+mod repair;
 mod runtime;
 use crate::integration::{self, Candidate, Decision};
 use authority::Authority;
@@ -71,6 +72,8 @@ impl Store {
         let mut child = Command::new("sqlite3")
             .args([
                 "-batch",
+                "-cmd",
+                ".timeout 5000",
                 "-bail",
                 "-noheader",
                 "-init",
@@ -125,12 +128,15 @@ impl Store {
         Ok(())
     }
 
-    fn finish(&self, position: usize, attempt: u32, outcome: &str, limit: u32) -> Result<()> {
+    fn finish(&self, position: usize, attempt: u32, outcome: &str, task: &Task) -> Result<()> {
+        if outcome != "passed" {
+            repair::record(self.0.parent().unwrap(), position, attempt, outcome, task)?;
+        }
         let status = if outcome == "passed" {
             "passed"
         } else if outcome == "cancelled" {
             "cancelled"
-        } else if attempt < limit {
+        } else if attempt < task.attempts && outcome != "policy_failed" {
             "pending"
         } else {
             "failed"
@@ -312,6 +318,7 @@ fn launch(
         .args(["worktree", "add", "--detach"])
         .arg(dir.join("tree"))
         .arg(baseline))?;
+    integration::save(&dir.join("baseline.json"), &baseline)?;
     let spec = File::create(dir.join("task.json"))?;
     serde_json::to_writer(spec, &run.plan.tasks[position])?;
     // The supervisor inherits the run lock on stdin and keeps it while its children run.
@@ -358,23 +365,17 @@ fn orchestrate(authority: Option<Authority>, repo: &Path, plan: Plan, root: &Pat
     let store = Store(root.join("run.sqlite"));
     let run = initialize(&store, &root, repo, plan, authority)?;
     store.prepare_runtime()?;
-    if run.authority.is_some() && !root.join("deadline.json").try_exists()? {
+    if let Some(auth) = &run.authority
+        && !root.join("deadline.json").try_exists()?
+    {
         // Pre-runtime runs are still bounded by their original receipt expiry.
-        integration::save(
-            &root.join("deadline.json"),
-            &run.authority.as_ref().unwrap().limits()?.1,
-        )?;
+        integration::save(&root.join("deadline.json"), &auth.limits()?.1)?;
     }
     for (position, state) in store.states()?.iter().enumerate() {
         if state.status == "running" {
             let outcome =
                 read_outcome(&attempt_dir(&root, position, state.attempts), "interrupted");
-            store.finish(
-                position,
-                state.attempts,
-                outcome,
-                run.plan.tasks[position].attempts,
-            )?;
+            store.finish(position, state.attempts, outcome, &run.plan.tasks[position])?;
         }
     }
     let ids: std::collections::HashMap<_, _> = run
@@ -407,12 +408,12 @@ fn orchestrate(authority: Option<Authority>, repo: &Path, plan: Plan, root: &Pat
             }
             idle = false;
             let finished = active.remove(next);
-            let limit = run.plan.tasks[finished.position].attempts;
+            let task = &run.plan.tasks[finished.position];
             let outcome = read_outcome(
                 &attempt_dir(&root, finished.position, finished.attempt),
                 "supervisor_failed",
             );
-            store.finish(finished.position, finished.attempt, outcome, limit)?;
+            store.finish(finished.position, finished.attempt, outcome, task)?;
         }
         if stopping && active.is_empty() {
             if runtime::cancelled(&root) {
@@ -516,7 +517,7 @@ fn orchestrate(authority: Option<Authority>, repo: &Path, plan: Plan, root: &Pat
                     }),
                     Err(error) => {
                         eprintln!("{} attempt {attempt}: {error}", task.id);
-                        store.finish(position, attempt, "launch_failed", task.attempts)?;
+                        store.finish(position, attempt, "launch_failed", task)?;
                     }
                 }
                 changed = true;
@@ -539,6 +540,9 @@ fn orchestrate(authority: Option<Authority>, repo: &Path, plan: Plan, root: &Pat
 fn read_outcome(dir: &Path, fallback: &'static str) -> &'static str {
     match fs::read_to_string(dir.join("outcome")).as_deref() {
         Ok("passed") => "passed",
+        Ok("launch_failed") => "launch_failed",
+        Ok("supervisor_failed") => "supervisor_failed",
+        Ok("policy_failed") => "policy_failed",
         Ok("worker_failed") => "worker_failed",
         Ok("acceptance_failed") => "acceptance_failed",
         Ok("timed_out") => "timed_out",
@@ -614,32 +618,22 @@ fn run_process_at(
 
 fn supervise(dir: &Path, freeze: Option<(&str, u32)>) -> Result<bool> {
     let task: Task = serde_json::from_slice(&fs::read(dir.join("task.json"))?)?;
+    let root = dir.parent().ok_or("missing run")?;
+    let run = load_run(root)?;
+    if run.authority.is_some() && !run.plan.tasks.contains(&task) {
+        return Err("attempt differs from frozen task".into());
+    }
     let mut prompt = task.prompt;
     if let Some((_, attempt)) = freeze
         && attempt > 1
-        && task
-            .acceptance
-            .get(1)
-            .is_some_and(|action| action == "verifier-suite-run")
         && let Some((prefix, _)) = dir
             .file_name()
-            .and_then(|name| name.to_str())
-            .and_then(|name| name.rsplit_once("-attempt-"))
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.rsplit_once("-attempt-"))
     {
-        let previous = dir.with_file_name(format!("{prefix}-attempt-{}", attempt - 1));
-        if let Ok(output) = fs::read_to_string(previous.join("acceptance.stdout")) {
-            let failed: Vec<_> = ["code", "functional", "security", "performance"]
-                .into_iter()
-                .filter(|check| {
-                    output
-                        .lines()
-                        .any(|line| line == format!("Forgegentic check: {check} failed"))
-                })
-                .collect();
-            if !failed.is_empty() {
-                prompt.push_str(&format!("\nThe previous attempt failed these checks: {}. Address those failures and keep every check enabled.", failed.join(", ")));
-            }
-        }
+        prompt.push_str(&repair::feedback(
+            &dir.with_file_name(format!("{prefix}-attempt-{}", attempt - 1)),
+        )?);
     }
     let deadline = runtime::deadline(dir.parent().ok_or("missing run")?, task.timeout_secs)?;
     use runtime::Worker;
@@ -653,11 +647,23 @@ fn supervise(dir: &Path, freeze: Option<(&str, u32)>) -> Result<bool> {
             match snapshot {
                 Err(error) => {
                     eprintln!("{error}");
-                    "acceptance_failed"
+                    if run.authority.is_some() {
+                        "policy_failed"
+                    } else {
+                        "acceptance_failed"
+                    }
                 }
                 Ok(snapshot) => {
+                    run.check(root)?;
                     let acceptance = &task.acceptance;
+                    if run.authority.is_some() {
+                        integration::save(
+                            &dir.join("verifier.json"),
+                            &repair::digest(Path::new(&acceptance[0]))?,
+                        )?;
+                    }
                     let tree = if let Some(snapshot) = &snapshot {
+                        integration::save(&dir.join("snapshot.json"), snapshot)?;
                         let check = dir.join("accepted-tree");
                         let mirror = dir
                             .parent()
@@ -679,6 +685,7 @@ fn supervise(dir: &Path, freeze: Option<(&str, u32)>) -> Result<bool> {
                         deadline,
                     )? {
                         ProcessResult::Passed => {
+                            run.check(root)?;
                             if let Some((snapshot, (_, attempt))) = snapshot.zip(freeze) {
                                 integration::ensure_clean(&tree, &snapshot.commit)?;
                                 integration::attest(dir, &task.id, attempt, snapshot)?;
@@ -785,10 +792,25 @@ fn process_promotions(root: &Path, run: &Run, policy: &Integration, store: &Stor
                 integration::save(&dir.join("integrated.json"), &commit)?;
                 store.integrated(position, &commit, automatic)?;
             }
-            Err(error) => integration::save(
-                &dir.join(format!("integration-error-{key}.json")),
-                &error.to_string(),
-            )?,
+            Err(error) => {
+                let reason = error.to_string();
+                let category = if reason.starts_with("conflict or merge failure")
+                    || reason.starts_with("destination advanced")
+                {
+                    "conflict"
+                } else if reason.starts_with("post-integration verification") {
+                    "verification"
+                } else if reason.starts_with("specification:") {
+                    "specification"
+                } else {
+                    "policy"
+                };
+                integration::save(
+                    &dir.join("integration-failure.json"),
+                    &serde_json::json!({"category":category,"reason":reason,"next_action":"stop"}),
+                )?;
+                integration::save(&dir.join(format!("integration-error-{key}.json")), &reason)?;
+            }
         }
     }
     Ok(())
@@ -939,12 +961,22 @@ fn status(root: &Path) -> Result<bool> {
     Ok(true)
 }
 
+pub(crate) fn authorized(
+    repo: &Path,
+    bytes: &[u8],
+    root: &Path,
+    receipt: &Path,
+    digest: &OsString,
+) -> Result<bool> {
+    let authority = Authority::new(receipt, digest, bytes)?;
+    orchestrate(Some(authority), repo, serde_json::from_slice(bytes)?, root)
+}
+
 pub fn dispatch(args: &[OsString]) -> Result<bool> {
     match args {
         [mode, repo, manifest, root, receipt, digest] if mode == "run-authorized" => {
             let bytes = fs::read(manifest)?;
-            let authority = Authority::new(Path::new(receipt), digest, &bytes)?;
-            orchestrate(Some(authority), Path::new(repo), serde_json::from_slice(&bytes)?, Path::new(root))
+            authorized(Path::new(repo),&bytes,Path::new(root),Path::new(receipt),digest)
         }
         [mode, repo, manifest, root] if mode == "run" => {
             orchestrate(None, Path::new(repo), serde_json::from_slice(&fs::read(manifest)?)?, Path::new(root))
@@ -952,6 +984,7 @@ pub fn dispatch(args: &[OsString]) -> Result<bool> {
         [mode, dir] if mode == "_attempt" => supervise(Path::new(dir), None),
         [mode, dir, base, attempt] if mode == "_attempt" => supervise(Path::new(dir),
             Some((base.to_str().ok_or("invalid baseline")?, attempt.to_str().ok_or("invalid attempt")?.parse()?))),
+        [mode, root] if mode=="run-status" || mode=="run-cancel"=>runtime::project(Path::new(root),mode=="run-cancel"),
         [mode, root] if mode == "integration-status" => status(Path::new(root)),
         [mode, root] if mode == "integration-decision" => decide(Path::new(root)),
         [mode, root, task] if mode == "draft-pr-plan" => draft_pr::dispatch(
@@ -969,6 +1002,6 @@ pub fn dispatch(args: &[OsString]) -> Result<bool> {
             let run = load_run(root)?;
             orchestrate(run.authority, &run.repo, run.plan, root)
         }
-        _ => Err("usage: forgegentic run-authorized <repo> <native-plan.json> <run-directory> <receipt.json> <approved-sha256> | run <git-repo> <plan.json> <run-directory> | integration-status|integration-decision|advance <run-directory> | draft-pr-plan <run-directory> <task> | draft-pr <run-directory> <task> <approval-key>".into()),
+        _ => Err("usage: forgegentic run-status|run-cancel <run-directory> | run-authorized <repo> <native-plan.json> <run-directory> <receipt.json> <approved-sha256> | run <git-repo> <plan.json> <run-directory> | integration-status|integration-decision|advance <run-directory> | draft-pr-plan <run-directory> <task> | draft-pr <run-directory> <task> <approval-key>".into()),
     }
 }

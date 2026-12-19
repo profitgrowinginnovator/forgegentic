@@ -112,3 +112,37 @@ impl Worker for Codex {
         run_process(&mut worker, dir, "worker", deadline)
     }
 }
+
+pub(super) fn project(root: &Path, cancel: bool) -> Result<bool> {
+    let root = root.canonicalize()?;
+    let store = Store(root.join("run.sqlite"));
+    if !store.0.is_file() {
+        return Err("unknown run".into());
+    }
+    let run = load_run(&root)?;
+    if cancel {
+        match File::create_new(root.join("cancel.request")) {
+            Ok(f) => {
+                f.sync_all()?;
+                File::open(&root)?.sync_all()?;
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
+            Err(e) => return Err(e.into()),
+        }
+        store.sql("INSERT OR IGNORE INTO run_events(identity,kind) VALUES('cancel.request','cancel_requested');")?;
+    }
+    let events:serde_json::Value=serde_json::from_str(&store.sql("SELECT json_group_array(json_object('seq',seq,'kind',kind,'position',position,'attempt',attempt,'outcome',outcome,'recorded_at',recorded_at)) FROM (SELECT * FROM run_events ORDER BY seq);")?)?;
+    let mut tasks = vec![];
+    for (i, (task, state)) in run.plan.tasks.iter().zip(store.states()?).enumerate() {
+        let dir = attempt_dir(&root, i, state.attempts);
+        tasks.push(serde_json::json!({"id":task.id,"status":state.status,"attempt":state.attempts,
+ "diagnostic":integration::read::<serde_json::Value>(&dir.join("diagnostic.json"))?,
+ "integration_failure":integration::read::<serde_json::Value>(&dir.join("integration-failure.json"))?,
+ "integrated":integration::read::<String>(&dir.join("integrated.json"))?}));
+    }
+    println!(
+        "{}",
+        serde_json::json!({"baseline":run.baseline,"cancel_requested":cancelled(&root),"tasks":tasks,"events":events})
+    );
+    Ok(true)
+}
