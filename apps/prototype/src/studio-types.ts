@@ -17,6 +17,7 @@ export type StudioEnvironment = {
   history: { type: string; releaseId: string; from?: string; reason?: string; detail?: string; outcome: string; at: string }[]
 }
 export type WorkspaceReleaseState = {
+  localRelease?: { buildEnabled: boolean }
   id: string; features?: Feature[]; releases?: Release[]; environment?: StudioEnvironment; cleanup?: string[]
   test?: { id: string; releaseId: string; url?: string; status: string; healthy?: boolean; checkedAt?: string; error?: string }
 }

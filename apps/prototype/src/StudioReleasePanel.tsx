@@ -11,6 +11,7 @@ export default function StudioReleasePanel({ product, ideas, docker, busy, mutat
   const [ideaIds, setIdeaIds] = useState<string[]>([])
   const [decision, setDecision] = useState<'rollback' | 'changes' | 'deploy' | 'stop'>()
   const [reason, setReason] = useState('')
+  const buildEnabled = product.localRelease?.buildEnabled === true
   const releases = product.releases ?? []
   const release = releases.find(item => item.id === selected) ?? releases.at(-1)
   const env = product.environment
@@ -74,13 +75,15 @@ export default function StudioReleasePanel({ product, ideas, docker, busy, mutat
         {add && <form className="studio-form studio-create" onSubmit={async event => {
           event.preventDefault()
           const fields = Object.fromEntries(new FormData(event.currentTarget))
-          if (await perform('register-release', { ...fields, featureIds, ideaIds })) { setAdd(false); setFeatureIds([]); setIdeaIds([]); setSelected(undefined) }
+          if (await perform(buildEnabled ? 'build-release' : 'register-release', { ...fields, featureIds, ideaIds })) { setAdd(false); setFeatureIds([]); setIdeaIds([]); setSelected(undefined) }
         }}>
           <label>Version<input name="version" required /></label>
-          <label>Local image<input name="image" required /></label>
-          <label>Git revision<input name="revision" required minLength={40} maxLength={40} /></label>
-          <label>Container port<input name="port" required type="number" min={1} max={65535} defaultValue={8080} /></label>
-          <label>Health path<input name="healthPath" required defaultValue="/" /></label>
+          {!buildEnabled && <label>Local image<input name="image" required /></label>}
+          <label>Git revision<input name="revision" required pattern="[a-f0-9]{40}([a-f0-9]{24})?" title="Enter a full 40- or 64-character lowercase Git revision" /></label>
+          {!buildEnabled && <>
+            <label>Container port<input name="port" required type="number" min={1} max={65535} defaultValue={8080} /></label>
+            <label>Health path<input name="healthPath" required defaultValue="/" /></label>
+          </>}
           {product.features?.filter(feature => !feature.retiredAt).map(feature =>
             <label className="studio-inline-check" key={feature.id}><input type="checkbox" checked={featureIds.includes(feature.id)}
               onChange={event => setFeatureIds(event.target.checked ? [...featureIds, feature.id] : featureIds.filter(id => id !== feature.id))} />{feature.name}</label>
@@ -91,7 +94,7 @@ export default function StudioReleasePanel({ product, ideas, docker, busy, mutat
                 setIdeaIds(event.target.checked ? [...ideaIds, idea.id] : ideaIds.filter(id => id !== idea.id))} />{idea.title}
             </label>)}
           </fieldset>}
-          <button className="wp-button primary" disabled={locked}>Save release</button>
+          <button className="wp-button primary" disabled={locked}>{buildEnabled ? 'Build release' : 'Save release'}</button>
         </form>}
         {releases.length ? releases.slice().reverse().map(item =>
           <button key={item.id} className={`wp-row ${release?.id === item.id ? 'chosen' : ''}`}
