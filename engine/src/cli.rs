@@ -1,6 +1,8 @@
 mod cloud;
 mod github_workspace;
 mod installed;
+#[cfg(unix)]
+mod planning;
 mod specification;
 mod studio_database;
 mod verifier_profile;
@@ -31,6 +33,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    #[cfg(unix)]
+    #[command(subcommand)]
+    Plan(planning::Plan),
+    #[cfg(unix)]
+    #[command(subcommand)]
+    Trace(planning::Trace),
     /// Validate a specification or inspect proposed change impact.
     #[command(subcommand)]
     Spec(specification::Spec),
@@ -156,6 +164,8 @@ pub(crate) fn dispatch(args: &[OsString]) -> Option<ExitCode> {
         args.first()?.to_str()?,
         "spec"
             | "mandate"
+            | "plan"
+            | "trace"
             | "dev"
             | "studio"
             | "deploy"
@@ -194,6 +204,10 @@ pub(crate) fn dispatch(args: &[OsString]) -> Option<ExitCode> {
 
 fn run(cli: Cli) -> Result<()> {
     match &cli.action {
+        #[cfg(unix)]
+        Action::Plan(command) => return command.run(),
+        #[cfg(unix)]
+        Action::Trace(command) => return command.run(),
         Action::Spec(command) => return command.run(),
         Action::Mandate(command) => return command.run(),
         Action::Studio { port } => return installed::run(*port),
@@ -208,6 +222,8 @@ fn run(cli: Cli) -> Result<()> {
     }
     let checkout = Checkout::load()?;
     match cli.action {
+        #[cfg(unix)]
+        Action::Plan(_) | Action::Trace(_) => unreachable!(),
         Action::Studio { .. } | Action::Spec(_) | Action::Mandate(_) => unreachable!(),
         #[cfg(unix)]
         Action::Dev { port, workspace } => checkout.dev(port, workspace),
