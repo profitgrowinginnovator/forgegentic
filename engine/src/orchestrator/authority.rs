@@ -7,6 +7,8 @@ pub(super) struct Authority {
     path: PathBuf,
     approved: String,
     plan_sha256: String,
+    acceptance_sha256: Vec<String>,
+    definition_sha256: String,
     device: u64,
     inode: u64,
 }
@@ -53,7 +55,16 @@ impl Authority {
             return Err("expected regular receipt file".into());
         }
         let value: serde_json::Value = serde_json::from_slice(bytes)?;
+        let plan: Plan = serde_json::from_slice(bytes)?;
+        validate(&plan)?;
+        let acceptance_sha256 = plan
+            .tasks
+            .iter()
+            .map(|t| repair::digest(Path::new(&t.acceptance[0])))
+            .collect::<Result<Vec<_>>>()?;
         Ok(Self {
+            acceptance_sha256,
+            definition_sha256: hash(&serde_json::to_vec(&plan)?),
             path: path.canonicalize()?,
             approved: approved.to_str().ok_or("invalid digest")?.into(),
             plan_sha256: hash(&serde_json::to_vec(&value)?),
@@ -90,7 +101,8 @@ impl Authority {
             return Err("receipt replaced or digest mismatch".into());
         }
         let receipt: Receipt = serde_json::from_slice(&bytes)?;
-        if receipt.repository != repo.to_str().ok_or("invalid repository")?
+        if self.definition_sha256 != hash(&serde_json::to_vec(plan)?)
+            || receipt.repository != repo.to_str().ok_or("invalid repository")?
             || baseline.len() != 64
             || receipt.baseline != baseline
             || receipt.branch != "redesign/next"
@@ -113,13 +125,34 @@ impl Authority {
         {
             return Err("mandate identity, scope or budget mismatch".into());
         }
+        for command in plan
+            .tasks
+            .iter()
+            .map(|t| &t.acceptance)
+            .chain([&policy.verify])
+        {
+            let path = Path::new(&command[0]).canonicalize()?;
+            if path.starts_with(repo) || path.starts_with(root) || !path.is_file() {
+                return Err("policy: expected external verifier".into());
+            }
+        }
+        if self.acceptance_sha256.len() != plan.tasks.len() {
+            return Err("missing verifier pins".into());
+        }
+        for (task, pin) in plan.tasks.iter().zip(&self.acceptance_sha256) {
+            if repair::digest(Path::new(&task.acceptance[0]))? != *pin {
+                return Err("policy: acceptance verifier changed".into());
+            }
+        }
         let spec = format!("{baseline}:design/specification/forgegentic");
         if git(integration::git_at(repo).args(["cat-file", "-t", &spec]))? != "tree"
             || git(integration::git_at(repo).args(["rev-parse", "--verify", &spec]))?
                 != receipt.spec_sha256
-            || hash(&fs::read(&policy.verify[0])?) != receipt.verifier_sha256
         {
-            return Err("specification or verifier mismatch".into());
+            return Err("specification: frozen tree mismatch".into());
+        }
+        if repair::digest(Path::new(&policy.verify[0]))? != receipt.verifier_sha256 {
+            return Err("policy: verifier mismatch".into());
         }
         let reference = "refs/heads/redesign/next";
         integration::assert_unchecked(repo, reference)?;

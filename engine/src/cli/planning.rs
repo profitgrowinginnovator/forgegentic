@@ -19,7 +19,18 @@ use std::{
 #[derive(Subcommand)]
 pub(super) enum Plan {
     /// Compile a proposal against a controller-frozen policy without dispatching.
-    Compile { request: PathBuf, policy: PathBuf },
+    /// Compile and execute only the exact authorized native plan.
+    Start {
+        request: PathBuf,
+        policy: PathBuf,
+        root: PathBuf,
+        receipt: PathBuf,
+        digest: std::ffi::OsString,
+    },
+    Compile {
+        request: PathBuf,
+        policy: PathBuf,
+    },
 }
 #[derive(Subcommand)]
 pub(super) enum Trace {
@@ -31,10 +42,35 @@ pub(super) enum Trace {
 }
 impl Plan {
     pub(super) fn run(&self) -> Result<()> {
-        let Self::Compile { request, policy } = self;
+        let (request, policy) = match self {
+            Self::Compile { request, policy }
+            | Self::Start {
+                request, policy, ..
+            } => (request, policy),
+        };
         let policy = parse_policy(&fs::read(policy)?)?;
         let request = parse_request(&fs::read(request)?)?;
-        println!("{}", compile(request, policy)?);
+        let repo = policy.repository.clone();
+        let plan = compile(request, policy).context("specification or policy admission failed")?;
+        if let Self::Start {
+            root,
+            receipt,
+            digest,
+            ..
+        } = self
+        {
+            let ok = crate::orchestrator::authorized(
+                &repo,
+                &serde_json::to_vec(&plan)?,
+                root,
+                receipt,
+                digest,
+            )
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+            ensure!(ok, "run incomplete; inspect run-status");
+        } else {
+            println!("{plan}");
+        }
         Ok(())
     }
 }
