@@ -113,14 +113,30 @@ impl Worker for Codex {
     }
 }
 
-pub(super) fn project(root: &Path, cancel: bool) -> Result<bool> {
+pub(super) fn project(root: &Path, mode: &OsString) -> Result<bool> {
     let root = root.canonicalize()?;
     let store = Store(root.join("run.sqlite"));
     if !store.0.is_file() {
         return Err("unknown run".into());
     }
     let run = load_run(&root)?;
-    if cancel {
+    if mode == "run-pause" || mode == "run-resume" {
+        let kind = if mode == "run-pause" {
+            "pause"
+        } else {
+            "resume"
+        };
+        store.sql(&format!(
+            "BEGIN IMMEDIATE;
+             INSERT INTO run_events(identity,kind)
+             SELECT lower(hex(randomblob(16))),'{kind}'
+             WHERE EXISTS(SELECT 1 FROM tasks WHERE status='pending')
+               AND NOT EXISTS(SELECT 1 FROM run_events WHERE kind IN ('stop','cancel_requested'));
+             COMMIT;"
+        ))?;
+    }
+    let paused = store.sql("SELECT kind FROM run_events WHERE kind IN ('pause','resume') ORDER BY seq DESC LIMIT 1;")?.trim() == "pause";
+    if mode == "run-cancel" {
         match File::create_new(root.join("cancel.request")) {
             Ok(f) => {
                 f.sync_all()?;
@@ -140,9 +156,46 @@ pub(super) fn project(root: &Path, cancel: bool) -> Result<bool> {
  "integration_failure":integration::read::<serde_json::Value>(&dir.join("integration-failure.json"))?,
  "integrated":integration::read::<String>(&dir.join("integrated.json"))?}));
     }
+    let expected = if run.authority.is_some() {
+        Some(store.expected()?)
+    } else {
+        None
+    };
     println!(
         "{}",
-        serde_json::json!({"baseline":run.baseline,"cancel_requested":cancelled(&root),"tasks":tasks,"events":events})
+        serde_json::json!({"expected":expected,"paused":paused,"baseline":run.baseline,"cancel_requested":cancelled(&root),"tasks":tasks,"events":events})
     );
     Ok(true)
+}
+
+#[test]
+fn pause_survives_reopen_without_rewriting_in_flight_attempts() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("run.sqlite");
+    let store = Store(path.clone());
+    store.sql(
+        "CREATE TABLE tasks(position INTEGER PRIMARY KEY,status TEXT,tries INTEGER);
+         CREATE TABLE attempts(position INTEGER,number INTEGER,outcome TEXT);
+         INSERT INTO tasks VALUES(0,'pending',0),(1,'pending',0);",
+    )?;
+    store.prepare_runtime()?;
+    assert!(store.start(0, 1)?);
+    store.sql("INSERT INTO run_events(identity,kind) VALUES('p','pause');")?;
+    let reopened = Store(path);
+    assert!(!reopened.start(1, 1)?);
+    assert_eq!(
+        reopened
+            .sql("SELECT status FROM tasks ORDER BY position;")?
+            .trim(),
+        "running\npending"
+    );
+    reopened.sql("INSERT INTO run_events(identity,kind) VALUES('r','resume');")?;
+    assert!(reopened.start(1, 1)?);
+    assert_eq!(
+        reopened
+            .sql("SELECT kind FROM run_events ORDER BY seq;")?
+            .trim(),
+        "dispatch\npause\nresume\ndispatch"
+    );
+    Ok(())
 }

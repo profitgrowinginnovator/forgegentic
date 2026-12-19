@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { generatePreview, validateDraft, validateShipments } from './studio-generated-preview.mjs'
+import { randomUUID } from 'node:crypto'
 
 export const stamp = () => new Date().toISOString()
 export function required(value, limit, label) {
@@ -60,12 +61,16 @@ export function lifecycleMutation(state, data) {
     if (idea.discovery.result.questions.length !== (idea.answers?.length ?? 0)) {
       throw new Error('Save all discovery answers before generating the prototype.')
     }
-    if (idea.prototype && idea.prototype.decision?.status !== 'changes-requested') {
+    let damaged = false
+    if (idea.prototype?.artifact || idea.prototype?.test?.digest) {
+      try { validateDraft(idea.id, idea.prototype) } catch { damaged = true }
+    }
+    if (idea.prototype && !damaged && idea.prototype.decision?.status !== 'changes-requested') {
       throw new Error('Request changes on the current revision before generating another.')
     }
     const prior = idea.prototype
     let steps = idea.discovery.result.requirements
-    if (prior) {
+    if (prior && !damaged) {
       if (!Array.isArray(data.steps) || !data.steps.length || data.steps.length > 12) {
         throw new Error('Enter one to twelve revised walkthrough steps.')
       }
@@ -88,19 +93,23 @@ export function lifecycleMutation(state, data) {
       idea.prototypeHistory ??= []
       idea.prototypeHistory.push(prior)
     }
-    idea.prototype = { ...draft, digest: createHash('sha256').update(JSON.stringify(draft)).digest('hex') }
+    const artifact = generatePreview(idea.id, draft)
+    idea.prototype = { ...draft, artifact, digest: artifact.digest }
     return
   }
   const prototype = idea.prototype
   if (!prototype || prototype.digest !== data.digest) throw new Error('This prototype revision has changed. Reopen the current revision.')
+  validateDraft(idea.id, prototype)
   if (data.action === 'test-prototype') {
+    if (prototype.decision) throw new Error('This revision already has a decision.')
+    if (prototype.artifact?.kind === 'html') validateShipments(data.shipments)
     if (!Array.isArray(data.checked) || !data.checked.every(Number.isInteger) || [...new Set(data.checked)].sort((a, b) => a - b).join() !== prototype.steps.map((_, index) => index).join()) {
       throw new Error('Exercise every step before completing the test.')
     }
-    prototype.test = { at: stamp(), note: typeof data.note === 'string' ? data.note.trim().slice(0, 500) : '' }
+    prototype.test = { digest: prototype.digest, at: stamp(), note: typeof data.note === 'string' ? data.note.trim().slice(0, 500) : '' }
   } else if (data.action === 'decide-prototype') {
     if (prototype.decision) throw new Error('A decision already exists for this revision.')
-    if (data.decision === 'approve' && prototype.test) prototype.decision = { status: 'approved', at: stamp() }
+    if (data.decision === 'approve' && prototype.test && (!prototype.artifact || prototype.test.digest === prototype.digest)) prototype.decision = { status: 'approved', at: stamp() }
     else if (data.decision === 'request-changes') {
       prototype.decision = { status: 'changes-requested', at: stamp(), feedback: required(data.feedback, 1000, 'Describe the required changes.') }
     } else throw new Error('Test this revision before approving it.')

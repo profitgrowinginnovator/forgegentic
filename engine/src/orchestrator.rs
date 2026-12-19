@@ -120,12 +120,16 @@ impl Store {
         Ok(())
     }
 
-    fn start(&self, position: usize, attempt: u32) -> Result<()> {
-        self.sql(&format!(
-            "BEGIN; UPDATE tasks SET status='running', tries={attempt} WHERE position={position};
-             INSERT INTO attempts VALUES ({position},{attempt},'running'); COMMIT;"
+    fn start(&self, position: usize, attempt: u32) -> Result<bool> {
+        let dispatched = self.sql(&format!(
+            "BEGIN IMMEDIATE;
+             INSERT INTO attempts SELECT {position},{attempt},'running'
+             WHERE COALESCE((SELECT kind FROM run_events WHERE kind IN ('pause','resume','cancel_requested')
+               ORDER BY seq DESC LIMIT 1),'resume')='resume';
+             UPDATE tasks SET status='running', tries={attempt} WHERE position={position} AND changes()=1;
+             SELECT changes(); COMMIT;"
         ))?;
-        Ok(())
+        Ok(dispatched.trim() == "1")
     }
 
     fn finish(&self, position: usize, attempt: u32, outcome: &str, task: &Task) -> Result<()> {
@@ -506,7 +510,11 @@ fn orchestrate(authority: Option<Authority>, repo: &Path, plan: Plan, root: &Pat
                     changed = true;
                     break;
                 }
-                store.start(position, attempt)?;
+                if !store.start(position, attempt)? {
+                    thread::sleep(POLL_INTERVAL);
+                    changed = true;
+                    break;
+                }
                 remaining -= task.timeout_secs;
                 launched += 1;
                 match launch(&root, &lock, &run, &baseline, position, attempt) {
@@ -984,7 +992,7 @@ pub fn dispatch(args: &[OsString]) -> Result<bool> {
         [mode, dir] if mode == "_attempt" => supervise(Path::new(dir), None),
         [mode, dir, base, attempt] if mode == "_attempt" => supervise(Path::new(dir),
             Some((base.to_str().ok_or("invalid baseline")?, attempt.to_str().ok_or("invalid attempt")?.parse()?))),
-        [mode, root] if mode=="run-status" || mode=="run-cancel"=>runtime::project(Path::new(root),mode=="run-cancel"),
+        [mode, root] if matches!(mode.to_str(), Some("run-status" | "run-cancel" | "run-pause" | "run-resume")) => runtime::project(Path::new(root), mode),
         [mode, root] if mode == "integration-status" => status(Path::new(root)),
         [mode, root] if mode == "integration-decision" => decide(Path::new(root)),
         [mode, root, task] if mode == "draft-pr-plan" => draft_pr::dispatch(
@@ -1002,6 +1010,6 @@ pub fn dispatch(args: &[OsString]) -> Result<bool> {
             let run = load_run(root)?;
             orchestrate(run.authority, &run.repo, run.plan, root)
         }
-        _ => Err("usage: forgegentic run-status|run-cancel <run-directory> | run-authorized <repo> <native-plan.json> <run-directory> <receipt.json> <approved-sha256> | run <git-repo> <plan.json> <run-directory> | integration-status|integration-decision|advance <run-directory> | draft-pr-plan <run-directory> <task> | draft-pr <run-directory> <task> <approval-key>".into()),
+        _ => Err("usage: forgegentic run-status|run-cancel|run-pause|run-resume <run-directory> | run-authorized <repo> <native-plan.json> <run-directory> <receipt.json> <approved-sha256> | run <git-repo> <plan.json> <run-directory> | integration-status|integration-decision|advance <run-directory> | draft-pr-plan <run-directory> <task> | draft-pr <run-directory> <task> <approval-key>".into()),
     }
 }

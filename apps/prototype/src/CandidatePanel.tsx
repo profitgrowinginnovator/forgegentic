@@ -1,6 +1,15 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 
 export type Candidate = {
+  run?: {
+    cancelling?: boolean
+    exceptions: { digest: string; task: string; expected: string; destination: string; reason: string; decision?: string }[]
+    baseline: string; branch: string; paused: boolean
+    budget: { workers: number; workerSeconds: number }
+    tasks: { id: string; role: string; dependsOn: string[]; attempt: number; status: string; commit?: string
+      integrated?: string; failure?: string; checks: { name: string; result: string }[] }[]
+    events: { seq: number; kind: string; position?: number; attempt?: number; recorded_at: string }[]
+  }
   status: string
   phase?: 'developing' | 'verifying'
   commit?: string
@@ -28,7 +37,7 @@ export function isCandidateRunning(candidate?: Candidate) {
 }
 
 export default function CandidatePanel({
-  ideaId, approved, prototypeFingerprint, configured, setupNeeded, projectScope, initialCandidate, busy, mutate, openSettings,
+  ideaId, approved, prototypeFingerprint, configured, setupNeeded, initialCandidate, busy, mutate, openSettings,
   showVerification, verifierChecks, onVerifying, onStatus,
 }: {
   ideaId: string
@@ -36,7 +45,6 @@ export default function CandidatePanel({
   initialCandidate?: Candidate
   configured: boolean
   setupNeeded: boolean
-  projectScope: boolean
   prototypeFingerprint?: string
   busy: boolean
   mutate: (action: CandidateAction, signal?: AbortSignal) => Promise<CandidateResponse | undefined>
@@ -46,12 +54,10 @@ export default function CandidatePanel({
   onVerifying: () => void
   onStatus: (candidate?: Candidate) => void
 }) {
-  const [scope, setScope] = useState('')
   const [candidate, setCandidate] = useState<Candidate | undefined>(initialCandidate)
   const [review, setReview] = useState<Candidate>()
   const [accepted, setAccepted] = useState(false)
   useEffect(() => { if (initialCandidate) setCandidate(initialCandidate) }, [initialCandidate])
-  const paths = scope.split('\n').map(path => path.trim()).filter(Boolean)
   const running = isCandidateRunning(candidate)
   const canReview = ['passed', 'ready', 'verified'].includes(candidate?.status ?? '')
   const verificationOutput = candidate?.checks?.trim()
@@ -104,15 +110,45 @@ export default function CandidatePanel({
             <li key={id}>{name} · {candidate.checkResults?.[id] ?? 'Waiting'}</li>)}
         </ul> : Boolean(verifierChecks?.length) && <ul>{verifierChecks?.map(check => <li key={check}><code>{check}</code></li>)}</ul>}
       </>}
-      {approved && !running && !showVerification && <div className="studio-form">
-        {!projectScope && <label>Allowed repository paths<textarea rows={3} value={scope} onChange={event => {
-          setScope(event.target.value)
-          setAccepted(false)
-          setReview(undefined)
-        }} placeholder="One repository-relative path per line" /></label>}
+      {candidate?.run && <section className="planned-run">
+        <h4>Task graph</h4>
+        <p>{candidate.run.branch} · Baseline <code>{candidate.run.baseline}</code></p>
+        <p>Worker budget · {candidate.run.budget.workers} slots · {candidate.run.budget.workerSeconds} seconds</p>
+        {candidate.run.cancelling && running && <p>Cancellation requested. Waiting for active workers.</p>}
+        {running && !candidate.run.cancelling && <div className="actions">
+          <button className="button" disabled={busy} onClick={() => void perform(candidate.run?.paused ? 'candidate-resume' : 'candidate-pause')}>
+            {candidate.run.paused ? 'Resume' : 'Pause'}</button>
+          <button className="button" disabled={busy} onClick={() => void perform('candidate-cancel')}>Cancel run</button>
+        </div>}
+        {candidate.run.paused && <p>New dispatches paused. In-flight tasks can finish.</p>}
+        {candidate.run.tasks.map(task => <details key={task.id} open>
+          <summary>{task.id} · {task.role} · {task.status} · Attempt {task.attempt}</summary>
+          <p>Depends on {task.dependsOn.join(', ') || 'no other task'}</p>
+          {task.commit && <p>Candidate <code>{task.commit}</code></p>}
+          {task.integrated && <p>Integrated <code>{task.integrated}</code></p>}
+          {task.checks.map((check, index) => <p key={index}>{check.name} · {check.result}</p>)}
+          {task.failure && <p role="alert">Integration blocked · {task.failure}</p>}
+        </details>)}
+        <h4>Exceptions</h4>
+        {candidate.run.exceptions.map(item => <section key={item.digest}>
+          <p>{item.task} · {item.reason} · Expected <code>{item.expected}</code> · Observed <code>{item.destination}</code></p>
+          <p>Evidence <code>{item.digest}</code></p>
+          {item.decision ? <p>Recorded decision · {item.decision}</p> : <>
+            <p>Publication stays blocked. A new destination requires separate authorization.</p>
+            <div className="actions">{['hold', 'reject'].map(decision => <button key={decision} className="button"
+              disabled={busy} onClick={() => void perform('candidate-exception', { digest: item.digest, decision })}>
+              {decision === 'hold' ? 'Accept hold' : 'Reject candidate'}</button>)}</div>
+          </>}
+        </section>)}
+        <h4>Recent activity</h4>
+        <ol>{candidate.run.events.map(event => <li key={event.seq} value={event.seq}>
+          {event.recorded_at} · {event.kind} {event.position != null && candidate.run?.tasks[event.position]?.id}
+        </li>)}</ol>
+      </section>}
+      {approved && !running && !candidate?.run && !showVerification && <div className="studio-form">
         <div className="actions">
-          <button className="button primary" disabled={busy || running || (!projectScope && !paths.length) || !prototypeFingerprint}
-            onClick={() => void perform('candidate-start', { ...(projectScope ? { projectScope } : { scope: paths }), prototypeFingerprint })}>
+          <button className="button primary" disabled={busy || running || !prototypeFingerprint}
+            onClick={() => void perform('candidate-start', { prototypeFingerprint })}>
             {candidate && candidate.status !== 'idle' ? 'Build a new candidate' : 'Build approved prototype'}</button>
           <button className="button" disabled={busy} onClick={() => void perform('candidate-status')}>Refresh candidate</button>
         </div>

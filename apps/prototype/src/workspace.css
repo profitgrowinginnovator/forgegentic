@@ -61,3 +61,18 @@
 @media (max-width: 650px) { .wp-main, .wp-top { padding: 14px; } .wp-tabs { gap: 12px; } .wp-deployment-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .studio-run-output { max-height: 18rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.portfolio-controls { flex-wrap: wrap; gap: 1rem; }
+.portfolio-controls > div { margin-right: auto; }
+.portfolio-controls input, .portfolio-controls select {
+  padding: .55rem; border: 1px solid #cbd5df; border-radius: .5rem; background: white; color: #203245;
+}
+.portfolio-scroll { overflow-x: auto; }
+.portfolio-table { width: 100%; border-collapse: collapse; text-align: left; }
+.portfolio-table th, .portfolio-table td { padding: 1rem; border-top: 1px solid #dde5eb; }
+.portfolio-table th { background: #f6f9fb; font-size: .85rem; }
+.portfolio-table:has(tbody tr) + p { display: none; }
+
+.planned-run { overflow-wrap: anywhere; }
+.planned-run details { padding: .75rem 0; border-bottom: 1px solid #dde5eb; }
+.planned-run summary { cursor: pointer; font-weight: 600; }

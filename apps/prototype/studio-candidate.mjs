@@ -1,3 +1,5 @@
+import { plannedRuns } from './studio-planned-run.mjs'
+import { validateDraft } from './studio-generated-preview.mjs'
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdir, open, readFile, readdir, writeFile, access, unlink } from 'node:fs/promises'
@@ -76,6 +78,7 @@ export function studioCandidates(root, engine, configuration, profiles) {
       throw new Error(error.stderr?.trim().slice(-800) || 'Forgegentic could not complete the candidate operation.')
     }
   }
+  const planned = plannedRuns(root, engine, run)
   const workspaceRun = (product, idea) => {
     const key = createHash('sha256').update(JSON.stringify([product.repository, idea.id, idea.prototype?.digest])).digest('hex')
     return join(root, 'candidates', key)
@@ -178,6 +181,7 @@ ${tauriHint}
       const log = await open(join(dir, 'scheduler.log'), 'a', 0o600)
       try {
         const env = { ...process.env }
+        delete env.FORGEGENTIC_STUDIO_PLANS
         for (const key of ['FORGEGENTIC_DATABASE_URL', 'FORGEGENTIC_GITHUB_APP', 'GH_TOKEN', 'GITHUB_TOKEN',
           'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'SSH_AUTH_SOCK']) delete env[key]
         const child = spawn(engine, ['run', checkout, plan, evidence], { stdio: ['ignore', log.fd, log.fd], env })
@@ -198,7 +202,15 @@ ${tauriHint}
     }
   }
 
-  async function handle(action, product, idea, data) {
+  async function handle(action, product, idea, data, checkout) {
+    if (idea?.prototype?.artifact || idea?.prototype?.test?.digest) validateDraft(idea.id, idea.prototype)
+    if (idea?.prototype && await planned.configured(product, idea)) {
+      if (action === 'candidate-start' && data.prototypeFingerprint !== candidateFingerprint(product, idea))
+        throw new Error('Preview approval changed.')
+      return planned.handle(action, product, idea, checkout, data)
+    }
+    if (['candidate-exception', 'candidate-pause', 'candidate-resume', 'candidate-cancel'].includes(action))
+      throw new Error('Run controls require a planned run.')
     const approved = await profiles?.approved(product.repository)
     if (!approved && !hasCustomVerifier(product.repository)) throw new Error('Approve a workspace verifier before starting a candidate.')
     if (!idea?.prototype?.digest || idea.prototype.decision?.status !== 'approved' || idea.lifecycle === 'stopped') {
@@ -241,5 +253,5 @@ ${tauriHint}
       active.delete(directory)
     }
   }
-  return { enabled, handle, hasCustomVerifier }
+  return { enabled, handle, hasCustomVerifier, planned: planned.configured }
 }
