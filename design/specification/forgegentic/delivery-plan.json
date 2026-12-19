@@ -201,7 +201,7 @@
         "TC-013",
         "TC-014"
       ],
-      "acceptance_gate": "work-packages/WP-005-delivery-mandate.md",
+      "acceptance_gate": "work-packages/done/WP-005-delivery-mandate.md",
       "writable_paths": null,
       "native_verifier": null
     },

@@ -7,3 +7,4 @@
 | WP-002 | Specification core integrated as `fdcf918`. Five independent tests passed. |
 | WP-003 | Mandate core integrated as `74c12f2`. The combined tree passed all nine independent tests. |
 | WP-004 | First integrated CLI proof at `5aea837`. All nine module tests passed. The CLI validated the 89-artifact pack, reported change impact, and rejected a shortened SHA-256 baseline. |
+| WP-005 | Standing local mandate integrated at `68161bc`. Offline authority, conflict and recovery checks passed. Two real Codex candidates integrated and replayed exactly once in the local fixture. |
