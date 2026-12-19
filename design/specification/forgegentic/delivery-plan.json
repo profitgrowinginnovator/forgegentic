@@ -256,7 +256,7 @@
         "TC-005",
         "TC-010"
       ],
-      "acceptance_gate": "work-packages/WP-007-planner-and-trace.md",
+      "acceptance_gate": "work-packages/done/WP-007-planner-and-trace.md",
       "writable_paths": null,
       "native_verifier": null
     },

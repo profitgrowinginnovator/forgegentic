@@ -9,3 +9,4 @@
 | WP-004 | First integrated CLI proof at `5aea837`. All nine module tests passed. The CLI validated the 89-artifact pack, reported change impact, and rejected a shortened SHA-256 baseline. |
 | WP-005 | Standing local mandate integrated at `68161bc`. Offline authority, conflict and recovery checks passed. Two real Codex candidates integrated and replayed exactly once in the local fixture. |
 | WP-006 | Worker runtime integrated at `6b6f538`. Independent scheduling, recovery, cancellation and deadline checks passed. A real Codex candidate integrated and replayed exactly once. |
+| WP-007 | Planner and trace integrated at `c8f607f`. Independent planning and trace checks passed. Two real Codex roles ran concurrently with frozen QA and an unchanged shared interface. |
