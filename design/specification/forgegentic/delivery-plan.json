@@ -357,7 +357,7 @@
       "story_test_ids": [
         "TC-020"
       ],
-      "acceptance_gate": "work-packages/WP-011-final-promotion.md",
+      "acceptance_gate": "work-packages/done/WP-011-final-promotion.md",
       "writable_paths": null,
       "native_verifier": null
     }
