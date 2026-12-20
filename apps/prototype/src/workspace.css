@@ -76,3 +76,112 @@
 .planned-run { overflow-wrap: anywhere; }
 .planned-run details { padding: .75rem 0; border-bottom: 1px solid #dde5eb; }
 .planned-run summary { cursor: pointer; font-weight: 600; }
+
+.candidate-review {
+  min-width: 0;
+  border: 1px solid #d7dfd4;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.candidate-review-heading,
+.candidate-review-panel,
+.candidate-review-actions {
+  padding: 16px 20px;
+  overflow-wrap: anywhere;
+}
+
+.candidate-review-heading h3 {
+  margin: 0;
+}
+
+.candidate-review > .candidate-review-tabs,
+.candidate-review-actions {
+  border-block-start: 1px solid #d7dfd4;
+}
+
+.candidate-review > .candidate-review-tabs {
+  padding: 12px 20px;
+  border-block-end: 1px solid #d7dfd4;
+}
+
+.candidate-review-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.candidate-review-tabs [aria-selected="true"],
+.candidate-review [aria-pressed="true"] {
+  background: #21553f;
+  border-color: #21553f;
+  color: #fff;
+}
+
+.candidate-review-documents {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  gap: 20px;
+}
+
+.candidate-review-documents > [role="group"] {
+  display: flex;
+  align-items: stretch;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.candidate-review-documents > [role="group"] button {
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.candidate-review-document {
+  min-width: 0;
+}
+
+.candidate-review-document .candidate-review-tabs {
+  margin-block: 12px;
+}
+
+.candidate-review pre {
+  max-width: 100%;
+  background: #f3f5f0;
+  border-radius: 6px;
+  padding: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.candidate-markdown {
+  line-height: 1.65;
+}
+
+.candidate-markdown blockquote {
+  border-inline-start: 3px solid #adc4b2;
+  margin-inline: 0;
+  padding-inline-start: 12px;
+}
+
+.candidate-markdown table {
+  display: block;
+  max-width: 100%;
+  overflow: auto;
+  border-collapse: collapse;
+}
+
+.candidate-markdown :is(th, td) {
+  border: 1px solid #d7dfd4;
+  padding: 6px 10px;
+  text-align: start;
+}
+
+.candidate-review-actions > .actions {
+  justify-content: flex-end;
+}
+
+@media (max-width: 650px) {
+  .candidate-review-documents {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -72,14 +72,19 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
   const deployedBefore = Boolean(deployed || release && product.environment?.history.some(event =>
     event.releaseId === release.id && event.outcome === 'healthy'))
   const verifyEnabled = !developing && Boolean(release || currentCandidate?.phase === 'verifying' || ['passed', 'integrated'].includes(currentCandidate?.status ?? ''))
-  const reviewEnabled = !candidateRunning && Boolean(release?.verification || ['passed', 'integrated'].includes(currentCandidate?.status ?? ''))
-  const deployEnabled = Boolean(deployedBefore || release?.approval?.status === 'approved' ||
+  const readyForReview = ['passed', 'integrated'].includes((currentCandidate ?? idea.latest)?.status ?? '')
+  const reviewEnabled = !candidateRunning && Boolean(release?.verification || readyForReview)
+  const releaseMatchesCandidate = Boolean(currentCandidate?.commit && release?.revision === currentCandidate.commit &&
+    release.verification && release.verification.testId === test?.id && test.status === 'running')
+  const expectedDeployment = product.environment?.current?.id ?? null
+  const candidateStageReached = Boolean(currentCandidate && currentCandidate.status !== 'idle' || idea.latest)
+  const deployEnabled = Boolean(deployedBefore || (!candidateStageReached || releaseMatchesCandidate) && release?.approval?.status === 'approved' ||
     release && product.environment?.operation?.releaseId === release.id)
   const unlocked: Partial<Record<Stage, boolean>> = {
     Verify: verifyEnabled, Review: reviewEnabled, Deploy: deployEnabled, Operate: deployedBefore,
     Maintain: false, Evolve: false,
   }
-  const requestedStage = selection ?? (deployed ? 'Deploy' : release ? 'Verify' : buildApproved ? 'Build' : prototype ? 'Prototype' : discovery ? 'Discover' : 'Idea')
+  const requestedStage = selection ?? (deployed ? 'Deploy' : readyForReview ? 'Review' : release ? 'Verify' : buildApproved ? 'Build' : prototype ? 'Prototype' : discovery ? 'Discover' : 'Idea')
   const stage = unlocked[requestedStage] === false ? developing || !verifyEnabled ? 'Build' : 'Verify' : requestedStage
   const [change, setChange] = useState<'stop' | 'rework'>()
   const [reason, setReason] = useState('')
@@ -235,8 +240,19 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
         {launchError && <p role="alert" className="error">{launchError}</p>}
         <CandidatePanel initialCandidate={launch} key={idea.candidateFingerprint ?? prototype?.digest} ideaId={idea.id} approved={buildApproved}
           prototypeFingerprint={idea.candidateFingerprint} busy={busy} mutate={mutate} configured={candidateBuild} setupNeeded={setupNeeded} openSettings={openSettings}
-          showVerification={stage === 'Verify'} verifierChecks={verifier?.checks}
-          onStatus={candidate => setCandidateProgress({ digest: prototype?.digest, candidate })}
+          showVerification={stage === 'Verify'} showReview={stage === 'Review'} verifierChecks={verifier?.checks}
+          deployment={releaseMatchesCandidate && release && release.approval?.status !== 'changes-requested' ? {
+            approved: release.approval?.status === 'approved' && release.approval?.testId === test?.id &&
+              (release.approval?.expected ?? null) === expectedDeployment,
+            approve: async () => Boolean(await mutate({ action: 'decide-release', productId: product.id, ideaId: idea.id,
+              releaseId: release.id, decision: 'approve', expected: expectedDeployment, candidateCommit: currentCandidate?.commit })),
+            open: () => setSelection('Deploy'),
+          } : undefined}
+          onRework={() => setSelection('Build')}
+          onStatus={candidate => {
+            setCandidateProgress({ digest: prototype?.digest, candidate })
+            if (['passed', 'integrated'].includes(candidate?.status ?? '') && (stage === 'Build' || stage === 'Verify')) setSelection('Review')
+          }}
           onVerifying={() => { if (stage === 'Build') setSelection('Verify') }} />
       </div>
       {(stage === 'Deploy' || release && ['Build', 'Verify', 'Review'].includes(stage)) && <div className="studio-stage-section"><h3>{stage}</h3>
@@ -533,7 +549,7 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
                   : item.latest && item.latest.status !== 'idle' ? 'Build' : item.prototype ? 'Prototype' : item.discovery ? 'Discovery' : 'Idea'
                 if ((stageFilter && stageFilter !== stage) || !(item.title + ' ' + name).toLowerCase().includes(search.trim().toLowerCase())) return null
                 return <tr key={item.id}><td><button className="wp-link" onClick={() => setIdeaId(item.id)}>{item.title}</button></td>
-                  <td>{name}</td><td>{stage}</td><td>{item.latest?.status || ideaStatus(item)}</td></tr>
+                  <td>{name}</td><td>{stage}</td><td>{stage === 'Review' ? 'Ready for review' : item.latest?.status || ideaStatus(item)}</td></tr>
               })}</tbody>
             </table><p className="wp-empty">{ideas.length ? 'No matches. Try another search or stage.' : 'Submit your first idea to start discovery.'}</p></div>
           </section>

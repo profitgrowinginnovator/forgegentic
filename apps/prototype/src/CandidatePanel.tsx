@@ -1,3 +1,4 @@
+import CandidateReview from './CandidateReview'
 import { useEffect, useEffectEvent, useState } from 'react'
 
 export type Candidate = {
@@ -14,6 +15,11 @@ export type Candidate = {
   phase?: 'developing' | 'verifying'
   commit?: string
   diff?: string
+  changedPaths?: string[]
+  documents?: { path: string; source?: string; diff?: string; unavailable?: string }[]
+  documentCount?: number
+  previousAttempt?: number
+  history?: { previousAttempt: number; commit: string; feedback: string; path?: string }[]
   checks?: string
   checkResults?: Partial<Record<'code' | 'functional' | 'security' | 'performance', 'running' | 'passed' | 'failed'>>
   attempt?: number
@@ -24,6 +30,7 @@ export type Candidate = {
   failure?: string
   pr?: string
   approvalKey?: string
+  publicationError?: string
   repository?: string
   base?: string
   head?: string
@@ -38,7 +45,7 @@ export function isCandidateRunning(candidate?: Candidate) {
 
 export default function CandidatePanel({
   ideaId, approved, prototypeFingerprint, configured, setupNeeded, initialCandidate, busy, mutate, openSettings,
-  showVerification, verifierChecks, onVerifying, onStatus,
+  showVerification, showReview, verifierChecks, onVerifying, onStatus, onRework, deployment,
 }: {
   ideaId: string
   approved: boolean
@@ -50,20 +57,22 @@ export default function CandidatePanel({
   mutate: (action: CandidateAction, signal?: AbortSignal) => Promise<CandidateResponse | undefined>
   openSettings: () => void
   showVerification: boolean
+  showReview: boolean
+  onRework: () => void
+  deployment?: { approved: boolean; approve: () => Promise<boolean>; open: () => void }
   verifierChecks?: string[]
   onVerifying: () => void
   onStatus: (candidate?: Candidate) => void
 }) {
   const [candidate, setCandidate] = useState<Candidate | undefined>(initialCandidate)
   const [review, setReview] = useState<Candidate>()
-  const [accepted, setAccepted] = useState(false)
+  const [reviewError, setReviewError] = useState(false)
   useEffect(() => { if (initialCandidate) setCandidate(initialCandidate) }, [initialCandidate])
   const running = isCandidateRunning(candidate)
   const canReview = ['passed', 'ready', 'verified'].includes(candidate?.status ?? '')
   const verificationOutput = candidate?.checks?.trim()
   const outputLines = verificationOutput?.split(/\r?\n/).filter(line => line.trim()) ?? []
   const recentOutput = outputLines.slice(-8).join('\n')
-  const canPublish = Boolean(accepted && review?.approvalKey && review.commit && review.commit === candidate?.commit)
   const pr = candidate?.pr?.match(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/)?.[0]
   const pollStatus = useEffectEvent(async (signal: AbortSignal) => {
     const result = (await mutate({ action: 'candidate-status', ideaId }, signal))?.candidate
@@ -84,16 +93,52 @@ export default function CandidatePanel({
   const reportStatus = useEffectEvent(onStatus)
   useEffect(() => { reportStatus(candidate) }, [candidate])
   useEffect(() => {
-    if (candidate?.phase === 'verifying' || canReview) reportVerification()
+    if (candidate?.phase === 'verifying' && !canReview) reportVerification()
   }, [candidate?.phase, canReview])
 
+  const fetchReview = useEffectEvent(async (signal: AbortSignal) => {
+    const result = (await mutate({ action: 'candidate-review', ideaId }, signal))?.candidate
+    if (signal.aborted) return
+    if (result?.commit) setReview(result)
+    else setReviewError(true)
+  })
+  const reviewCommit = candidate?.commit
+  useEffect(() => {
+    if (!approved || !showReview || !canReview || !reviewCommit || candidate?.run) return
+    const controller = new AbortController()
+    void fetchReview(controller.signal)
+    return () => controller.abort()
+  }, [approved, showReview, canReview, reviewCommit, Boolean(candidate?.run)])
+
+  async function loadReview(previousAttempt?: number) {
+    const result = (await mutate({ action: 'candidate-review', ideaId, previousAttempt }))?.candidate
+    if (result?.commit) { setReview(result); setReviewError(false) }
+  }
+
   async function perform(action: string, fields: CandidateAction = {}) {
-    setAccepted(false)
-    setReview(undefined)
     const result = (await mutate({ action, ideaId, ...fields }))?.candidate
     if (!result) return
     setCandidate(result)
-    if (action === 'candidate-review' && result.approvalKey && result.commit) setReview(result)
+    if (action === 'candidate-publish') setReview(current => current && { ...current, pr: result.pr })
+    if (action === 'candidate-start' || action === 'candidate-rework') {
+      setReview(undefined)
+      setReviewError(false)
+      if (action === 'candidate-rework') onRework()
+    }
+  }
+
+  if (showReview && approved && canReview && !candidate?.run) {
+    if (review?.commit && (review.commit === reviewCommit || review.previousAttempt !== undefined)) {
+      return <CandidateReview key={review.previousAttempt ?? review.commit} candidate={review} busy={busy} deployment={deployment}
+        onHistory={loadReview}
+        onRework={(feedback, path) => perform('candidate-rework', { commit: review.commit, feedback, path })}
+        onPublish={() => perform('candidate-publish', { approvalKey: review.approvalKey, commit: review.commit })} />
+    }
+    return <section className="studio-stage-section" aria-label="Candidate review">
+      <h3>Review verified changes</h3>
+      <p role="status">{reviewError ? 'The review details could not be loaded.' : 'Loading the verified candidate…'}</p>
+      {reviewError && <button className="button" disabled={busy} onClick={() => void loadReview()}>Retry loading review</button>}
+    </section>
   }
 
   return <section className="studio-stage-section" aria-label="Development candidate">
@@ -145,7 +190,7 @@ export default function CandidatePanel({
           {event.recorded_at} · {event.kind} {event.position != null && candidate.run?.tasks[event.position]?.id}
         </li>)}</ol>
       </section>}
-      {approved && !running && !candidate?.run && !showVerification && <div className="studio-form">
+      {approved && !running && !candidate?.run && !showVerification && !showReview && <div className="studio-form">
         <div className="actions">
           <button className="button primary" disabled={busy || running || !prototypeFingerprint}
             onClick={() => void perform('candidate-start', { prototypeFingerprint })}>
@@ -176,23 +221,7 @@ export default function CandidatePanel({
             <pre className="studio-run-output">{verificationOutput}</pre>
           </details>}
         </section>}
-        {approved && canReview && !pr && <button className="button" disabled={busy}
-          onClick={() => void perform('candidate-review')}>Review exact candidate</button>}
         {pr && <p><a href={pr} target="_blank" rel="noreferrer">Open draft pull request</a></p>}
-      </>}
-      {approved && review?.commit && <>
-        <dl>
-          <dt>Commit to publish</dt><dd><code>{review.commit}</code></dd>
-          {review.repository && <><dt>GitHub repository</dt><dd>{review.repository}</dd></>}
-          {review.base && <><dt>Base branch</dt><dd><code>{review.base}</code></dd></>}
-          {review.head && <><dt>Candidate branch</dt><dd><code>{review.head}</code></dd></>}
-        </dl>
-        {review.diff && <details open><summary>Candidate diff</summary><pre>{review.diff}</pre></details>}
-        <label><input type="checkbox" checked={accepted} disabled={busy}
-          onChange={event => setAccepted(event.target.checked)} /> Approve this exact commit for a draft pull request.</label>
-        <button className="button primary" disabled={busy || !canPublish} onClick={() => {
-          if (canPublish) void perform('candidate-publish', { approvalKey: review.approvalKey, commit: review.commit })
-        }}>Publish draft pull request</button>
       </>}
     </>}
   </section>

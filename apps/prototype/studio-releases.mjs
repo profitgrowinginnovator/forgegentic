@@ -211,6 +211,9 @@ async function execute({ store, data, repositories, checkout, engine, releasePol
   if (action === 'verify-test' || action === 'decide-release') {
     const release = registered(product, data.releaseId)
     const test = product.test
+    if (action === 'decide-release' && data.candidateCommit !== undefined && data.candidateCommit !== release.revision) {
+      throw new Error('The release revision no longer matches the reviewed candidate.')
+    }
     if (action === 'decide-release' && (data.expected ?? null) !== (product.environment?.current?.id ?? null)) {
       throw new Error('The destination changed. Review the current environment again.')
     }

@@ -16,7 +16,7 @@ const text = (value, limit) => typeof value === 'string' && value.trim() && valu
 
 const lifecycleActions = ['archive-workspace', 'restore-workspace', 'delete-workspace', 'create-feature', 'retire-feature',
   'generate-prototype', 'test-prototype', 'decide-prototype']
-const candidateActions = ['candidate-exception', 'candidate-pause', 'candidate-resume', 'candidate-cancel', 'candidate-start', 'candidate-status', 'candidate-review', 'candidate-publish']
+const candidateActions = ['candidate-exception', 'candidate-pause', 'candidate-resume', 'candidate-cancel', 'candidate-start', 'candidate-status', 'candidate-review', 'candidate-rework', 'candidate-publish']
 const verifierActions = ['verifier-suggest', 'verifier-approve', 'verifier-auto', 'verifier-status']
 
 export function studioBridge({ repositories, stateRoot, engine, docker, store, hosted = false, checkout, enableGitHubSetup = false, releasePolicies = JSON.parse(process.env.FORGEGENTIC_RELEASE_POLICIES ?? "{}") }) {
@@ -199,6 +199,15 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
           }
         } else if (releaseActions.includes(data.action)) {
           if (hosted || !docker) return send(403, { error: 'The local Docker provider is not enabled.' })
+          if (data.action === 'decide-release' && data.candidateCommit !== undefined) {
+            const idea = snapshot?.ideas.find(item => item.id === data.ideaId && item.productId === productId)
+            const product = snapshot?.products.find(item => item.id === productId && !item.archivedAt)
+            if (!idea || !candidates || !bound(product)) return send(403, { error: 'Review a verified workspace candidate first.' })
+            const candidate = await candidates.handle('candidate-status', product, idea, {})
+            if (candidate.status !== 'passed' || candidate.commit !== data.candidateCommit) {
+              return send(409, { error: 'The verified candidate changed. Review the current commit.' })
+            }
+          }
           await runReleaseAction({ store: activeStore, data, repositories: allowed, engine, releasePolicies,
             checkout: await localCheckout(snapshot?.products.find(item => item.id === productId)?.repository) })
         } else if (data.action === 'register') {
