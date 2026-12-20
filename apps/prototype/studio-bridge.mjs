@@ -16,7 +16,7 @@ const text = (value, limit) => typeof value === 'string' && value.trim() && valu
 
 const lifecycleActions = ['archive-workspace', 'restore-workspace', 'delete-workspace', 'create-feature', 'retire-feature',
   'generate-prototype', 'test-prototype', 'decide-prototype']
-const candidateActions = ['candidate-exception', 'candidate-pause', 'candidate-resume', 'candidate-cancel', 'candidate-start', 'candidate-status', 'candidate-review', 'candidate-rework', 'candidate-publish']
+const candidateActions = ['candidate-exception', 'candidate-pause', 'candidate-resume', 'candidate-cancel', 'candidate-start', 'candidate-status', 'candidate-review', 'candidate-content', 'candidate-rework', 'candidate-publish']
 const verifierActions = ['verifier-suggest', 'verifier-approve', 'verifier-auto', 'verifier-status']
 
 export function studioBridge({ repositories, stateRoot, engine, docker, store, hosted = false, checkout, enableGitHubSetup = false, releasePolicies = JSON.parse(process.env.FORGEGENTIC_RELEASE_POLICIES ?? "{}") }) {
@@ -76,8 +76,8 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
         idea.planned = await candidates.planned(product, idea)
         if (idea.prototype.decision?.status === 'approved' && !product.archivedAt) {
           try {
-            const { status, phase } = await candidates.handle('candidate-status', product, idea, {})
-            if (status !== 'idle') idea.latest = { status, phase }
+            const { status, phase, pr } = await candidates.handle('candidate-status', product, idea, {})
+            if (status !== 'idle') idea.latest = { status, phase, pr }
           } catch { /* Keep history readable while a controller is unavailable. */ }
         }
       }
@@ -162,6 +162,7 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
           const candidate = await candidates.handle(data.action, product, idea,
             data.action === 'candidate-start' ? { prototypeFingerprint: data.prototypeFingerprint, scope: ['./'] } : data,
             bindings.find(item => item.repository === product.repository)?.checkout)
+          if (data.action === 'candidate-content') return send(200, candidate)
           return send(200, { ...await load(), candidate })
         }
         const allowed = [...repositories, ...bindings.map(binding => binding.repository)]

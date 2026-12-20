@@ -31,7 +31,7 @@ it('surfaces the service setup message when the deployed UI has no backend', asy
   expect((await screen.findByRole('alert')).textContent).toBe('Connect a product studio backend.')
 })
 
-it('opens review after verification and sends document feedback for the exact candidate', async () => {
+it.each(['rework', 'publish'])('loads review details on demand before %s', async decision => {
   const commit = 'a'.repeat(64)
   const workspace = { id: 'test', name: 'Test workspace', repository: 'https://github.com/example/project' }
   const idea = {
@@ -40,7 +40,7 @@ it('opens review after verification and sends document feedback for the exact ca
   }
   const data = { repositories: [workspace.repository], products: [workspace], ideas: [idea], docker: true, candidateBuild: true }
   const document = { path: 'docs/test-cases.md', source: '## Checklist tests\n\n- **Reload** the checklist.', diff: '+## Checklist tests' }
-  const candidate = { status: 'passed', phase: 'verifying', commit, changedPaths: [document.path] }
+  const candidate = { status: 'passed', phase: 'verifying', commit, changedPaths: [document.path, 'src/lib.rs'], attempt: 1 }
   let polls = 0
   const fetch = vi.fn(async (_url: string, options?: RequestInit) => {
     const action = options?.body && JSON.parse(String(options.body))
@@ -48,7 +48,13 @@ it('opens review after verification and sends document feedback for the exact ca
       return new Response(JSON.stringify({ ...data, candidate: ++polls === 1 ? { status: 'running', phase: 'verifying' } : candidate }))
     }
     if (action?.action === 'candidate-review') return new Response(JSON.stringify({
-      ...data, candidate: { ...candidate, documents: [document], checks: 'Functional tests passed', approvalKey: 'key' },
+      ...data, candidate: { ...candidate, documents: [document.path], hasVerificationOutput: true, approvalKey: 'key' },
+    }))
+    if (action?.action === 'candidate-content') return new Response(JSON.stringify({ content: {
+      text: action.kind === 'markdown' ? document.source : action.kind === 'diff' ? document.diff : 'Functional tests passed',
+    } }))
+    if (action?.action === 'candidate-publish') return new Response(JSON.stringify({
+      ...data, candidate: { ...candidate, pr: 'https://github.com/example/project/pull/1' },
     }))
     if (action?.action === 'candidate-rework') return new Response(JSON.stringify({
       ...data, candidate: { status: 'running', phase: 'developing' },
@@ -61,11 +67,30 @@ it('opens review after verification and sends document feedback for the exact ca
   fireEvent.click(await screen.findByRole('button', { name: idea.title }))
   expect(await screen.findByText('Running verification checks')).toBeTruthy()
   expect(await screen.findByRole('heading', { name: 'Review verified changes' }, { timeout: 4500 })).toBeTruthy()
+  const requests = () => fetch.mock.calls.flatMap(([, request]) => request?.body ? [JSON.parse(String(request.body))] : [])
+  const requestsFor = (kind: string) => requests().filter(action => action.action === 'candidate-content' && action.kind === kind)
+  expect(requests().filter(action => action.action === 'candidate-content')).toHaveLength(0)
+  fireEvent.click(await screen.findByText(document.path, { selector: 'summary code' }))
+  expect(await screen.findByText(document.diff)).toBeTruthy()
+  expect(requestsFor('diff').map(action => action.path)).toEqual([document.path])
+  fireEvent.click(await screen.findByRole('tab', { name: 'Verification' }))
+  expect(requestsFor('verification')).toHaveLength(0)
+  fireEvent.click(screen.getByText('Verification output'))
+  expect(await screen.findByText('Functional tests passed')).toBeTruthy()
   fireEvent.click(await screen.findByRole('tab', { name: 'Project documents' }))
-  expect(screen.getByRole('heading', { name: 'Checklist tests' })).toBeTruthy()
+  expect(requestsFor('markdown')).toHaveLength(0)
+  fireEvent.click(screen.getByRole('button', { name: document.path }))
+  expect(await screen.findByRole('heading', { name: 'Checklist tests' })).toBeTruthy()
   expect(screen.getByText('Reload').tagName).toBe('STRONG')
   fireEvent.click(screen.getByRole('button', { name: 'Source' }))
-  expect(screen.getByText(/## Checklist tests/)).toBeTruthy()
+  expect(screen.getByText(/^## Checklist tests/, { selector: "pre" })).toBeTruthy()
+  if (decision === 'publish') {
+    fireEvent.click(screen.getByRole('button', { name: 'Approve for draft pull request' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Publish draft pull request' }))
+    expect(await screen.findByText('Draft pull request published. Track review and merge on GitHub.')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Open draft pull request' }).getAttribute('href')).toContain('/pull/1')
+    return
+  }
   fireEvent.click(screen.getByRole('button', { name: 'Request rework' }))
   fireEvent.change(screen.getByRole('textbox', { name: 'What should change?' }), { target: { value: 'Cover restart after completion.' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send feedback and rebuild' }))

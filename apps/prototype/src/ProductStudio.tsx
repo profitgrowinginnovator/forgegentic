@@ -77,14 +77,15 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
   const releaseMatchesCandidate = Boolean(currentCandidate?.commit && release?.revision === currentCandidate.commit &&
     release.verification && release.verification.testId === test?.id && test.status === 'running')
   const expectedDeployment = product.environment?.current?.id ?? null
+  const publishedPr = (currentCandidate ?? idea.latest)?.pr?.match(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/)?.[0]
   const candidateStageReached = Boolean(currentCandidate && currentCandidate.status !== 'idle' || idea.latest)
-  const deployEnabled = Boolean(deployedBefore || (!candidateStageReached || releaseMatchesCandidate) && release?.approval?.status === 'approved' ||
+  const deployEnabled = Boolean(publishedPr || deployedBefore || (!candidateStageReached || releaseMatchesCandidate) && release?.approval?.status === 'approved' ||
     release && product.environment?.operation?.releaseId === release.id)
   const unlocked: Partial<Record<Stage, boolean>> = {
     Verify: verifyEnabled, Review: reviewEnabled, Deploy: deployEnabled, Operate: deployedBefore,
     Maintain: false, Evolve: false,
   }
-  const requestedStage = selection ?? (deployed ? 'Deploy' : readyForReview ? 'Review' : release ? 'Verify' : buildApproved ? 'Build' : prototype ? 'Prototype' : discovery ? 'Discover' : 'Idea')
+  const requestedStage = selection ?? (deployed || publishedPr ? 'Deploy' : readyForReview ? 'Review' : release ? 'Verify' : buildApproved ? 'Build' : prototype ? 'Prototype' : discovery ? 'Discover' : 'Idea')
   const stage = unlocked[requestedStage] === false ? developing || !verifyEnabled ? 'Build' : 'Verify' : requestedStage
   const [change, setChange] = useState<'stop' | 'rework'>()
   const [reason, setReason] = useState('')
@@ -248,14 +249,18 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
               releaseId: release.id, decision: 'approve', expected: expectedDeployment, candidateCommit: currentCandidate?.commit })),
             open: () => setSelection('Deploy'),
           } : undefined}
-          onRework={() => setSelection('Build')}
+          onRework={() => setSelection('Build')} onPublished={() => setSelection('Deploy')}
           onStatus={candidate => {
             setCandidateProgress({ digest: prototype?.digest, candidate })
-            if (['passed', 'integrated'].includes(candidate?.status ?? '') && (stage === 'Build' || stage === 'Verify')) setSelection('Review')
+            if (!candidate?.pr && ['passed', 'integrated'].includes(candidate?.status ?? '') && (stage === 'Build' || stage === 'Verify')) setSelection('Review')
           }}
           onVerifying={() => { if (stage === 'Build') setSelection('Verify') }} />
       </div>
       {(stage === 'Deploy' || release && ['Build', 'Verify', 'Review'].includes(stage)) && <div className="studio-stage-section"><h3>{stage}</h3>
+        {stage === 'Deploy' && publishedPr && <>
+          <p>Draft pull request published. Track review and merge on GitHub.</p>
+          <a className="wp-link" href={publishedPr} target="_blank" rel="noreferrer">Open draft pull request <ArrowRight size={15} /></a>
+        </>}
         {release ? <>
           <p>Linked release {release.version} · <code>{release.revision}</code></p>
           {stage === 'Verify' && release.verification && <p>HTTP health verification recorded at {release.verification.at}.</p>}
@@ -537,7 +542,7 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
               <label>Search <input type="search" placeholder="Title or feature" value={search} onChange={event => setSearch(event.target.value)} /></label>
               <label>Stage <select value={stageFilter} onChange={event => setStageFilter(event.target.value)}>
                 <option value="">All stages</option>
-                {['Idea','Discovery','Prototype','Build','Verify','Decision needed','Review','Released','Stopped'].map(stage => <option key={stage}>{stage}</option>)}
+                {['Idea','Discovery','Prototype','Build','Verify','Decision needed','Review','Deploy','Released','Stopped'].map(stage => <option key={stage}>{stage}</option>)}
               </select></label>
             </div>
             <div className="portfolio-scroll"><table className="portfolio-table">
@@ -545,11 +550,11 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
               <tbody>{ideas.map(item => {
                 const name = features.find(feature => feature.id === item.featureId)?.name ?? '—'
                 const stage = item.lifecycle === 'stopped' ? 'Stopped' : current?.ideaIds?.includes(item.id) ? 'Released'
-                  : item.latest?.status === 'blocked' ? 'Decision needed' : ['passed','integrated'].includes(item.latest?.status ?? '') ? 'Review' : item.latest?.phase === 'verifying' ? 'Verify'
+                  : item.latest?.pr ? 'Deploy' : item.latest?.status === 'blocked' ? 'Decision needed' : ['passed','integrated'].includes(item.latest?.status ?? '') ? 'Review' : item.latest?.phase === 'verifying' ? 'Verify'
                   : item.latest && item.latest.status !== 'idle' ? 'Build' : item.prototype ? 'Prototype' : item.discovery ? 'Discovery' : 'Idea'
                 if ((stageFilter && stageFilter !== stage) || !(item.title + ' ' + name).toLowerCase().includes(search.trim().toLowerCase())) return null
                 return <tr key={item.id}><td><button className="wp-link" onClick={() => setIdeaId(item.id)}>{item.title}</button></td>
-                  <td>{name}</td><td>{stage}</td><td>{stage === 'Review' ? 'Ready for review' : item.latest?.status || ideaStatus(item)}</td></tr>
+                  <td>{name}</td><td>{stage}</td><td>{stage === 'Review' ? 'Ready for review' : stage === 'Deploy' ? 'Draft PR published' : item.latest?.status || ideaStatus(item)}</td></tr>
               })}</tbody>
             </table><p className="wp-empty">{ideas.length ? 'No matches. Try another search or stage.' : 'Submit your first idea to start discovery.'}</p></div>
           </section>

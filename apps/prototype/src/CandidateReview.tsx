@@ -1,18 +1,20 @@
 import { useId, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { CandidateContent, CandidateDisclosure, type LoadContent } from './CandidateContent'
 import type { Candidate } from './CandidatePanel'
 
 const tabs = ['Changes', 'Project documents', 'Verification'] as const
 const documentViews = ['Preview', 'Source', 'Diff'] as const
 
-export default function CandidateReview({ candidate, busy, deployment, onRework, onPublish, onHistory }: {
+export default function CandidateReview({ candidate, busy, deployment, onRework, onPublish, onHistory, loadContent }: {
   candidate: Candidate
   busy: boolean
   deployment?: { approved: boolean; approve: () => Promise<boolean>; open: () => void }
   onRework: (feedback: string, path?: string) => Promise<void>
   onPublish: () => Promise<void>
   onHistory: (attempt?: number) => Promise<void>
+  loadContent: LoadContent
 }) {
   const id = useId()
   const [tab, setTab] = useState<typeof tabs[number]>('Changes')
@@ -21,8 +23,8 @@ export default function CandidateReview({ candidate, busy, deployment, onRework,
   const [decision, setDecision] = useState<'rework' | 'approve'>()
   const [feedback, setFeedback] = useState('')
   const documents = candidate.documents ?? []
-  const document = documents.find(item => item.path === path) ?? documents[0]
-  const attached = tab === 'Project documents' ? document?.path : undefined
+  const document = documents.includes(path) ? path : undefined
+  const attached = tab === 'Project documents' ? document : undefined
   const previous = candidate.previousAttempt !== undefined
   const canRework = !previous && !candidate.pr && !deployment?.approved
   const pr = candidate.pr?.match(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/)?.[0]
@@ -50,41 +52,43 @@ export default function CandidateReview({ candidate, busy, deployment, onRework,
       {title === 'Changes' && <>
         {candidate.repository && <p>{candidate.repository} · <code>{candidate.head}</code> → <code>{candidate.base}</code></p>}
         <h4>{candidate.changedPaths?.length ?? 0} changed files</h4>
-        <ul>{candidate.changedPaths?.map(file => <li key={file}><code>{file}</code></li>)}</ul>
-        {candidate.diff && <details><summary>View candidate diff</summary><pre>{candidate.diff}</pre></details>}
+        <ul className="candidate-review-files">{candidate.changedPaths?.map(file => <li key={file}>
+          <CandidateDisclosure label={<code>{file}</code>} load={loadContent} kind="diff" path={file} />
+        </li>)}</ul>
       </>}
-      {title === 'Project documents' && (document ? <>
+      {title === 'Project documents' && (documents.length ? <>
         <div className="candidate-review-documents">
           <div role="group" aria-label="Project documents">
-            {documents.map(item => <button key={item.path} type="button" className="button"
-              aria-pressed={document.path === item.path} onClick={() => { setPath(item.path); setFormat('Preview') }}>{item.path}</button>)}
+            {documents.map(item => <button key={item} type="button" className="button"
+              aria-pressed={document === item} onClick={() => { setPath(item); setFormat('Preview') }}>{item}</button>)}
           </div>
           <div className="candidate-review-document">
-            <code>{document.path}</code>
+            {document ? <><code>{document}</code>
             <div className="candidate-review-tabs" role="group" aria-label="Document view">
               {documentViews.map(view => <button key={view} type="button" className="button" aria-pressed={format === view}
                 onClick={() => setFormat(view)}>{view}</button>)}
             </div>
-            {format === 'Preview' && (document.source !== undefined
-              ? <div className="candidate-markdown"><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml
-                disallowedElements={['img']} unwrapDisallowed components={{
-                  a: ({ href, children }) => href && /^https?:\/\//i.test(href)
-                    ? <a href={href} target="_blank" rel="noreferrer">{children}</a> : <span>{children}</span>,
-                }}>{document.source}</ReactMarkdown></div>
-              : <p>{document.unavailable}</p>)}
-            {format === 'Source' && (document.source === undefined ? <p>{document.unavailable}</p> : <pre>{document.source}</pre>)}
-            {format === 'Diff' && (document.diff ? <pre>{document.diff}</pre> : <p>Document diff unavailable.</p>)}
-            {format === 'Preview' && candidate.checks && <button className="button"
+            {tab === 'Project documents' && (format === 'Diff'
+              ? <CandidateContent key={document + ':diff'} load={loadContent} kind="diff" path={document} />
+              : <CandidateContent key={document + ':markdown'} load={loadContent} kind="markdown" path={document}>
+                {source => format === 'Source' ? <pre>{source}</pre> :
+                  <div className="candidate-markdown"><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml
+                    disallowedElements={['img']} unwrapDisallowed components={{
+                      a: ({ href, children }) => href && /^https?:\/\//i.test(href)
+                        ? <a href={href} target="_blank" rel="noreferrer">{children}</a> : <span>{children}</span>,
+                    }}>{source}</ReactMarkdown></div>}
+              </CandidateContent>)}
+            {format === 'Preview' && candidate.hasVerificationOutput && <button className="button"
               onClick={() => setTab('Verification')}>View candidate verification</button>}
+            </> : <p>Select a Markdown file to open its preview.</p>}
           </div>
         </div>
-        {(candidate.documentCount ?? 0) > documents.length && <p>Showing {documents.length} of {candidate.documentCount} changed Markdown files.</p>}
       </> : <p>This candidate has no changed Markdown files.</p>)}
       {title === 'Verification' && <>
         {candidate.checkResults && <ul>{([
           ['code', 'Code tests'], ['functional', 'Functional tests'], ['security', 'Security checks'], ['performance', 'Performance tests'],
         ] as const).map(([key, label]) => <li key={key}>{label} · {candidate.checkResults?.[key] ?? 'No result recorded'}</li>)}</ul>}
-        {candidate.checks ? <details open><summary>Verification output</summary><pre>{candidate.checks}</pre></details>
+        {candidate.hasVerificationOutput ? <CandidateDisclosure label="Verification output" load={loadContent} kind="verification" />
           : <p>No verification output recorded.</p>}
       </>}
     </div>)}

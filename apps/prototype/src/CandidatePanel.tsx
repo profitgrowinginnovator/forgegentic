@@ -1,3 +1,4 @@
+import { CandidateDisclosure, type ContentKind, type ReviewContent } from './CandidateContent'
 import CandidateReview from './CandidateReview'
 import { useEffect, useEffectEvent, useState } from 'react'
 
@@ -14,10 +15,10 @@ export type Candidate = {
   status: string
   phase?: 'developing' | 'verifying'
   commit?: string
-  diff?: string
   changedPaths?: string[]
-  documents?: { path: string; source?: string; diff?: string; unavailable?: string }[]
-  documentCount?: number
+  documents?: string[]
+  hasVerificationOutput?: boolean
+  moreVerificationOutput?: boolean
   previousAttempt?: number
   history?: { previousAttempt: number; commit: string; feedback: string; path?: string }[]
   checks?: string
@@ -36,7 +37,7 @@ export type Candidate = {
   head?: string
 }
 
-type CandidateResponse = { candidate?: Candidate }
+type CandidateResponse = { candidate?: Candidate; content?: ReviewContent }
 type CandidateAction = Record<string, unknown>
 
 export function isCandidateRunning(candidate?: Candidate) {
@@ -45,7 +46,7 @@ export function isCandidateRunning(candidate?: Candidate) {
 
 export default function CandidatePanel({
   ideaId, approved, prototypeFingerprint, configured, setupNeeded, initialCandidate, busy, mutate, openSettings,
-  showVerification, showReview, verifierChecks, onVerifying, onStatus, onRework, deployment,
+  showVerification, showReview, verifierChecks, onVerifying, onStatus, onRework, onPublished, deployment,
 }: {
   ideaId: string
   approved: boolean
@@ -59,6 +60,7 @@ export default function CandidatePanel({
   showVerification: boolean
   showReview: boolean
   onRework: () => void
+  onPublished: () => void
   deployment?: { approved: boolean; approve: () => Promise<boolean>; open: () => void }
   verifierChecks?: string[]
   onVerifying: () => void
@@ -70,9 +72,7 @@ export default function CandidatePanel({
   useEffect(() => { if (initialCandidate) setCandidate(initialCandidate) }, [initialCandidate])
   const running = isCandidateRunning(candidate)
   const canReview = ['passed', 'ready', 'verified'].includes(candidate?.status ?? '')
-  const verificationOutput = candidate?.checks?.trim()
-  const outputLines = verificationOutput?.split(/\r?\n/).filter(line => line.trim()) ?? []
-  const recentOutput = outputLines.slice(-8).join('\n')
+  const recentOutput = candidate?.checks?.trim()
   const pr = candidate?.pr?.match(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/)?.[0]
   const pollStatus = useEffectEvent(async (signal: AbortSignal) => {
     const result = (await mutate({ action: 'candidate-status', ideaId }, signal))?.candidate
@@ -115,11 +115,19 @@ export default function CandidatePanel({
     if (result?.commit) { setReview(result); setReviewError(false) }
   }
 
+  async function loadContent(target: Candidate, kind: ContentKind, path: string | undefined, signal: AbortSignal) {
+    return (await mutate({ action: 'candidate-content', ideaId, commit: target.commit, attempt: target.attempt,
+      previousAttempt: target.previousAttempt, kind, path }, signal))?.content
+  }
+
   async function perform(action: string, fields: CandidateAction = {}) {
     const result = (await mutate({ action, ideaId, ...fields }))?.candidate
     if (!result) return
     setCandidate(result)
-    if (action === 'candidate-publish') setReview(current => current && { ...current, pr: result.pr })
+    if (action === 'candidate-publish' && result.pr) {
+      setReview(current => current && { ...current, pr: result.pr })
+      onPublished()
+    }
     if (action === 'candidate-start' || action === 'candidate-rework') {
       setReview(undefined)
       setReviewError(false)
@@ -130,7 +138,7 @@ export default function CandidatePanel({
   if (showReview && approved && canReview && !candidate?.run) {
     if (review?.commit && (review.commit === reviewCommit || review.previousAttempt !== undefined)) {
       return <CandidateReview key={review.previousAttempt ?? review.commit} candidate={review} busy={busy} deployment={deployment}
-        onHistory={loadReview}
+        onHistory={loadReview} loadContent={(kind, path, signal) => loadContent(review, kind, path, signal)}
         onRework={(feedback, path) => perform('candidate-rework', { commit: review.commit, feedback, path })}
         onPublish={() => perform('candidate-publish', { approvalKey: review.approvalKey, commit: review.commit })} />
     }
@@ -213,13 +221,12 @@ export default function CandidatePanel({
           </>}
         </section> : running && candidate.phase !== 'verifying' && <p>{candidate.activity ?? 'Preparing the implementation'}</p>)}
         {candidate.failure && <p role="alert" className="error">{candidate.failure}</p>}
-        {candidate.status === 'review-blocked' && <p>This candidate changes protected project configuration or exceeds the review diff limit.</p>}
+        {candidate.status === 'review-blocked' && <p>This candidate changes protected project configuration.</p>}
         {showVerification && candidate.phase === 'verifying' && recentOutput && <section aria-label="Recent verification output">
           <h4>Latest verification output</h4>
           <pre className="studio-run-output">{recentOutput}</pre>
-          {outputLines.length > 8 && <details><summary>More verification output</summary>
-            <pre className="studio-run-output">{verificationOutput}</pre>
-          </details>}
+          {candidate.moreVerificationOutput && <CandidateDisclosure key={candidate.attempt}
+            label="More verification output" kind="verification" load={(kind, path, signal) => loadContent(candidate, kind, path, signal)} />}
         </section>}
         {pr && <p><a href={pr} target="_blank" rel="noreferrer">Open draft pull request</a></p>}
       </>}

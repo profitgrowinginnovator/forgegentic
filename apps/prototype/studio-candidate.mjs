@@ -10,26 +10,43 @@ const exec = promisify(execFile)
 const task = 'implement'
 const oid = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
 const markdownPath = /\.(?:md|markdown)$/i
-const documentLimit = 32
+const contentLimit = 128 * 1024
 
-async function reviewDocuments(evidence, candidate) {
-  const { commit, baseCommit: base, changedPaths } = candidate
-  if (!oid.test(commit) || !oid.test(base)) throw new Error('The reviewed commit is unavailable.')
-  const paths = changedPaths.filter(path => markdownPath.test(path) && !privatePaths.test(path))
-  const git = (...args) => exec('git', ['--no-optional-locks', '--git-dir', join(evidence, 'repo.git'), ...args],
-    { timeout: 5000, maxBuffer: 128 * 1024 })
-  const documents = []
-  for (const path of paths.slice(0, documentLimit)) {
-    const { stdout: entry } = await git('--literal-pathspecs', 'ls-tree', '-z', commit, '--', path)
-    const blob = /^100(?:644|755) blob ([a-f0-9]+)\t/.exec(entry)?.[1]
-    const size = blob ? Number((await git('cat-file', '-s', blob)).stdout) : 0
-    const source = blob && size <= 64 * 1024 ? (await git('cat-file', 'blob', blob)).stdout : undefined
-    const diff = await git('--literal-pathspecs', 'diff', '--no-ext-diff', '--no-textconv', base, commit, '--', path)
-      .then(result => result.stdout, () => undefined)
-    documents.push({ path, source, diff, unavailable: blob && source === undefined ? 'This document exceeds the preview limit.'
-      : !blob ? 'This candidate has no regular Markdown file at this path.' : undefined })
+function reviewGit(evidence, ...args) {
+  return exec('git', ['--no-optional-locks', '--git-dir', join(evidence, 'repo.git'), ...args],
+    { timeout: 10000, maxBuffer: contentLimit })
+}
+
+async function reviewContent(evidence, current, { kind, path }) {
+  const { commit, baseCommit } = current
+  if (kind === 'verification') return { text: current.checks, truncated: current.outputTruncated }
+  if (!oid.test(commit) || !oid.test(baseCommit) || !current.changedPaths.includes(path) || privatePaths.test(path)) {
+    throw new Error('Choose a changed file from the reviewed candidate.')
   }
-  return { documents, documentCount: paths.length }
+  if (kind === 'diff') {
+    try {
+      const { stdout } = await reviewGit(evidence, '--literal-pathspecs', 'diff', '--no-ext-diff', '--no-textconv',
+        '--no-renames', baseCommit, commit, '--', path)
+      return { text: stdout }
+    } catch (error) {
+      if (error.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') throw error
+      return { text: error.stdout, truncated: true }
+    }
+  }
+  if (kind !== 'markdown' || !markdownPath.test(path)) throw new Error('Choose a changed Markdown document.')
+  const { stdout: entry } = await reviewGit(evidence, '--literal-pathspecs', 'ls-tree', '-z', commit, '--', path)
+  const blob = /^100(?:644|755) blob ([a-f0-9]+)\t/.exec(entry)?.[1]
+  if (!blob) return { message: 'This candidate has no regular Markdown file at this path.' }
+  const size = Number((await reviewGit(evidence, 'cat-file', '-s', blob)).stdout)
+  if (size > contentLimit) return { message: 'This document exceeds the preview limit. Open its diff to inspect the changes.' }
+  return { text: (await reviewGit(evidence, 'cat-file', 'blob', blob)).stdout }
+}
+
+function reviewSummary(candidate, includeRecent = true) {
+  const { checks, ...summary } = candidate
+  const lines = (checks ?? '').trim().split(/\r?\n/).filter(line => line.trim())
+  return { ...summary, checks: includeRecent ? lines.slice(-8).join('\n').slice(-4096) : undefined, hasVerificationOutput: lines.length > 0,
+    moreVerificationOutput: lines.length > 8 || candidate.outputTruncated }
 }
 const privatePaths = /(?:^|\/)(?:AGENTS(?:\.override)?\.md|\.agents|\.codex|\.github|\.gitmodules|\.gitattributes)(?:\/|$)/i
 
@@ -128,7 +145,7 @@ export function studioCandidates(root, engine, configuration, profiles) {
     }
     let result
     try {
-      result = await run('integration-status', evidence)
+      result = await run('integration-status-summary', evidence)
     } catch (error) {
       if (await exists(join(dir, 'active'))) return { status: 'running' }
       if (failed) return { status: 'failed', failure: 'The development worker stopped before saving a result.' }
@@ -153,9 +170,9 @@ export function studioCandidates(root, engine, configuration, profiles) {
     ) : undefined
     return { phase: verifying ? 'verifying' : 'developing', attempt: detail.attempt || undefined,
       progress, files: files.slice(0, 6), fileCount: files.length,
-      status: forbidden || detail.diff_truncated ? 'review-blocked' : detail.status, commit: detail.candidate?.snapshot.commit,
+      status: forbidden ? 'review-blocked' : detail.status, commit: detail.candidate?.snapshot.commit,
       baseCommit: detail.candidate?.snapshot.base, changedPaths: detail.candidate?.snapshot.files ?? [],
-      diff: detail.diff, checks, checkResults: detail.verification_suite ? checkResults : undefined,
+      checks, outputTruncated: detail.acceptance_log_truncated || detail.acceptance_stderr_truncated, checkResults: detail.verification_suite ? checkResults : undefined,
       failure, pr: await exists(publication) ? JSON.parse(await readFile(publication, 'utf8')).url : undefined }
   }
 
@@ -233,6 +250,7 @@ ${tauriHint}
   async function handle(action, product, idea, data, checkout) {
     if (idea?.prototype?.artifact || idea?.prototype?.test?.digest) validateDraft(idea.id, idea.prototype)
     if (idea?.prototype && await planned.configured(product, idea)) {
+      if (action === 'candidate-content') throw new Error('This output is available for single-candidate reviews.')
       if (action === 'candidate-rework') throw new Error('Rework for a planned run requires a newly authorized plan.')
       if (action === 'candidate-start' && data.prototypeFingerprint !== candidateFingerprint(product, idea))
         throw new Error('Preview approval changed.')
@@ -246,11 +264,12 @@ ${tauriHint}
       throw new Error('Approve an active prototype before working on a candidate.')
     }
     const directory = workspaceRun(product, idea)
-    if (active.has(directory)) throw new Error('This candidate already has an operation in progress.')
-    active.add(directory)
+    const readOnly = ['candidate-status', 'candidate-content', 'candidate-review'].includes(action)
+    if (!readOnly && active.has(directory)) throw new Error('This candidate already has an operation in progress.')
+    if (!readOnly) active.add(directory)
     try {
       const number = await latest(directory)
-      const reviewedAttempt = action === 'candidate-review' ? data.previousAttempt : undefined
+      const reviewedAttempt = ['candidate-review', 'candidate-content'].includes(action) ? data.previousAttempt : undefined
       if (reviewedAttempt !== undefined && (!Number.isInteger(reviewedAttempt) || reviewedAttempt < 1 || reviewedAttempt >= number)) {
         throw new Error('Select a previous candidate from review history.')
       }
@@ -261,7 +280,7 @@ ${tauriHint}
         }
         if (number > 0) {
           const previous = await status(entry)
-          if (['running', 'pending', 'queued'].includes(previous.status)) return previous
+          if (['running', 'pending', 'queued'].includes(previous.status)) return reviewSummary(previous)
         }
         return await start(attempt(directory, number + 1), product, idea, data.scope, approved)
       }
@@ -269,7 +288,15 @@ ${tauriHint}
       const receipt = await readFile(join(entry.dir, 'operator-approval'), 'utf8').catch(() => '')
       if (receipt !== candidateFingerprint(product, idea)) throw new Error('This candidate no longer matches the locally authorized prototype.')
       const current = await status(entry)
-      if (action === 'candidate-status') return current
+      if (action === 'candidate-status') return reviewSummary(current)
+      if (action === 'candidate-content') {
+        if (data.commit !== current.commit || data.attempt !== current.attempt ||
+            (data.kind !== 'verification' && current.status !== 'passed') ||
+            (data.kind === 'verification' && !current.checks)) {
+          throw new Error('The candidate or verification attempt changed. Refresh before opening this output.')
+        }
+        return { content: await reviewContent(entry.evidence, current, data) }
+      }
       if (current.status !== 'passed' || !current.commit) throw new Error('A passing frozen candidate is required.')
       if (action === 'candidate-rework') {
         if (data.commit !== current.commit || current.pr || typeof data.feedback !== 'string' ||
@@ -281,19 +308,24 @@ ${tauriHint}
         const scope = previousPlan.tasks.find(item => item.id === task)?.scope
         return await start(attempt(directory, number + 1), product, idea, scope, approved, {
           previousAttempt: number, commit: current.commit, feedback: data.feedback.trim(), path: data.path,
-          diff: current.diff,
+          diff: await reviewGit(entry.evidence, 'diff', '--no-ext-diff', '--no-textconv',
+            current.baseCommit, current.commit, '--').then(({ stdout }) => stdout, error => {
+              if (error.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') throw error
+              return error.stdout + '\n[Previous candidate diff truncated]'
+            }),
         })
       }
       if (action === 'candidate-review') {
-        const documents = await reviewDocuments(entry.evidence, current)
-        if (reviewedAttempt !== undefined) return { ...current, ...documents, previousAttempt: reviewedAttempt }
+        const summary = reviewSummary(current, false)
+        const documents = current.changedPaths.filter(path => markdownPath.test(path) && !privatePaths.test(path))
+        if (reviewedAttempt !== undefined) return { ...summary, documents, previousAttempt: reviewedAttempt }
         const history = []
         for (let index = number; index > 1; index--) {
           const feedback = await readFile(join(attempt(directory, index).dir, 'review-feedback.json'), 'utf8')
             .catch(error => { if (error.code !== 'ENOENT') throw error })
           if (feedback) history.push(JSON.parse(feedback))
         }
-        const review = { ...current, ...documents, history }
+        const review = { ...summary, documents, history }
         if (current.pr) return review
         const publication = await run('draft-pr-plan', entry.evidence, task).catch(error => ({ error: error.message }))
         if (publication.error) return { ...review, publicationError: publication.error }
@@ -306,9 +338,9 @@ ${tauriHint}
       }
       const pr = await run('draft-pr', entry.evidence, task, data.approvalKey)
       await writeFile(join(entry.dir, 'publication.json'), JSON.stringify(pr), { mode: 0o600 })
-      return { ...current, pr: pr.url }
+      return { ...reviewSummary(current), pr: pr.url }
     } finally {
-      active.delete(directory)
+      if (!readOnly) active.delete(directory)
     }
   }
   return { enabled, handle, hasCustomVerifier, planned: planned.configured }
