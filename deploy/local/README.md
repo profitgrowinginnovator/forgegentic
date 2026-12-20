@@ -35,3 +35,18 @@ The verifier runs from a frozen candidate tree. If it executes candidate code, t
 After approving an interactive prototype, open **Build**, list the allowed repository-relative paths, and choose **Build approved prototype**. Studio clones the current GitHub default branch, runs the task in a bounded Codex worker, and records independent acceptance evidence. Use **Refresh candidate** to view the outcome. **Review exact candidate** shows the frozen diff and destination. **Publish draft pull request** requires approval of that commit. GitHub merge controls are separate. A changed GitHub base requires a fresh candidate.
 
 See [workspace memory](../../docs/workspace-memory.md) for the project instructions, skills, and handoff files that carry context between runs.
+
+## Repository release handoff
+
+Add `.forgegentic/release.json` to the GitHub default branch to tell development Studio how to release a merged change. Studio reads the profile at a pinned default branch commit and shows the release state in the idea’s **Deploy** stage. The profile defines a plan. A local operator approves each GitHub action using the connected account.
+
+| Trigger | Profile fields | Completion evidence |
+| --- | --- | --- |
+| `git_tag` | `workflow`, `versionSource` with a `path` and `format` of `cargo`, `json`, or `text`, and optional `tagPrefix` | Successful workflow run and a published GitHub Release for the exact tag and commit. An optional `registry` also checks crates.io publication. |
+| `github_workflow` | `workflow` and optional `artifact` name | Successful dispatch on a dedicated tag pinned to the merged commit. The workflow must accept `workflow_dispatch` on that ref. |
+| `on_merge` | `workflow` and optional `artifact` name | An existing successful push run for the merged commit and base branch. |
+| `external` | No additional fields | An operator-recorded HTTPS receipt. Studio displays it as recorded evidence. |
+
+Set `policy` to `ask` to expose the approval step for a tag or dispatch. Set it to `observe` when an existing service triggers releases. If the version is already used, Studio can prepare a separate version-change idea. Merge that change, then open its Deploy stage to approve the tag. Keep workflow definitions and permissions in GitHub. Studio does not approve environments or supply deployment credentials through the profile.
+
+For Forgegentic, the [repository release profile](../../.forgegentic/release.json) uses the Cargo version and checks both GitHub Releases and crates.io. Successful CI on the default branch verifies installation. Release publication runs on a version tag.

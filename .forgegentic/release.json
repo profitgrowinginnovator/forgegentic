@@ -1,0 +1,14 @@
+{
+  "trigger": "git_tag",
+  "policy": "ask",
+  "workflow": "studio-release.yml",
+  "versionSource": {
+    "path": "engine/Cargo.toml",
+    "format": "cargo"
+  },
+  "tagPrefix": "v",
+  "registry": {
+    "provider": "crates.io",
+    "package": "forgegentic"
+  }
+}

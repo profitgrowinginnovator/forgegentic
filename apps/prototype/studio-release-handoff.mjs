@@ -1,0 +1,220 @@
+import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
+
+const exec = promisify(execFile)
+const profilePath = '.forgegentic/release.json'
+const triggers = new Set(['git_tag', 'github_workflow', 'on_merge', 'external'])
+const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[a-zA-Z0-9.-]+)?$/
+const oid = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
+const workflowName = /^[\w.-]+\.ya?ml$/
+const repoName = /^[\w.-]+\/[\w.-]+$/
+const tagPrefix = /^[a-zA-Z0-9_-]{0,24}$/
+const gitPath = /^[\w./-]{1,240}$/
+const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+const notFound = error => error?.status === 404
+const part = encodeURIComponent
+
+export const releaseHandoffActions = ['release-handoff-status', 'release-handoff-start', 'release-handoff-external']
+
+async function github(path, fields) {
+  const args = ['api', '--hostname', 'github.com', path]
+  if (fields) args.push('--method', 'POST', ...Object.entries(fields).flatMap(([key, value]) => ['-f', key + '=' + value]))
+  try {
+    const { stdout } = await exec('gh', args, { timeout: 25000, maxBuffer: 2 * 1024 * 1024 })
+    return stdout.trim() ? JSON.parse(stdout) : undefined
+  } catch (error) {
+    const status = Number((error.stderr ?? '').match(/\(HTTP (4\d\d)\)/)?.[1])
+    throw Object.assign(new Error(status === 404 ? 'GitHub resource unavailable.' :
+      'GitHub could not complete the release request. Check account permissions and refresh the release status.'), { status })
+  }
+}
+
+async function optional(callback) {
+  try { return await callback() }
+  catch (error) { if (!notFound(error)) throw error }
+}
+
+function validPath(path) {
+  return typeof path === 'string' && gitPath.test(path) && path.split('/').every(piece => piece && piece !== '..' && piece !== '.')
+}
+
+export function parseReleaseProfile(raw) {
+  const profile = JSON.parse(raw)
+  const allowed = ['trigger', 'policy', 'workflow', 'versionSource', 'tagPrefix', 'artifact', 'registry']
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile) ||
+      !Object.keys(profile).every(key => allowed.includes(key)) || !triggers.has(profile.trigger)) {
+    throw new Error('Choose a supported trigger in ' + profilePath + '.')
+  }
+  const { trigger, policy = 'ask', workflow, versionSource, tagPrefix: prefix = 'v', artifact, registry } = profile
+  if (!['ask', 'observe'].includes(policy)) throw new Error('Choose ask or observe as the release policy.')
+  if ((trigger === 'github_workflow' || trigger === 'on_merge' || trigger === 'git_tag') &&
+      (typeof workflow !== 'string' || !workflowName.test(workflow))) throw new Error('Specify a GitHub workflow filename.')
+  if (trigger === 'git_tag' && (!versionSource || !validPath(versionSource.path) ||
+      !['cargo', 'json', 'text'].includes(versionSource.format) || typeof prefix !== 'string' || !tagPrefix.test(prefix))) {
+    throw new Error('Specify a supported version file and tag prefix.')
+  }
+  if (artifact !== undefined && (typeof artifact !== 'string' || !/^[\w .-]{1,120}$/.test(artifact))) {
+    throw new Error('Specify the exact name of the expected GitHub Actions artifact.')
+  }
+  if (registry !== undefined && (trigger !== 'git_tag' || registry?.provider !== 'crates.io' ||
+      typeof registry.package !== 'string' || !/^[a-z][a-z0-9_-]{0,63}$/.test(registry.package))) {
+    throw new Error('Use a valid crates.io package name with a Git tag release.')
+  }
+  return { trigger, policy, workflow, versionSource, prefix, artifact, registry }
+}
+
+function versionFrom(source, format) {
+  if (format === 'text') return source.trim()
+  if (format === 'json') return JSON.parse(source).version
+  const section = source.split(/^\s*\[(?!\[)/m).find(line => line.startsWith('package]'))
+  return section?.match(/^\s*version\s*=\s*["']([^"']+)["']\s*(?:#.*)?$/m)?.[1]
+}
+
+async function crateExists(registry, version) {
+  const name = registry.package
+  const prefix = name.length < 3 ? String(name.length)
+    : name.length === 3 ? '3/' + name[0] : name.slice(0, 2) + '/' + name.slice(2, 4)
+  const response = await fetch('https://index.crates.io/' + prefix + '/' + name, {
+    signal: AbortSignal.timeout(10000), redirect: 'error',
+  })
+  if (response.status === 404) return false
+  if (!response.ok) throw new Error('Could not check the crates.io publication.')
+  return (await response.text()).trim().split('\n').some(line => {
+    const entry = JSON.parse(line)
+    return entry.vers === version && !entry.yanked
+  })
+}
+
+function trustedEvidenceLink(value) {
+  try {
+    const url = new URL(value)
+    if (url.protocol === 'https:' && !url.username && !url.password) return url.href
+  } catch { /* Validation happens at the caller. */ }
+}
+
+async function readRecord(path) {
+  try { return JSON.parse(await readFile(path, 'utf8')) }
+  catch (error) { if (error.code !== 'ENOENT') throw error }
+}
+
+export function studioReleaseHandoff(root, api = github, registryExists = crateExists) {
+  async function resolve(repository, prUrl) {
+    const slug = repository.slice('https://github.com/'.length)
+    if (!repoName.test(slug) || repository !== 'https://github.com/' + slug) throw new Error('A GitHub workspace is required.')
+    const number = prUrl?.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)$/)
+    if (!number || number[1].toLowerCase() !== slug.toLowerCase()) throw new Error('The draft PR does not belong to this workspace.')
+    const request = (path, fields) => api('repos/' + slug + (path ? '/' + path : ''), fields)
+    const pr = await request('pulls/' + number[2])
+    if (!pr.merged || !oid.test(pr.merge_commit_sha ?? '')) return { status: 'waiting-merge', prUrl }
+    const revision = pr.merge_commit_sha
+    const readAt = async (path, ref) => {
+      const file = await optional(() => request('contents/' + path.split('/').map(part).join('/') + '?ref=' + ref))
+      if (!file) return
+      if (file.type !== 'file' || file.encoding !== 'base64' || file.size > 32768 || typeof file.content !== 'string') {
+        throw new Error('The release configuration must be a small tracked file.')
+      }
+      return Buffer.from(file.content, 'base64').toString('utf8')
+    }
+    const repositoryInfo = await request('')
+    const profileRevision = (await request('commits/' + part(repositoryInfo.default_branch))).sha
+    if (!oid.test(profileRevision ?? '')) throw new Error('Could not pin the default branch release profile.')
+    const raw = await readAt(profilePath, profileRevision)
+    if (raw === undefined) return { status: 'unconfigured', revision, prUrl }
+    const profile = parseReleaseProfile(raw)
+    const context = { slug, revision, profile, pr: number[2], base: pr.base.ref }
+    const id = digest(context)
+    const record = join(root, 'release-handoffs', id + '.json')
+    const result = { trigger: profile.trigger, revision, profileRevision, prUrl, workflow: profile.workflow, token: id }
+    if (profile.trigger === 'external') {
+      const saved = await readRecord(record)
+      return { ...result, record, request, status: saved ? 'recorded' : 'waiting-external', evidence: saved?.evidence }
+    }
+
+    let tag
+    if (profile.trigger === 'git_tag') {
+      const source = await readAt(profile.versionSource.path, revision)
+      const version = source === undefined ? undefined : versionFrom(source, profile.versionSource.format)
+      if (typeof version !== 'string' || !semver.test(version)) throw new Error('The merged version file must contain a valid release version.')
+      tag = profile.prefix + version
+      Object.assign(result, { version, tag, versionPath: profile.versionSource.path })
+    } else if (profile.trigger === 'github_workflow') {
+      // A dedicated immutable ref keeps dispatch bound to the approved commit even if main advances.
+      tag = 'forgegentic-dispatch-' + id.slice(0, 24)
+      result.tag = tag
+    }
+
+    const expectedEvent = profile.trigger === 'github_workflow' ? 'workflow_dispatch' : 'push'
+    const query = new URLSearchParams({ head_sha: revision, event: expectedEvent, per_page: '30' })
+    const lookup = await optional(() => request('actions/workflows/' + part(profile.workflow) + '/runs?' + query))
+    const run = lookup?.workflow_runs?.find(item => item.head_sha === revision && item.event === expectedEvent &&
+      item.head_branch === (tag ?? pr.base.ref) && Number.isSafeInteger(item.id))
+    if (run) result.runUrl = repository + '/actions/runs/' + run.id
+
+    if (tag) {
+      const ref = await optional(() => request('git/ref/tags/' + part(tag)))
+      if (ref) {
+        const resolved = ref.object?.type === 'tag' ? await request('commits/' + part('tags/' + tag)) : ref.object
+        if (resolved?.sha !== revision) {
+          return { ...result, status: profile.trigger === 'git_tag' ? 'version-bump' : 'ref-conflict' }
+        }
+        result.tagExists = true
+      }
+    }
+
+    if (run?.conclusion === 'success') {
+      if (profile.artifact) {
+        const evidence = await request('actions/runs/' + run.id + '/artifacts')
+        if (!evidence.artifacts?.some(item => item.name === profile.artifact && !item.expired)) {
+          return { ...result, status: 'waiting-artifact' }
+        }
+      }
+      if (profile.trigger === 'git_tag') {
+        const release = await optional(() => request('releases/tags/' + part(tag)))
+        if (!result.tagExists || !release || release.draft || !release.published_at ||
+            profile.registry && !(await registryExists(profile.registry, result.version))) {
+          return { ...result, status: 'waiting-artifact' }
+        }
+        result.evidence = repository + '/releases/tag/' + part(tag)
+      } else if (!profile.artifact) return { ...result, status: 'workflow-succeeded' }
+      else result.evidence = result.runUrl
+      return { ...result, status: 'released' }
+    }
+    if (run) return { ...result, status: run.status === 'completed' ? 'failed' : 'running' }
+    if (result.tagExists && profile.trigger === 'git_tag') return { ...result, status: 'waiting-run' }
+    if (profile.trigger === 'git_tag' && profile.registry && await registryExists(profile.registry, result.version)) {
+      return { ...result, status: 'version-bump' }
+    }
+    if (profile.trigger === 'on_merge' || profile.policy === 'observe') return { ...result, status: 'waiting-run' }
+    if (await readRecord(record)) return { ...result, status: 'requested' }
+    return { ...result, record, request, status: 'approval-required' }
+  }
+
+  return async (repository, pr, data) => {
+    const { request, record, tagExists, ...status } = await resolve(repository, pr)
+    if (data.action === 'release-handoff-status') return status
+    if (data.token !== status.token || data.revision !== status.revision || !record) throw new Error('The release plan changed. Refresh it before proceeding.')
+    await mkdir(join(root, 'release-handoffs'), { recursive: true, mode: 0o700 })
+    if (data.action === 'release-handoff-external') {
+      const evidence = trustedEvidenceLink(data.evidence)
+      if (status.status !== 'waiting-external' || !evidence) throw new Error('Provide an HTTPS release receipt for the reviewed revision.')
+      await writeFile(record, JSON.stringify({ evidence }), { flag: 'wx', mode: 0o600 })
+      return { ...status, evidence, status: 'recorded' }
+    }
+    if (data.action !== 'release-handoff-start' || status.status !== 'approval-required') throw new Error('Review the current release plan before starting it.')
+    await writeFile(record, JSON.stringify({ requestedAt: new Date().toISOString() }), { flag: 'wx', mode: 0o600 })
+    try {
+      if (!tagExists) await request('git/refs', { ref: 'refs/tags/' + status.tag, sha: status.revision })
+      if (status.trigger === 'github_workflow') {
+        await request('actions/workflows/' + part(status.workflow) + '/dispatches', { ref: status.tag })
+      }
+    } catch (error) {
+      // Retry a rejected request. Keep the receipt when a transport failure leaves its outcome unknown.
+      if ([401, 403, 404, 422].includes(error.status)) await unlink(record)
+      throw error
+    }
+    return { ...status, status: 'requested' }
+  }
+}

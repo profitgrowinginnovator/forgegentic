@@ -1,3 +1,4 @@
+import ReleaseHandoff, { type Handoff } from './ReleaseHandoff'
 import VerifierSettings, { type Verifier } from './VerifierSettings'
 import { useContext, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -22,7 +23,7 @@ type Idea = {
   answers?: string[]; featureId?: string; prototype?: Prototype; candidateFingerprint?: string
 }
 type Workspace = ManagedWorkspace & WorkspaceReleaseState
-type Studio = { candidateError?: string; verifier?: Verifier; verifierProfiles?: Record<string, Verifier>; repositories: string[]; products: Workspace[]; ideas: Idea[]; selectedProductId?: string; docker: boolean; candidateBuild?: boolean; candidate?: Candidate; githubSetup?: boolean; githubAuthenticated?: boolean; codexAuthenticated?: boolean; signIns?: { github?: { status: string; code?: string }; codex?: { status: string; code?: string } } }
+type Studio = { releaseHandoff?: Handoff; nextIdeaId?: string; candidateError?: string; verifier?: Verifier; verifierProfiles?: Record<string, Verifier>; repositories: string[]; products: Workspace[]; ideas: Idea[]; selectedProductId?: string; docker: boolean; candidateBuild?: boolean; candidate?: Candidate; githubSetup?: boolean; githubAuthenticated?: boolean; codexAuthenticated?: boolean; signIns?: { github?: { status: string; code?: string }; codex?: { status: string; code?: string } } }
 type Action = Record<string, unknown>
 type View = 'Overview' | 'Features' | 'Work' | 'Releases & environments' | 'Settings'
 const views: View[] = ['Overview', 'Features', 'Work', 'Releases & environments', 'Settings']
@@ -45,8 +46,8 @@ function ideaStatus(idea: Idea) {
   return 'Ready for discovery'
 }
 
-function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, openSettings }: {
-  idea: Idea; product: Workspace; busy: boolean; candidateBuild: boolean; verifier?: Verifier; openSettings: () => void; mutate: Mutation
+function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, openSettings, openIdea }: {
+  idea: Idea; product: Workspace; busy: boolean; candidateBuild: boolean; verifier?: Verifier; openSettings: () => void; openIdea: (id: string) => void; mutate: Mutation
 }) {
   const prototype = idea.prototype
   const setupNeeded = verifier?.status === 'unconfigured' && !candidateBuild
@@ -260,6 +261,7 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
         {stage === 'Deploy' && publishedPr && <>
           <p>Draft pull request published. Track review and merge on GitHub.</p>
           <a className="wp-link" href={publishedPr} target="_blank" rel="noreferrer">Open draft pull request <ArrowRight size={15} /></a>
+          <ReleaseHandoff key={publishedPr} ideaId={idea.id} pr={publishedPr} busy={busy} request={mutate} openIdea={openIdea} />
         </>}
         {release ? <>
           <p>Linked release {release.version} · <code>{release.revision}</code></p>
@@ -362,7 +364,7 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
       const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action), signal })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || 'Workspace action failed.')
-      if (!signal) { setStudio(data); updateNavigation?.(data.products) }
+      if (!signal && Array.isArray(data.products)) { setStudio(data); updateNavigation?.(data.products) }
       return data as Studio
     } catch (error) {
       if (!signal) setError(error instanceof Error ? error.message : 'Workspace action failed.')
@@ -562,7 +564,7 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
         {idea && <button className="wp-link" onClick={() => setIdeaId(undefined)}>← Ideas &amp; work</button>}
         {idea && <StagePanel key={idea.id} idea={idea} product={product} busy={busy} mutate={mutate}
           candidateBuild={Boolean(idea.planned || studio?.candidateBuild || verifierProfile?.status === 'approved')}
-          verifier={verifierProfile} openSettings={() => setView('Settings')} />}
+          verifier={verifierProfile} openSettings={() => setView('Settings')} openIdea={setIdeaId} />}
       </div>
       </>}
     </>}

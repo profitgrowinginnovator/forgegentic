@@ -8,6 +8,7 @@ import { managedWorkspaces } from './managed-workspaces.mjs'
 import { candidateFingerprint, studioCandidates } from './studio-candidate.mjs'
 import { studioVerifiers } from './studio-verifiers.mjs'
 import { lifecycleMutation, workspace } from './studio-lifecycle.mjs'
+import { releaseHandoffActions, studioReleaseHandoff } from './studio-release-handoff.mjs'
 import { releaseActions, runReleaseAction } from './studio-releases.mjs'
 import { discoveryStatus, startDiscovery, stopDiscovery } from './studio-discovery.mjs'
 
@@ -22,6 +23,7 @@ const verifierActions = ['verifier-suggest', 'verifier-approve', 'verifier-auto'
 export function studioBridge({ repositories, stateRoot, engine, docker, store, hosted = false, checkout, enableGitHubSetup = false, releasePolicies = JSON.parse(process.env.FORGEGENTIC_RELEASE_POLICIES ?? "{}") }) {
   const managed = !hosted && enableGitHubSetup ? managedWorkspaces({ root: stateRoot, engine, local: store }) : undefined
   const verifiers = managed && studioVerifiers(stateRoot, engine)
+  const releaseHandoff = managed && studioReleaseHandoff(stateRoot)
   const candidates = managed && studioCandidates(stateRoot, engine, process.env.FORGEGENTIC_WORKSPACE_VERIFIERS ?? '{}', verifiers)
   const read = () => managed ? managed.read() : store.read()
   const scope = (state, productId) => managed ? managed.scope(state, productId) : store
@@ -121,7 +123,7 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
         }
         let data
         try { data = JSON.parse(body) } catch { return send(400, { error: 'Invalid studio request.' }) }
-        if (!data || !['connect-account', 'github-workspace', 'register', 'submit-idea', 'discover', 'answer', 'stop', 'rework', ...candidateActions, ...verifierActions, ...lifecycleActions, ...releaseActions].includes(data.action)) {
+        if (!data || !['connect-account', 'github-workspace', 'register', 'submit-idea', 'discover', 'answer', 'stop', 'rework', ...candidateActions, ...verifierActions, ...lifecycleActions, ...releaseActions, ...releaseHandoffActions, 'release-handoff-version-idea'].includes(data.action)) {
           return send(400, { error: 'Unknown studio action.' })
         }
         if (hosted && ['discover', 'stop', 'rework'].includes(data.action)) {
@@ -147,6 +149,38 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
           if (!verifiers || !bound(product)) return send(403, { error: 'Verifier settings require a locally connected GitHub workspace.' })
           const verifier = await verifiers.handle(data.action, product.repository, data)
           return send(200, { ...await load(), verifier })
+        }
+        if (releaseHandoffActions.includes(data.action) || data.action === 'release-handoff-version-idea') {
+          const idea = snapshot?.ideas.find(item => item.id === data.ideaId)
+          const product = snapshot?.products.find(item => item.id === idea?.productId && !item.archivedAt)
+          if (!releaseHandoff || !bound(product) || !idea || idea.lifecycle === 'stopped') {
+            return send(403, { error: 'Release handoff requires an active locally connected GitHub workspace.' })
+          }
+          const { pr } = await candidates.handle('candidate-status', product, idea, {})
+          if (!pr) return send(409, { error: 'Publish the verified draft pull request first.' })
+          if (data.action === 'release-handoff-version-idea') {
+            const plan = await releaseHandoff(product.repository, pr, { action: 'release-handoff-status' })
+            const version = data.version
+            if (plan.status !== 'version-bump' || plan.token !== data.token || typeof version !== 'string' ||
+                !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-zA-Z0-9.-]+)?$/.test(version) ||
+                version.length > 64 || version === plan.version) {
+              return send(409, { error: 'Refresh the release plan and enter a different valid version.' })
+            }
+            const nextIdeaId = await activeStore.change(state => {
+              const existing = state.ideas.find(item => item.releaseFor === idea.id && item.releaseVersion === version && item.lifecycle !== 'stopped')
+              if (existing) return existing.id
+              const id = randomUUID()
+              state.ideas.push({ id, productId, releaseFor: idea.id, releaseVersion: version,
+                title: 'Prepare release ' + version,
+                description: 'Prepare a release for merged change ' + plan.revision + '. Set ' + plan.versionPath +
+                  ' to version ' + version + ' and update existing release metadata or lockfiles as required by the repository. ' +
+                  'Preserve application behavior and do not publish, push tags, or deploy during the build. Review and merge this version change first.',
+                createdAt: new Date().toISOString() })
+              return id
+            })
+            return send(200, { ...await load(), nextIdeaId })
+          }
+          return send(200, { releaseHandoff: await releaseHandoff(product.repository, pr, data) })
         }
         if (candidateActions.includes(data.action)) {
           const idea = snapshot?.ideas.find(item => item.id === data.ideaId)
