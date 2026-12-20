@@ -1,5 +1,25 @@
 # Installed Studio
 
+## Upgrade from a published release
+
+Validate a published version alongside trusted Stable. From outside the checkout, use a fresh install root for each release. This example pins v0.3.3. Substitute the intended published version for later upgrades.
+
+```sh
+version=0.3.3
+root="$HOME/.local/opt/forgegentic/$version"
+mkdir -p "$root/bin"
+cargo binstall --version "=$version" --install-path "$root/bin" forgegentic
+"$root/bin/forgegentic" --version
+```
+
+Compare the output with the [GitHub release](https://github.com/profitgrowinginnovator/forgegentic/releases). For manual installation, extract the matching OS and CPU archive from that release into a separate directory and check its executable with `--version`. Keep Stable and release installations outside workspace and candidate checkouts. Never overwrite Stable with a candidate.
+
+Stop the running instance before opening the same workspace with the new version. Retain the existing state directory and environment across upgrades. Studio uses `$FORGEGENTIC_HOME/installed/studio` when configured, otherwise `$XDG_STATE_HOME/forgegentic/installed/studio`, defaulting to `~/.local/state/forgegentic/installed/studio`.
+
+Run `"$root/bin/forgegentic" dev`, open the printed loopback URL and confirm that workspaces and history are present. After validation, point your usual launcher at the published executable. For a PATH upgrade, check `command -v forgegentic` and `forgegentic --version` before restarting.
+
+## Build a local archive
+
 Build a platform archive on the target host with Rust, Cargo, Node.js 24, and npm installed. Use Git Bash to run the packaging script on Windows.
 
 ```sh
@@ -11,30 +31,54 @@ tar -xzf /tmp/forgegentic-studio.tar.gz -C /tmp/forgegentic-studio
 
 Open the printed loopback URL. The runtime needs Node.js 24. The workspace workflows also use Git, SQLite, Codex, and GitHub CLI. Use `--port` to configure the loopback listener.
 
-Archives from v0.3.1 include Studio in the executable. The first launch uses `tar` to unpack the bundled runtime into the local state directory. For v0.3.0, keep the `forgegentic-studio` directory beside the executable and launch with `forgegentic studio`. Set `FORGEGENTIC_STUDIO_RUNTIME` to use a matching external runtime. Workspace state lives under `~/.local/state/forgegentic/installed/studio` unless you set `XDG_STATE_HOME` or `FORGEGENTIC_HOME`.
+Archives from v0.3.1 include Studio in the executable. The first launch uses `tar` to unpack the bundled runtime into the local state directory. For v0.3.0, keep the `forgegentic-studio` directory beside the executable and launch with `forgegentic studio`. Set `FORGEGENTIC_STUDIO_RUNTIME` to use a matching external runtime.
 
 To enable `cargo binstall forgegentic` for a version, upload archives named `forgegentic-v<VERSION>-<RUST_TARGET>.tar.gz` to the matching GitHub release before publishing the crate on crates.io.
 
-## Build and publish from a workspace
+## Configure verification in current development Studio
+
+The following workspace and review steps describe the development build. Published v0.3.3 predates some of these controls.
 
 Connect Codex and GitHub in Add workspace. Existing projects are cloned into Studio's state directory. GitHub history uses a dedicated branch in the same repository and follows its visibility. You can choose local history when you connect the repository.
 
 For the built-in Rust and frontend profile, open **Workspace → Settings → Candidate verification** and detect the checks. Approving the profile prepares dependencies from the default branch's lockfiles in local Docker. Candidate checks run offline in a disposable container with no host mounts or credentials. Profile approval is kept on the operator's machine. Dependency inputs that change require a new profile.
 
-Enable automatic builds and choose an attempt limit in the profile. When you approve a tested prototype, supply the allowed paths to start the build immediately. Leave them blank to decide scope and start the build later. Review and draft PR publication remain explicit actions.
+The operator approves the verification profile, attempt limit and writable repository paths before automatic execution. For this pilot the only approved paths are `docs/workspace-memory.md` and `deploy/local/README.md`. Repository instructions and skills cannot widen that scope.
 
-Workspaces with a different layout can still use an operator-provided verifier. Provide a JSON map keyed by lowercase GitHub owner and repository. Each value is an argument array that starts with the absolute path to the operator-owned verification program.
+The example below assumes trusted Stable is installed in `~/.cargo/bin`. Workspaces with a different layout can still use an operator-provided verifier. Provide a JSON map keyed by lowercase GitHub owner and repository. Each value is an argument array that starts with the absolute path to the operator-owned verification program.
 
 ```sh
 export FORGEGENTIC_WORKSPACE_VERIFIERS='{"profitgrowinginnovator/forgegentic":["/absolute/path/to/trusted-verifier"]}'
-./forgegentic studio
+"$HOME/.cargo/bin/forgegentic" dev
 ```
 
 The verifier runs from a frozen candidate tree. If it executes candidate code, the verifier must provide its own isolation from the operator's credentials, filesystem, and network. Store its executable outside the candidate checkout. Studio passes the configured argument array directly, with no shell expansion.
 
-After approving an interactive prototype, open **Build**, list the allowed repository-relative paths, and choose **Build approved prototype**. Studio clones the current GitHub default branch, runs the task in a bounded Codex worker, and records independent acceptance evidence. Use **Refresh candidate** to view the outcome. **Review exact candidate** shows the frozen diff and destination. **Publish draft pull request** requires approval of that commit. GitHub merge controls are separate. A changed GitHub base requires a fresh candidate.
+## Review and publish in current development Studio
 
-See [workspace memory](../../docs/workspace-memory.md) for the project instructions, skills, and handoff files that carry context between runs.
+1. Test and approve the prototype. Approval automatically starts **Build** and **Verify**. Studio pins the GitHub default branch and runs a bounded worker. Independent verification must pass on the frozen candidate before Studio opens **Review**.
+2. Confirm the repository, destination branch, baseline and candidate SHA. Expand each file in **Changes** to inspect its diff. **Project documents** renders Markdown and offers **Source** and **Diff**. In **Verification**, check the results and expand the logs for evidence against the acceptance criteria.
+3. For a correction, choose **Request rework** on that verified candidate. Explain what to keep and what failed. Optionally include the selected document. Submitting feedback starts a fresh build and verification. Review history retains the earlier candidate. When Review reopens, compare the replacement with the feedback and inspect its complete diff and new results.
+4. If requirements changed, use **Rework idea**, enter the reason and revised brief, choose **Save rework** and restart discovery. Test and approve the revised prototype before continuing.
+5. If the GitHub base has changed, stop publication. Build a fresh candidate from the updated base, repeat independent verification and review the new commit. Prior approval does not carry over.
+6. The operator selects **Approve for draft pull request** for the exact verified commit, then **Publish draft pull request**. Studio opens **Deploy** with a GitHub link. Check the PR head SHA and checks there, then mark the draft ready for review when appropriate. GitHub review and branch rules govern merge. Release requires a separate decision after merge.
+
+## Release authority
+
+The operator controls release settings, credentials, target and authorized revision. A repository deployment manifest is **proposed only** and has no execution authority. Verification approval grants no deployment permission.
+
+For Studio, an authorized maintainer tags the reviewed merged commit with the release version (`v*`). The [Studio release workflow](../../.github/workflows/studio-release.yml) checks native installation and launch on macOS, Windows and Ubuntu, publishes platform archives to GitHub Releases and then publishes the crate. Wait for publication before upgrading. Linux candidate checks cannot establish native macOS or Windows behavior.
+
+## Pilot acceptance evidence
+
+As a reviewer, I need to trace a change from the pinned base to the installed release. Record observed results and untested steps in the [workspace handoff](../../docs/workspace-memory.md).
+
+| Test | Expected evidence |
+| --- | --- |
+| Run `git diff --name-only "$BASE" "$CANDIDATE"` and `git diff --check "$BASE" "$CANDIDATE"` with the recorded SHAs | Exactly the two approved Markdown files and no whitespace errors. Design specifications, application code, workflows, dependencies and infrastructure stay unchanged. |
+| Follow the correction and changed-base cases above | Each replacement has a new SHA, independent results and fresh review. Draft publication requires separate approval of that SHA. |
+| Inspect [Repository verification](../../.github/workflows/repository-verification.yml) on the PR head | `engine/target/debug/forgegentic verifier-suite-run` passes code and unit checks, functional tests, scope and publication checks, and 50 correct CLI evaluations in at most 10 seconds. |
+| Follow the upgrade steps on the target platform | The installed version matches the published release and existing workspace history opens. |
 
 ## Repository release handoff
 
