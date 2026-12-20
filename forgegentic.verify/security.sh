@@ -1,0 +1,10 @@
+#!/bin/sh
+. ./forgegentic.verify/environment.sh
+
+# Exercise independent acceptance and both scope and publication boundaries.
+for check in     worker_success_cannot_override_independent_acceptance     destination_change_requires_new_approval_and_conflicts_do_not_publish     out_of_scope_and_post_verification_failures_cannot_publish
+do
+    output=$(cargo test --manifest-path engine/Cargo.toml --test orchestration --locked --offline -- "$check" --exact)
+    printf '%s\n' "$output"
+    printf '%s\n' "$output" | grep -F "test $check ... ok" >/dev/null
+done

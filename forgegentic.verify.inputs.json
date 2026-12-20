@@ -1,0 +1,6 @@
+[
+  "engine/Cargo.toml",
+  "engine/Cargo.lock",
+  "apps/prototype/package.json",
+  "apps/prototype/package-lock.json"
+]

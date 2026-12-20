@@ -1,0 +1,36 @@
+name: Repository verification
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/repository-verification.yml'
+      - 'forgegentic.verify.Dockerfile'
+      - 'forgegentic.verify.inputs.json'
+      - 'forgegentic.verify/**'
+      - 'contracts/**'
+      - 'engine/**'
+      - 'apps/prototype/**'
+      - 'docs/**'
+      - 'deploy/local/**'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify the frozen candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Build the Forgegentic verifier
+        run: |
+          rustup default 1.96
+          cargo build --locked --manifest-path engine/Cargo.toml
+      - name: Run the Studio verification suite
+        run: engine/target/debug/forgegentic verifier-suite-run
