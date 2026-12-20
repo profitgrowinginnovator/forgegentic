@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { onTestFinished, test } from 'vitest'
+import { studioReleaseHandoff } from './studio-release-handoff.mjs'
+
+const repository = 'https://github.com/example/project'
+const prUrl = repository + '/pull/9'
+const revision = 'a'.repeat(64)
+const policyRevision = 'b'.repeat(64)
+const status = { action: 'release-handoff-status' }
+
+async function fixture(profile) {
+  const root = await mkdtemp(join(tmpdir(), 'forgegentic-release-test-'))
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
+  const state = { merged: true, profile, version: '1.2.3', published: false, runs: [], mutations: [], tags: new Map() }
+  const file = value => ({ type: 'file', encoding: 'base64', size: Buffer.byteLength(value),
+    content: Buffer.from(value).toString('base64') })
+  const missing = () => { throw Object.assign(new Error('Not found'), { status: 404 }) }
+  const api = async (path, body) => {
+    const endpoint = path.replace(/^repos\/example\/project\/?/, '')
+    if (body) {
+      state.mutations.push({ endpoint, body })
+      if (endpoint === 'git/refs') state.tags.set(body.ref.slice('refs/tags/'.length), body.sha)
+      return
+    }
+    if (endpoint === '') return { default_branch: 'main' }
+    if (endpoint === 'pulls/9') return { merged: state.merged, merge_commit_sha: revision, base: { ref: 'main' } }
+    if (endpoint === 'commits/main') return { sha: policyRevision }
+    if (endpoint === 'contents/.forgegentic/release.json?ref=' + policyRevision) {
+      return state.profile ? file(JSON.stringify(state.profile)) : missing()
+    }
+    if (endpoint === 'contents/engine/Cargo.toml?ref=' + revision) {
+      return file('[package]\nname = "forgegentic"\nversion = "' + state.version + '"\n[dependencies]\n')
+    }
+    if (endpoint.includes('/runs?')) return { workflow_runs: state.runs }
+    if (endpoint.startsWith('git/ref/tags/')) {
+      const sha = state.tags.get(decodeURIComponent(endpoint.slice('git/ref/tags/'.length)))
+      return sha ? { object: { sha, type: 'commit' } } : missing()
+    }
+    if (endpoint.startsWith('releases/tags/')) return state.published ? { draft: false, published_at: '2026-12-20' } : missing()
+    if (endpoint === 'actions/runs/123/artifacts') return { artifacts: state.artifacts ?? [] }
+    throw new Error('Unexpected request: ' + endpoint)
+  }
+  const service = studioReleaseHandoff(root, api, async () => state.cratePublished)
+  return { state, inspect: () => service(repository, prUrl, status),
+    start: (plan, action = 'release-handoff-start', fields) => service(repository, prUrl,
+      { action, token: plan.token, revision: plan.revision, ...fields }) }
+}
+
+test('tag handoff rejects reused versions and verifies the release and crate for the exact ref', async () => {
+  const { state, inspect, start } = await fixture({
+    trigger: 'git_tag', workflow: 'studio-release.yml', versionSource: { path: 'engine/Cargo.toml', format: 'cargo' },
+    registry: { provider: 'crates.io', package: 'forgegentic' },
+  })
+  state.merged = false
+  assert.equal((await inspect()).status, 'waiting-merge')
+  state.merged = true
+  state.tags.set('v1.2.3', 'c'.repeat(64))
+  assert.equal((await inspect()).status, 'version-bump')
+  state.version = '1.2.4'
+  const plan = await inspect()
+  assert.equal(plan.status, 'approval-required')
+  await assert.rejects(start({ ...plan, revision: 'd'.repeat(64) }), /plan changed/)
+  assert.equal(state.mutations.length, 0)
+  await start(plan)
+  assert.deepEqual(state.mutations, [{ endpoint: 'git/refs', body: { ref: 'refs/tags/v1.2.4', sha: revision } }])
+  await assert.rejects(start(plan), /plan changed/)
+  state.runs = [{ id: 123, head_sha: revision, head_branch: 'v1.2.4', event: 'push', status: 'completed', conclusion: 'success' }]
+  assert.equal((await inspect()).status, 'waiting-artifact')
+  state.published = true
+  state.cratePublished = true
+  assert.equal((await inspect()).status, 'released')
+})
+
+test('workflow dispatch uses a pinned ref and tracks only evidence from the matching commit', async () => {
+  const { state, inspect, start } = await fixture({ trigger: 'github_workflow', workflow: 'publish.yml', artifact: 'package' })
+  const plan = await inspect()
+  assert.match(plan.tag, /^forgegentic-dispatch-/)
+  await start(plan)
+  assert.equal(state.tags.get(plan.tag), revision)
+  assert.deepEqual(state.mutations[1], { endpoint: 'actions/workflows/publish.yml/dispatches', body: { ref: plan.tag } })
+  state.runs = [{ id: 123, head_sha: 'c'.repeat(64), head_branch: plan.tag, event: 'workflow_dispatch', status: 'completed', conclusion: 'success' }]
+  assert.equal((await inspect()).status, 'requested')
+  state.runs[0].head_sha = revision
+  assert.equal((await inspect()).status, 'waiting-artifact')
+  state.artifacts = [{ name: 'package', expired: false }]
+  assert.equal((await inspect()).status, 'released')
+})
+
+test('observe and external profiles do not start GitHub publication', async () => {
+  const { state, inspect, start } = await fixture({ trigger: 'on_merge', workflow: 'publish.yml' })
+  assert.equal((await inspect()).status, 'waiting-run')
+  state.runs = [{ id: 123, head_sha: revision, head_branch: 'main', event: 'push', status: 'completed', conclusion: 'success' }]
+  assert.equal((await inspect()).status, 'workflow-succeeded')
+  state.profile = { trigger: 'external' }
+  const plan = await inspect()
+  await assert.rejects(start(plan, 'release-handoff-external', { evidence: 'http://example.com/release' }), /HTTPS/)
+  await start(plan, 'release-handoff-external', { evidence: 'https://example.com/release' })
+  assert.equal((await inspect()).status, 'recorded')
+  assert.deepEqual(state.mutations, [])
+})

@@ -887,7 +887,7 @@ fn decide(root: &Path) -> Result<bool> {
     Ok(true)
 }
 
-fn status(root: &Path) -> Result<bool> {
+fn status(root: &Path, include_diff: bool) -> Result<bool> {
     let run = load_run(root)?;
     let policy = run
         .plan
@@ -922,26 +922,34 @@ fn status(root: &Path) -> Result<bool> {
                 file.seek(std::io::SeekFrom::Start(size.saturating_sub(32 * 1024)))?;
                 let mut bytes = Vec::new();
                 file.take(32 * 1024).read_to_end(&mut bytes)?;
+                if !include_diff && size > 32 * 1024 {
+                    detail[format!("{field}_truncated")] = serde_json::Value::Bool(true);
+                }
                 detail[field] =
                     serde_json::Value::String(String::from_utf8_lossy(&bytes).into_owned());
             }
         }
         if let Some(candidate) = candidate {
             let snapshot = &candidate.snapshot;
-            let mut bytes = git(integration::git_at(&root.join("repo.git")).args([
-                "diff",
-                "--no-ext-diff",
-                "--no-textconv",
-                &snapshot.base,
-                &snapshot.commit,
-                "--",
-            ]))?
-            .into_bytes();
-            let truncated = bytes.len() > 256 * 1024;
-            bytes.truncate(256 * 1024);
-            detail["diff"] =
-                serde_json::Value::String(String::from_utf8_lossy(&bytes).into_owned());
-            detail["diff_truncated"] = serde_json::Value::Bool(truncated);
+            let truncated = if include_diff {
+                let mut bytes = git(integration::git_at(&root.join("repo.git")).args([
+                    "diff",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    &snapshot.base,
+                    &snapshot.commit,
+                    "--",
+                ]))?
+                .into_bytes();
+                let truncated = bytes.len() > 256 * 1024;
+                bytes.truncate(256 * 1024);
+                detail["diff"] =
+                    serde_json::Value::String(String::from_utf8_lossy(&bytes).into_owned());
+                detail["diff_truncated"] = serde_json::Value::Bool(truncated);
+                truncated
+            } else {
+                false
+            };
             if state.status == "passed" {
                 let integrity = integration::verify_candidate(&dir, &candidate, &task.scope);
                 let proposal = integration::binding(&run.repo, policy, candidate, &task.scope)?;
@@ -993,7 +1001,9 @@ pub fn dispatch(args: &[OsString]) -> Result<bool> {
         [mode, dir, base, attempt] if mode == "_attempt" => supervise(Path::new(dir),
             Some((base.to_str().ok_or("invalid baseline")?, attempt.to_str().ok_or("invalid attempt")?.parse()?))),
         [mode, root] if matches!(mode.to_str(), Some("run-status" | "run-cancel" | "run-pause" | "run-resume")) => runtime::project(Path::new(root), mode),
-        [mode, root] if mode == "integration-status" => status(Path::new(root)),
+        [mode, root] if matches!(mode.to_str(), Some("integration-status" | "integration-status-summary")) => {
+            status(Path::new(root), mode == "integration-status")
+        }
         [mode, root] if mode == "integration-decision" => decide(Path::new(root)),
         [mode, root, task] if mode == "draft-pr-plan" => draft_pr::dispatch(
             Path::new(root),
@@ -1010,6 +1020,6 @@ pub fn dispatch(args: &[OsString]) -> Result<bool> {
             let run = load_run(root)?;
             orchestrate(run.authority, &run.repo, run.plan, root)
         }
-        _ => Err("usage: forgegentic run-status|run-cancel|run-pause|run-resume <run-directory> | run-authorized <repo> <native-plan.json> <run-directory> <receipt.json> <approved-sha256> | run <git-repo> <plan.json> <run-directory> | integration-status|integration-decision|advance <run-directory> | draft-pr-plan <run-directory> <task> | draft-pr <run-directory> <task> <approval-key>".into()),
+        _ => Err("usage: forgegentic run-status|run-cancel|run-pause|run-resume <run-directory> | run-authorized <repo> <native-plan.json> <run-directory> <receipt.json> <approved-sha256> | run <git-repo> <plan.json> <run-directory> | integration-status|integration-status-summary|integration-decision|advance <run-directory> | draft-pr-plan <run-directory> <task> | draft-pr <run-directory> <task> <approval-key>".into()),
     }
 }

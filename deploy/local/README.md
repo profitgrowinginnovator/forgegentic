@@ -2,10 +2,10 @@
 
 ## Upgrade from a published release
 
-Validate a published version alongside trusted Stable. From outside the checkout, use a fresh install root for each release. This example pins v0.3.3. Substitute the intended published version for later upgrades.
+Validate a published version alongside trusted Stable. From outside the checkout, use a fresh install root for each release. This example pins v0.3.4. Substitute the intended published version for later upgrades.
 
 ```sh
-version=0.3.3
+version=0.3.4
 root="$HOME/.local/opt/forgegentic/$version"
 mkdir -p "$root/bin"
 cargo binstall --version "=$version" --install-path "$root/bin" forgegentic
@@ -79,3 +79,18 @@ As a reviewer, I need to trace a change from the pinned base to the installed re
 | Follow the correction and changed-base cases above | Each replacement has a new SHA, independent results and fresh review. Draft publication requires separate approval of that SHA. |
 | Inspect [Repository verification](../../.github/workflows/repository-verification.yml) on the PR head | `engine/target/debug/forgegentic verifier-suite-run` passes code and unit checks, functional tests, scope and publication checks, and 50 correct CLI evaluations in at most 10 seconds. |
 | Follow the upgrade steps on the target platform | The installed version matches the published release and existing workspace history opens. |
+
+## Repository release handoff
+
+Add `.forgegentic/release.json` to the GitHub default branch to tell development Studio how to release a merged change. Studio reads the profile at a pinned default branch commit and shows the release state in the idea’s **Deploy** stage. The profile defines a plan. A local operator approves each GitHub action using the connected account.
+
+| Trigger | Profile fields | Completion evidence |
+| --- | --- | --- |
+| `git_tag` | `workflow`, `versionSource` with a `path` and `format` of `cargo`, `json`, or `text`, and optional `tagPrefix` | Successful workflow run and a published GitHub Release for the exact tag and commit. An optional `registry` also checks crates.io publication. |
+| `github_workflow` | `workflow` and optional `artifact` name | Successful dispatch on a dedicated tag pinned to the merged commit. The workflow must accept `workflow_dispatch` on that ref. |
+| `on_merge` | `workflow` and optional `artifact` name | An existing successful push run for the merged commit and base branch. |
+| `external` | No additional fields | An operator-recorded HTTPS receipt. Studio displays it as recorded evidence. |
+
+Set `policy` to `ask` to expose the approval step for a tag or dispatch. Set it to `observe` when an existing service triggers releases. If the version is already used, Studio can prepare a separate version-change idea. Merge that change, then open its Deploy stage to approve the tag. Keep workflow definitions and permissions in GitHub. Studio does not approve environments or supply deployment credentials through the profile.
+
+For Forgegentic, the [repository release profile](../../.forgegentic/release.json) uses the Cargo version and checks both GitHub Releases and crates.io. Successful CI on the default branch verifies installation. Release publication runs on a version tag.

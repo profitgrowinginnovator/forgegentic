@@ -1,0 +1,136 @@
+import { useEffect, useEffectEvent, useState } from 'react'
+
+export type Handoff = {
+  status: string
+  prUrl: string
+  revision?: string
+  profileRevision?: string
+  token?: string
+  version?: string
+  versionPath?: string
+  tag?: string
+  trigger?: 'git_tag' | 'github_workflow' | 'on_merge' | 'external'
+  workflow?: string
+  runUrl?: string
+  evidence?: string
+}
+
+const states: Record<string, string> = {
+  'waiting-merge': 'Waiting for merge',
+  unconfigured: 'No release profile configured',
+  'version-bump': 'Version bump required',
+  'approval-required': 'Release approval required',
+  requested: 'Release requested',
+  'waiting-run': 'Waiting for release workflow',
+  running: 'Release workflow running',
+  failed: 'Release workflow failed',
+  'waiting-artifact': 'Waiting for publication evidence',
+  released: 'Release verified',
+  'workflow-succeeded': 'Release workflow succeeded',
+  'waiting-external': 'Waiting for external release evidence',
+  recorded: 'External release evidence recorded',
+  'ref-conflict': 'Release ref points to another commit',
+}
+
+const methods = {
+  git_tag: 'Version tag',
+  github_workflow: 'GitHub Actions workflow dispatch',
+  on_merge: 'Repository workflow on merge',
+  external: 'External release',
+}
+
+function nextPatch(version?: string) {
+  const matches = version?.match(/^(\d+)\.(\d+)\.(\d+)$/)
+  return matches ? matches[1] + '.' + matches[2] + '.' + (BigInt(matches[3]) + 1n) : ''
+}
+
+export default function ReleaseHandoff({ ideaId, pr, busy, request, openIdea }: {
+  ideaId: string
+  pr: string
+  busy: boolean
+  request: (data: Record<string, unknown>, signal?: AbortSignal) => Promise<{ releaseHandoff?: Handoff; nextIdeaId?: string } | undefined>
+  openIdea: (id: string) => void
+}) {
+  const [plan, setPlan] = useState<Handoff>()
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [confirm, setConfirm] = useState(false)
+  const [version, setVersion] = useState('')
+  const [evidence, setEvidence] = useState('')
+  async function read(signal?: AbortSignal) {
+    const value = await request({ action: 'release-handoff-status', ideaId }, signal)
+    if (!signal?.aborted) {
+      setPlan(value?.releaseHandoff)
+      setLoadFailed(!value?.releaseHandoff)
+    }
+  }
+  const readOnMount = useEffectEvent(read)
+  useEffect(() => {
+    const controller = new AbortController()
+    void readOnMount(controller.signal)
+    return () => controller.abort()
+  }, [ideaId, pr])
+  const observing = ['waiting-merge', 'requested', 'waiting-run', 'running', 'waiting-artifact'].includes(plan?.status ?? '')
+  useEffect(() => {
+    if (!observing || busy) return
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    async function refresh() {
+      await readOnMount(controller.signal)
+      if (!controller.signal.aborted) timer = setTimeout(refresh, 15000)
+    }
+    timer = setTimeout(refresh, 15000)
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [observing, busy, ideaId, pr])
+
+  async function act(action: string, fields: Record<string, unknown> = {}) {
+    if (!plan?.token) return
+    const data = await request({ action, ideaId, token: plan.token, revision: plan.revision, ...fields })
+    setConfirm(false)
+    if (data?.releaseHandoff) setPlan(data.releaseHandoff)
+    if (data?.nextIdeaId) openIdea(data.nextIdeaId)
+  }
+
+  return <section className="studio-stage-section" aria-label="Release handoff">
+    <h4>Release</h4>
+    {plan ? <>
+      <p role="status">{states[plan.status] ?? 'Release status unavailable'}</p>
+      {plan.revision && <p>Merged revision <code>{plan.revision}</code></p>}
+      {plan.trigger && <p>{methods[plan.trigger]}{plan.workflow && <> · <code>{plan.workflow}</code></>}</p>}
+      {plan.status === 'waiting-merge' && <p>Merge the approved change on GitHub to prepare its release.</p>}
+      {plan.status === 'unconfigured' && <p>Add <code>.forgegentic/release.json</code> to the default branch to define this repository’s release process.</p>}
+      {plan.status === 'version-bump' && <form className="studio-form" onSubmit={event => {
+        event.preventDefault()
+        void act('release-handoff-version-idea', { version: version || nextPatch(plan.version) })
+      }}>
+        <p>Version <code>{plan.version}</code> is already in use. Create and merge a work item for the new version before publishing it.</p>
+        <label>Proposed version<input required value={version || nextPatch(plan.version)} onChange={event => setVersion(event.target.value)} /></label>
+        <div className="actions"><button className="button primary" disabled={busy}>Prepare version change</button></div>
+      </form>}
+      {plan.status === 'approval-required' && (confirm ? <div className="studio-form studio-decision">
+        <p>{plan.trigger === 'git_tag' ? 'Create release tag' : 'Dispatch the release workflow using the pinned tag'} <code>{plan.tag}</code> at <code>{plan.revision}</code>.</p>
+        <div className="actions">
+          <button className="button" disabled={busy} onClick={() => setConfirm(false)}>Cancel</button>
+          <button className="button primary" disabled={busy} onClick={() => void act('release-handoff-start')}>
+            {plan.trigger === 'git_tag' ? 'Approve tag and start release' : 'Approve and dispatch workflow'}
+          </button>
+        </div>
+      </div> : <button className="button primary" disabled={busy} onClick={() => setConfirm(true)}>Review release plan</button>)}
+      {plan.status === 'waiting-external' && <form className="studio-form" onSubmit={event => {
+        event.preventDefault()
+        void act('release-handoff-external', { evidence })
+      }}>
+        <label>External publication receipt<input type="url" value={evidence} required onChange={event => setEvidence(event.target.value)} /></label>
+        <div className="actions"><button className="button" disabled={busy}>Record receipt</button></div>
+      </form>}
+      {plan.status === 'requested' && <p>Refresh to check whether GitHub has received the request and started the workflow.</p>}
+      {plan.status === 'failed' && <p>Inspect the workflow run on GitHub before retrying it.</p>}
+      {plan.status === 'workflow-succeeded' && <p>The matching workflow passed. This profile has no artifact requirement.</p>}
+      {plan.status === 'released' && <p>The expected release evidence is available. Deployment approvals are handled separately.</p>}
+      <div className="actions">
+        {plan.runUrl && <a className="wp-link" href={plan.runUrl} target="_blank" rel="noreferrer">Open release workflow</a>}
+        {plan.evidence && <a className="wp-link" href={plan.evidence} target="_blank" rel="noreferrer">Open release evidence</a>}
+      </div>
+    </> : <p role="status">{loadFailed ? 'Could not load repository release status.' : 'Checking repository release status…'}</p>}
+    <button className="button" disabled={busy} onClick={() => { setConfirm(false); void read() }}>Refresh release status</button>
+  </section>
+}
