@@ -13,6 +13,19 @@ Codex discovers project instructions and repository-local skills from the checko
 
 Executable hooks and acceptance commands run with real permissions. Store examples and documentation in Git. Enable an executable hook only through operator-approved configuration for the reviewed revision. Store credentials in the operator's credential store and keep transcripts and private scratch work outside Git. For public workspaces, commit only information suitable for public history.
 
+## Hand off a verified change
+
+Read the root and applicable nested `AGENTS.md` files at the pinned revision. Prefer Rust, use JavaScript for web interfaces and do not add Python. Put reusable steps in a project skill. Record durable workflow decisions here with their rationale and links to reviewed evidence. Keep run-specific details in a reviewed handoff or PR so another specialist can resume without the original session.
+
+| Handoff field | What to record |
+| --- | --- |
+| Starting point | Repository, base branch, full baseline SHA, approved prototype revision and allowed paths |
+| Result | Frozen candidate SHA, diff link and any earlier candidate it replaces |
+| Checks | Verification profile, commands, outcomes, evidence links and skipped platform checks |
+| Next decision | Outstanding questions, reviewer feedback, who decides and the next action |
+
+Keep results tied to their original commits. If the base moves or the candidate changes, add a new record with fresh evidence. Repository instructions, skills and handoffs cannot authorize execution. The operator controls [verification, scope and release settings](../deploy/local/README.md).
+
 ## Forgegentic decisions
 
 - The installed Studio UI uses the original workspace dashboard with multiple ideas, with separate GitHub repository creation and connection paths.
@@ -25,3 +38,5 @@ Executable hooks and acceptance commands run with real permissions. Store exampl
 Revision 7 of the installed workspace prototype was approved by the workspace operator on 2026-12-17 with **“Looks good”**, authorizing production work on the restored dashboard and the Add workspace UX. The interactive revision was verified in Chrome at desktop and mobile widths before approval. The candidate and update actions in the prototype were simulations.
 
 Revision 8 was approved on 2026-12-17. It introduces workspace verifier profiles, with explicit profile and scope approval before automatic candidate builds. Publishing still requires a separate exact-commit approval.
+
+The operator approved revision 1 of the repository instructions and self-development release loop pilot on 2026-12-20. Its scope is limited to this file and `deploy/local/README.md`.
