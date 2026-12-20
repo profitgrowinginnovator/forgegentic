@@ -22,7 +22,7 @@ const contentTypes = new Map([
 ])
 
 let studio
-studioBridge({ repositories: [], stateRoot, engine, docker: false, store: fileStudioStore(stateRoot), enableGitHubSetup: true })
+studioBridge({ repositories: [], stateRoot, engine, docker: process.env.FORGEGENTIC_STUDIO_DOCKER === '1', store: fileStudioStore(stateRoot), enableGitHubSetup: true })
   .configureServer({ middlewares: { use: (_, handler) => { studio = handler } } })
 
 const server = createServer((request, response) => {
