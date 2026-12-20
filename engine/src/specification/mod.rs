@@ -176,9 +176,9 @@ fn parse(path: &Path, bytes: &[u8]) -> Result<Node, Diagnostic> {
     if !path.to_str().is_some_and(|s| {
         !s.contains(['\\', '\0'])
             && s.split('/').all(|p| {
-                !matches!(p, "" | "." | "..")
-                    && !(p.as_bytes().get(1) == Some(&b':')
-                        && p.as_bytes()[0].is_ascii_alphabetic())
+                let drive_prefix =
+                    p.as_bytes().get(1) == Some(&b':') && p.as_bytes()[0].is_ascii_alphabetic();
+                !matches!(p, "" | "." | "..") && !drive_prefix
             })
     }) {
         return Err(err(UnsafePath));
@@ -428,10 +428,10 @@ impl Graph {
             };
             for (edges, required) in [(&graph.required, true), (&graph.suggested, false)] {
                 for next in edges.get(&id).into_iter().flatten() {
-                    if let Some(found) = result.get(next) {
-                        if found.level == Required || !required {
-                            continue;
-                        }
+                    if let Some(found) = result.get(next)
+                        && (found.level == Required || !required)
+                    {
+                        continue;
                     }
                     let mut path = result[&id].reason_path.clone();
                     path.push(next.clone());
