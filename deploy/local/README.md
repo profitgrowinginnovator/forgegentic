@@ -2,10 +2,10 @@
 
 ## Upgrade from a published release
 
-Validate a published version alongside trusted Stable. From outside the checkout, use a fresh install root for each release. This example pins v0.3.3. Substitute the intended published version for later upgrades.
+Validate a published version alongside trusted Stable. From outside the checkout, use a fresh install root for each release. This example pins v0.3.4. Substitute the intended published version for later upgrades.
 
 ```sh
-version=0.3.3
+version=0.3.4
 root="$HOME/.local/opt/forgegentic/$version"
 mkdir -p "$root/bin"
 cargo binstall --version "=$version" --install-path "$root/bin" forgegentic
