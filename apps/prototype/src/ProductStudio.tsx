@@ -23,7 +23,7 @@ type Idea = {
   answers?: string[]; featureId?: string; prototype?: Prototype; candidateFingerprint?: string
 }
 type Workspace = ManagedWorkspace & WorkspaceReleaseState
-type Studio = { releaseHandoff?: Handoff; nextIdeaId?: string; candidateError?: string; verifier?: Verifier; verifierProfiles?: Record<string, Verifier>; repositories: string[]; products: Workspace[]; ideas: Idea[]; selectedProductId?: string; docker: boolean; candidateBuild?: boolean; candidate?: Candidate; githubSetup?: boolean; githubAuthenticated?: boolean; codexAuthenticated?: boolean; signIns?: { github?: { status: string; code?: string }; codex?: { status: string; code?: string } } }
+type Studio = { deployApproval?: { status: string }; releaseHandoff?: Handoff; nextIdeaId?: string; candidateError?: string; verifier?: Verifier; verifierProfiles?: Record<string, Verifier>; repositories: string[]; products: Workspace[]; ideas: Idea[]; selectedProductId?: string; docker: boolean; candidateBuild?: boolean; candidate?: Candidate; githubSetup?: boolean; githubAuthenticated?: boolean; codexAuthenticated?: boolean; signIns?: { github?: { status: string; code?: string }; codex?: { status: string; code?: string } } }
 type Action = Record<string, unknown>
 type View = 'Overview' | 'Features' | 'Work' | 'Releases & environments' | 'Settings'
 const views: View[] = ['Overview', 'Features', 'Work', 'Releases & environments', 'Settings']
@@ -258,8 +258,8 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
       </div>
       {(stage === 'Deploy' || release && ['Build', 'Verify', 'Review'].includes(stage)) && <div className="studio-stage-section"><h3>{stage}</h3>
         {stage === 'Deploy' && publishedPr && <>
-          <p>Draft pull request published. Track review and merge on GitHub.</p>
-          <a className="wp-link" href={publishedPr} target="_blank" rel="noreferrer">Open draft pull request <ArrowRight size={15} /></a>
+          <p>Pull request opened on GitHub.</p>
+          <a className="wp-link" href={publishedPr} target="_blank" rel="noreferrer">Open pull request <ArrowRight size={15} /></a>
           <ReleaseHandoff key={publishedPr} ideaId={idea.id} pr={publishedPr} busy={busy} request={mutate} openIdea={openIdea} />
         </>}
         {release ? <>

@@ -102,6 +102,8 @@ export default function CandidateReview({ candidate, busy, deployment, onRework,
       </li>)}</ul>
     </details>}
     {!previous && <div className="candidate-review-actions">
+      {!deployment && !pr && candidate.approvalKey && !decision &&
+        <p>Approve this verified commit to open a pull request and merge it after GitHub’s checks and required reviews pass.</p>}
       {decision === 'rework' && <form className="studio-form studio-decision" onSubmit={async event => {
         event.preventDefault()
         if (!busy && feedback.trim()) await onRework(feedback.trim(), attached)
@@ -113,25 +115,24 @@ export default function CandidateReview({ candidate, busy, deployment, onRework,
           <button className="button primary" disabled={busy || !feedback.trim()}>Send feedback and rebuild</button>
         </div>
       </form>}
-      {decision === 'approve' && <div className="studio-form studio-decision">
-        <p>Approve commit <code>{candidate.commit}</code> {deployment ? 'for the verified deployment target.' : 'and publish it as a draft GitHub pull request.'}</p>
+      {decision === 'approve' && deployment && <div className="studio-form studio-decision">
+        <p>Approve commit <code>{candidate.commit}</code> for the verified deployment target.</p>
         <div className="actions">
           <button className="button" onClick={() => setDecision(undefined)}>Cancel</button>
           <button className="button primary" disabled={busy} onClick={async () => {
-            if (deployment) {
-              if (await deployment.approve()) setDecision(undefined)
-            } else await onPublish()
-          }}>{deployment ? 'Confirm deployment approval' : 'Publish draft pull request'}</button>
+            if (await deployment.approve()) setDecision(undefined)
+          }}>Confirm deployment approval</button>
         </div>
       </div>}
       {!decision && <div className="actions">
         {candidate.publicationError && !deployment && <p role="status">{candidate.publicationError}</p>}
-        {pr && <a href={pr} target="_blank" rel="noreferrer">Open draft pull request</a>}
+        {pr && <a href={pr} target="_blank" rel="noreferrer">Open pull request</a>}
         {canRework && <button className="button" disabled={busy}
           onClick={() => setDecision('rework')}>Request rework</button>}
         {deployment?.approved ? <button className="button primary" onClick={deployment.open}>Open Deploy</button> :
           (deployment || candidate.approvalKey && !pr) && <button className="button primary" disabled={busy}
-            onClick={() => setDecision('approve')}>{deployment ? 'Approve for deployment' : 'Approve for draft pull request'}</button>}
+            onClick={() => deployment ? setDecision('approve') : void onPublish()}>
+            {deployment ? 'Approve for deployment' : 'Approve deploy'}</button>}
       </div>}
     </div>}
   </section>

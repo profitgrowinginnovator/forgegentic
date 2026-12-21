@@ -124,7 +124,7 @@ export default function CandidatePanel({
     const result = (await mutate({ action, ideaId, ...fields }))?.candidate
     if (!result) return
     setCandidate(result)
-    if (action === 'candidate-publish' && result.pr) {
+    if (action === 'candidate-deploy-approve' && result.pr) {
       setReview(current => current && { ...current, pr: result.pr })
       onPublished()
     }
@@ -140,7 +140,7 @@ export default function CandidatePanel({
       return <CandidateReview key={review.previousAttempt ?? review.commit} candidate={review} busy={busy} deployment={deployment}
         onHistory={loadReview} loadContent={(kind, path, signal) => loadContent(review, kind, path, signal)}
         onRework={(feedback, path) => perform('candidate-rework', { commit: review.commit, feedback, path })}
-        onPublish={() => perform('candidate-publish', { approvalKey: review.approvalKey, commit: review.commit })} />
+        onPublish={() => perform('candidate-deploy-approve', { approvalKey: review.approvalKey, commit: review.commit })} />
     }
     return <section className="studio-stage-section" aria-label="Candidate review">
       <h3>Review verified changes</h3>
@@ -228,7 +228,7 @@ export default function CandidatePanel({
           {candidate.moreVerificationOutput && <CandidateDisclosure key={candidate.attempt}
             label="More verification output" kind="verification" load={(kind, path, signal) => loadContent(candidate, kind, path, signal)} />}
         </section>}
-        {pr && <p><a href={pr} target="_blank" rel="noreferrer">Open draft pull request</a></p>}
+        {pr && <p><a href={pr} target="_blank" rel="noreferrer">Open pull request</a></p>}
       </>}
     </>}
   </section>

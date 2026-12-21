@@ -61,7 +61,7 @@ The verifier runs from a frozen candidate tree. If it executes candidate code, t
 3. For a correction, choose **Request rework** on that verified candidate. Explain what to keep and what failed. Optionally include the selected document. Submitting feedback starts a fresh build and verification. Review history retains the earlier candidate. When Review reopens, compare the replacement with the feedback and inspect its complete diff and new results.
 4. If requirements changed, use **Rework idea**, enter the reason and revised brief, choose **Save rework** and restart discovery. Test and approve the revised prototype before continuing.
 5. If the GitHub base has changed, stop publication. Build a fresh candidate from the updated base, repeat independent verification and review the new commit. Prior approval does not carry over.
-6. The operator selects **Approve for draft pull request** for the exact verified commit, then **Publish draft pull request**. Studio opens **Deploy** with a GitHub link. Check the PR head SHA and checks there, then mark the draft ready for review when appropriate. GitHub review and branch rules govern merge. Release requires a separate decision after merge.
+6. Select **Approve deploy** to authorize the exact verified commit for a pull request and merge. For a candidate with an existing draft, use the same button in **Deploy**. Studio opens or reuses the PR, marks it ready, and waits for GitHub checks and required reviews. If the approved commit or its base changes, review a fresh candidate. Studio resumes pending approvals on restart. Release authorization follows the repository’s separate release policy.
 
 ## Release authority
 
@@ -76,7 +76,7 @@ As a reviewer, I need to trace a change from the pinned base to the installed re
 | Test | Expected evidence |
 | --- | --- |
 | Run `git diff --name-only "$BASE" "$CANDIDATE"` and `git diff --check "$BASE" "$CANDIDATE"` with the recorded SHAs | Exactly the two approved Markdown files and no whitespace errors. Design specifications, application code, workflows, dependencies and infrastructure stay unchanged. |
-| Follow the correction and changed-base cases above | Each replacement has a new SHA, independent results and fresh review. Draft publication requires separate approval of that SHA. |
+| Follow the correction and changed-base cases above | Each replacement has a new SHA, independent results and fresh review. Deploy approval applies to that exact SHA. |
 | Inspect [Repository verification](../../.github/workflows/repository-verification.yml) on the PR head | `engine/target/debug/forgegentic verifier-suite-run` passes code and unit checks, functional tests, scope and publication checks, and 50 correct CLI evaluations in at most 10 seconds. |
 | Follow the upgrade steps on the target platform | The installed version matches the published release and existing workspace history opens. |
 

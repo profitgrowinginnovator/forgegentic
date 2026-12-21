@@ -13,6 +13,9 @@ export type Handoff = {
   workflow?: string
   runUrl?: string
   evidence?: string
+  candidateCommit?: string
+  mergeBase?: string
+  deployApproval?: string
 }
 
 const states: Record<string, string> = {
@@ -32,6 +35,22 @@ const states: Record<string, string> = {
   'ref-conflict': 'Release ref points to another commit',
 }
 
+const mergeStatuses: Record<string, string> = {
+  queued: 'Deploy approved. Preparing the pull request.',
+  'waiting-ready': 'Waiting for GitHub to confirm the pull request is ready.',
+  'waiting-checks': 'Waiting for GitHub checks.',
+  'checks-failed': 'GitHub checks failed. Waiting for a successful rerun.',
+  'waiting-review': 'Waiting for required GitHub review.',
+  'changes-requested': 'GitHub reviewers requested changes.',
+  'commit-changed': 'The PR commit or target changed. Review a new candidate to continue.',
+  'base-changed': 'The destination advanced. Build and review a fresh candidate to continue.',
+  'github-blocked': 'GitHub is blocking the merge. Open the pull request for details.',
+  retrying: 'Waiting to reconnect to GitHub.',
+  closed: 'The pull request was closed.',
+  cancelled: 'The workspace or candidate approval is no longer active.',
+  merged: 'GitHub confirmed the merge.',
+}
+
 const methods = {
   git_tag: 'Version tag',
   github_workflow: 'GitHub Actions workflow dispatch',
@@ -48,7 +67,7 @@ export default function ReleaseHandoff({ ideaId, pr, busy, request, openIdea }: 
   ideaId: string
   pr: string
   busy: boolean
-  request: (data: Record<string, unknown>, signal?: AbortSignal) => Promise<{ releaseHandoff?: Handoff; nextIdeaId?: string } | undefined>
+  request: (data: Record<string, unknown>, signal?: AbortSignal) => Promise<{ releaseHandoff?: Handoff; nextIdeaId?: string; deployApproval?: { status: string } } | undefined>
   openIdea: (id: string) => void
 }) {
   const [plan, setPlan] = useState<Handoff>()
@@ -96,7 +115,15 @@ export default function ReleaseHandoff({ ideaId, pr, busy, request, openIdea }: 
       <p role="status">{states[plan.status] ?? 'Release status unavailable'}</p>
       {plan.revision && <p>Merged revision <code>{plan.revision}</code></p>}
       {plan.trigger && <p>{methods[plan.trigger]}{plan.workflow && <> · <code>{plan.workflow}</code></>}</p>}
-      {plan.status === 'waiting-merge' && <p>Merge the approved change on GitHub to prepare its release.</p>}
+      {plan.status === 'waiting-merge' && (plan.deployApproval
+        ? <p role="status">{mergeStatuses[plan.deployApproval] ?? 'Checking merge progress.'}</p>
+        : plan.candidateCommit ? <>
+          <p>Approve commit <code>{plan.candidateCommit}</code> for <code>{plan.mergeBase}</code>. Studio will reuse the pull request and merge after GitHub’s requirements pass.</p>
+          <button className="button primary" disabled={busy} onClick={async () => {
+            const result = await request({ action: 'candidate-deploy-approve', ideaId, commit: plan.candidateCommit })
+            if (result?.deployApproval) setPlan(current => current && { ...current, deployApproval: result.deployApproval?.status })
+          }}>Approve deploy</button>
+        </> : <p>Open the pull request on GitHub to review its merge status.</p>)}
       {plan.status === 'unconfigured' && <p>Add <code>.forgegentic/release.json</code> to the default branch to define this repository’s release process.</p>}
       {plan.status === 'version-bump' && <form className="studio-form" onSubmit={event => {
         event.preventDefault()
