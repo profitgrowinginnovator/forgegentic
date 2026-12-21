@@ -16,7 +16,7 @@ const iterations = 50
 const limitMs = 10_000
 const start = performance.now()
 for (let index = 0; index < iterations; index++) {
-  const result = spawnSync('./engine/target/debug/forgegentic', {
+  const result = spawnSync('/work/target/debug/forgegentic', {
     input,
     encoding: 'utf8',
     timeout: 1000,
@@ -28,4 +28,25 @@ for (let index = 0; index < iterations; index++) {
 const elapsedMs = performance.now() - start
 console.log(`${iterations} CLI evaluations in ${elapsedMs.toFixed(0)} ms (limit ${limitMs} ms)`)
 assert.ok(elapsedMs <= limitMs, 'CLI evaluation workload exceeded its time budget')
+JS
+node --input-type=module <<'JS'
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { saveFiles, discoveryFiles } from './apps/prototype/studio-files.mjs'
+const root = await mkdtemp('/tmp/idea-perf-')
+try {
+  const start = performance.now()
+  const product = { id: 'test', repository: '/repo' }
+  for (let id = 0; id < 50; id++) {
+    const idea = { id }
+    const text = [String(id).padEnd(8192, 'x'), 'second-' + id]
+    await saveFiles(root, idea, product, text.map((value, i) => ({
+      name: i + '.md', data: Buffer.from(value).toString('base64')
+    })))
+    assert.deepEqual((await discoveryFiles(root, idea, product)).map(file => file.text), text)
+  }
+  const elapsed = performance.now() - start
+  console.log('50 two-file submissions and discovery reads in', elapsed.toFixed(0), 'ms (limit 5000 ms)')
+  assert.ok(elapsed <= 5000)
+} finally { await rm(root, { recursive: true }) }
 JS

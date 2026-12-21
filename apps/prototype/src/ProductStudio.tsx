@@ -15,6 +15,7 @@ type DiscoveryResult = {
   requirements: string[]; assumptions: string[]; questions: string[]; acceptance: string[]
 }
 type Idea = {
+  files?: string[]
   planned?: boolean
   latest?: Candidate
   id: string; productId: string; title: string; description: string; createdAt: string
@@ -151,6 +152,7 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
       {idea.reason && <p className="studio-note"><strong>{stopped ? 'Stopped' : 'Rework notes'}</strong> · {idea.reason}</p>}
       {stage === 'Idea' && <div className="studio-stage-section">
         <h3>Idea brief</h3><p>{idea.description}</p>
+        {idea.files && <ul aria-label="Idea files">{idea.files.map((name, i) => <li key={i}>{name}</li>)}</ul>}
         {!stopped && !discovery && <button className="button primary" disabled={busy} onClick={() => {
           setSelection('Discover')
           void mutate({ action: 'discover', ideaId: idea.id })
@@ -312,6 +314,8 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
   const [repository, setRepository] = useState('')
   const [localSetup, setLocalSetup] = useState(false)
   const [setupRefresh, setSetupRefresh] = useState(0)
+  const [files, setFiles] = useState<File[]>([])
+  const [reading, setReading] = useState(false)
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const products = studio?.products.filter(item => !item.archivedAt) ?? []
@@ -361,7 +365,7 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
   async function mutate(action: Action, signal?: AbortSignal) {
     if (!signal) { setBusy(true); setError('') }
     try {
-      const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action), signal })
+      const response = await fetch(endpoint, { method: 'POST', headers: { ...(action.files ? { 'X-Idea-Files': '1' } : {}), 'Content-Type': 'application/json' }, body: JSON.stringify(action), signal })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || 'Workspace action failed.')
       if (!signal && Array.isArray(data.products)) { setStudio(data); updateNavigation?.(data.products) }
@@ -516,18 +520,42 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
         <form className="studio-form studio-create" onSubmit={async event => {
           event.preventDefault()
           const featureId = new FormData(event.currentTarget).get('featureId')
-          const updated = await mutate({ action: 'submit-idea', productId: product.id, title, description, featureId })
+          setReading(true)
+          const attachments = []
+          try {
+            for (const file of files) {
+              const data = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader()
+                reader.onload = () => resolve(String(reader.result).split(',').at(-1)!)
+                reader.onerror = reader.onabort = () => reject()
+                reader.readAsDataURL(file)
+              })
+              attachments.push({ name: file.name, data })
+            }
+          } catch {
+            setError(files[attachments.length].name + ' could not be read. Remove it or select it again.')
+            return
+          } finally { setReading(false) }
+          const updated = await mutate({ action: 'submit-idea', productId: product.id, title, description, featureId, files: attachments.length ? attachments : undefined })
           if (updated) {
             setIdeaId(updated.ideas.filter(item => item.productId === product.id).at(-1)?.id)
-            setTitle(''); setDescription(''); setNewIdea(false)
+            setFiles([]); setTitle(''); setDescription(''); setNewIdea(false)
           }
         }}>
           <label>Idea title<input required maxLength={160} value={title} onChange={e => setTitle(e.target.value)} /></label>
           <label>Idea brief<textarea required maxLength={4000} rows={4} value={description} onChange={e => setDescription(e.target.value)} /></label>
+          <label>Idea files<input type="file" multiple disabled={busy || reading} onChange={event => {
+            const added = Array.from(event.target.files ?? [])
+            setFiles(current => [...current, ...added])
+            event.target.value = ''
+          }} /></label>
+          <small>Originals stay in local Studio storage. Discovery can read them. Names may appear in workspace history.</small>
+          {files.map((file, index) => <div key={index}>{file.name} <button type="button" className="button" disabled={busy || reading}
+            aria-label={'Remove ' + file.name} onClick={() => setFiles(files.filter((_, i) => i !== index))}>Remove</button></div>)}
           <label>Related feature<select name="featureId"><option value="">None</option>{features.filter(item => !item.retiredAt).map(item =>
             <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-          <div className="actions"><button className="button" type="button" onClick={() => setNewIdea(false)}>Cancel</button>
-            <button className="button primary" disabled={busy || !title.trim() || !description.trim()}>Submit idea</button></div>
+          <div className="actions"><button className="button" type="button" disabled={busy || reading} onClick={() => { setFiles([]); setNewIdea(false) }}>Cancel</button>
+            <button className="button primary" disabled={busy || reading || !title.trim() || !description.trim()}>Submit idea</button></div>
         </form>
       </section>}
       <div>

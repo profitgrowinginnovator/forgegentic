@@ -8,3 +8,4 @@ do
     printf '%s\n' "$output"
     printf '%s\n' "$output" | grep -F "test $check ... ok" >/dev/null
 done
+npm --prefix apps/prototype test -- studio-files.test.mjs -t 'local file permissions and invalid inputs'

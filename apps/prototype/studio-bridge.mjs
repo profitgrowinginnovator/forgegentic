@@ -1,3 +1,4 @@
+import { saveFiles, discoveryFiles } from './studio-files.mjs'
 import { validateDraft } from './studio-generated-preview.mjs'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -106,6 +107,7 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
       const port = request.socket.localPort
       if (!hosted && (![`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`].includes(request.headers.host) ||
           !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket.remoteAddress))) return send(403, {})
+      const uploading = !hosted && request.headers['x-idea-files'] === '1' && request.method === 'POST'
       if (!['/', ''].includes(request.url)) return send(404, {})
       try {
         if (request.method === 'GET') return send(200, await load())
@@ -116,13 +118,14 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
         request.setEncoding('utf8')
         for await (const chunk of request.iterator({ destroyOnReturn: false })) {
           body += chunk
-          if (Buffer.byteLength(body) > 16384) {
+          if (!uploading && Buffer.byteLength(body) > 16384) {
             request.resume()
             return send(413, {})
           }
         }
         let data
         try { data = JSON.parse(body) } catch { return send(400, { error: 'Invalid studio request.' }) }
+        if (uploading && data?.action !== 'submit-idea') return send(400, {})
         if (!data || !['connect-account', 'github-workspace', 'register', 'submit-idea', 'discover', 'answer', 'stop', 'rework', ...candidateActions, ...verifierActions, ...lifecycleActions, ...releaseActions, ...releaseHandoffActions, 'release-handoff-version-idea'].includes(data.action)) {
           return send(400, { error: 'Unknown studio action.' })
         }
@@ -265,11 +268,18 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
           })
         } else if (data.action === 'submit-idea') {
           if (!text(data.title, 160) || !text(data.description, 4000)) return send(400, { error: 'Enter a title and description.' })
+          const draft = { id: randomUUID() }
+          if (data.files !== undefined) {
+            if (hosted) throw new Error('Use local Studio to attach files.')
+            const owner = workspace(snapshot ?? await read(), data.productId)
+            if (!allowed.includes(owner.repository)) throw new Error('Unknown managed product.')
+            await saveFiles(stateRoot, draft, owner, data.files)
+          }
           await activeStore.change(state => {
             const product = workspace(state, data.productId)
             if (!allowed.includes(product.repository)) throw new Error('Unknown managed product.')
             if (data.featureId && !product.features?.some(feature => feature.id === data.featureId && !feature.retiredAt)) throw new Error('Choose an active feature in this workspace.')
-            state.ideas.push({ featureId: data.featureId || undefined, id: randomUUID(), productId: data.productId, title: data.title.trim(),
+            state.ideas.push({ featureId: data.featureId || undefined, ...draft, productId: data.productId, title: data.title.trim(),
               description: data.description.trim(), createdAt: new Date().toISOString() })
           })
         } else if (data.action === 'discover') {
@@ -298,7 +308,7 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
             return { idea: input, product }
           })
           try {
-            await startDiscovery({ engine, stateRoot, runId, ...input,
+            await startDiscovery({ engine, stateRoot, runId, ...input, files: await discoveryFiles(stateRoot, input.idea, input.product),
               product: { ...input.product, repository: await localCheckout(input.product.repository) ?? input.product.repository } })
           } catch {
             await activeStore.change(state => {
