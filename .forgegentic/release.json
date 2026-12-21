@@ -10,5 +10,16 @@
   "registry": {
     "provider": "crates.io",
     "package": "forgegentic"
-  }
+  },
+  "versioning": {
+    "strategy": "patch",
+    "companions": [
+      {
+        "path": "engine/Cargo.lock",
+        "format": "cargo-lock",
+        "package": "forgegentic"
+      }
+    ]
+  },
+  "guide": "docs/DEPLOY.md"
 }
