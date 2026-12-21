@@ -1,3 +1,11 @@
+export type ReleaseIntent = {
+  mode: 'merge' | 'patch' | 'tag' | 'workflow'
+  token: string
+  version?: string
+  tag?: string
+  workflow?: string
+}
+
 export type Prototype = {
   invalid?: boolean
   artifact?: { kind: 'html' | 'requirements'; html?: string; specSha256: string; digest: string }

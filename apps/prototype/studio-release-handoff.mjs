@@ -111,6 +111,51 @@ async function readRecord(path) {
   catch (error) { if (error.code !== 'ENOENT') throw error }
 }
 
+async function readTracked(request, path, revision) {
+  const file = await optional(() => request('contents/' + path.split('/').map(part).join('/') + '?ref=' + revision))
+  if (!file) return
+  if (file.type !== 'file' || file.encoding !== 'base64' || file.size > 32768 || typeof file.content !== 'string') {
+    throw new Error('The release configuration must be a small tracked file.')
+  }
+  return Buffer.from(file.content, 'base64').toString('utf8')
+}
+
+async function versionUsed(request, registryExists, profile, version) {
+  return Boolean(await optional(() => request('git/ref/tags/' + part(profile.prefix + version)))) ||
+    Boolean(profile.registry && await registryExists(profile.registry, version))
+}
+
+async function nextReleaseVersion(request, registryExists, profile, baseVersion) {
+  const current = typeof baseVersion === 'string' && /^(\d{1,18})\.(\d{1,18})\.(\d{1,18})$/.exec(baseVersion)
+  if (!current || !profile.versioning || profile.policy !== 'ask') return
+  for (let offset = 1n; offset <= 8n; offset++) {
+    const version = current[1] + '.' + current[2] + '.' + (BigInt(current[3]) + offset)
+    if (!await versionUsed(request, registryExists, profile, version)) return version
+  }
+}
+
+// Review sees this stable proposal before authorizing the PR or release.
+export async function releaseIntent(repository, candidate, api = github, registryExists = crateExists) {
+  const slug = repository.slice('https://github.com/'.length)
+  if (!repoName.test(slug) || repository !== 'https://github.com/' + slug ||
+      !oid.test(candidate.commit) || !oid.test(candidate.baseCommit)) throw new Error('The verified candidate could not be pinned.')
+  const request = path => api('repos/' + slug + '/' + path)
+  const raw = await readTracked(request, profilePath, candidate.baseCommit)
+  const profile = raw !== undefined ? parseReleaseProfile(raw) : undefined
+  const plan = { mode: 'merge', profileKey: profile ? digest(profile) : undefined, workflow: profile?.workflow }
+  if (profile?.policy === 'ask' && profile.trigger === 'github_workflow') plan.mode = 'workflow'
+  if (profile?.policy === 'ask' && profile.trigger === 'git_tag') {
+    const source = await readTracked(request, profile.versionSource.path, candidate.baseCommit)
+    const version = source !== undefined ? versionFrom(source, profile.versionSource.format) : undefined
+    if (typeof version === 'string' && semver.test(version) && version.length <= 64) {
+      const used = await versionUsed(request, registryExists, profile, version)
+      const next = used ? await nextReleaseVersion(request, registryExists, profile, version) : version
+      if (next) Object.assign(plan, { mode: used ? 'patch' : 'tag', version: next, tag: profile.prefix + next })
+    }
+  }
+  return { ...plan, token: digest([repository, candidate.commit, candidate.baseCommit, plan]) }
+}
+
 export function studioReleaseHandoff(root, api = github, registryExists = crateExists) {
   async function resolve(repository, prUrl) {
     const slug = repository.slice('https://github.com/'.length)
@@ -121,14 +166,7 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
     const pr = await request('pulls/' + number[2])
     if (!pr.merged || !oid.test(pr.merge_commit_sha ?? '')) return { status: 'waiting-merge', prUrl }
     const revision = pr.merge_commit_sha
-    const readAt = async (path, ref) => {
-      const file = await optional(() => request('contents/' + path.split('/').map(part).join('/') + '?ref=' + ref))
-      if (!file) return
-      if (file.type !== 'file' || file.encoding !== 'base64' || file.size > 32768 || typeof file.content !== 'string') {
-        throw new Error('The release configuration must be a small tracked file.')
-      }
-      return Buffer.from(file.content, 'base64').toString('utf8')
-    }
+    const readAt = (path, ref) => readTracked(request, path, ref)
     const repositoryInfo = await request('')
     const profileRevision = (await request('commits/' + part(repositoryInfo.default_branch))).sha
     if (!oid.test(profileRevision ?? '')) throw new Error('Could not pin the default branch release profile.')
@@ -145,20 +183,11 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
       if (!profile.versioning || profile.policy !== 'ask' || pr.base.ref !== result.releaseBase) return { ...result, status: 'version-bump' }
       const source = await readAt(profile.versionSource.path, profileRevision)
       const baseVersion = source === undefined ? undefined : versionFrom(source, profile.versionSource.format)
-      const current = baseVersion?.match?.(/^(\d{1,18})\.(\d{1,18})\.(\d{1,18})$/)
-      if (!current) {
-        return { ...result, status: 'version-bump' }
-      }
+      const nextVersion = await nextReleaseVersion(request, registryExists, profile, baseVersion)
+      if (!nextVersion) return { ...result, status: 'version-bump' }
       const versionFiles = [profile.versionSource, ...(profile.versioning.companions ?? [])]
-      for (let offset = 1n; offset <= 8n; offset++) {
-        const nextVersion = current[1] + '.' + current[2] + '.' + (BigInt(current[3]) + offset)
-        const nextTag = profile.prefix + nextVersion
-        if (await optional(() => request('git/ref/tags/' + part(nextTag)))) continue
-        if (profile.registry && await registryExists(profile.registry, nextVersion)) continue
-        return { ...result, status: 'version-bump', nextVersion, versionFiles, nextTag, baseVersion,
-          token: digest([id, profileRevision, nextVersion]) }
-      }
-      return { ...result, status: 'version-bump' }
+      return { ...result, status: 'version-bump', nextVersion, versionFiles, nextTag: profile.prefix + nextVersion, baseVersion,
+        token: digest([id, profileRevision, nextVersion]) }
     }
     if (profile.trigger === 'external') {
       const saved = await readRecord(record)

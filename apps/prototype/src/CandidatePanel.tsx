@@ -1,3 +1,4 @@
+import type { ReleaseIntent } from './studio-types'
 import { CandidateDisclosure, type ContentKind, type ReviewContent } from './CandidateContent'
 import CandidateReview from './CandidateReview'
 import { useEffect, useEffectEvent, useState } from 'react'
@@ -31,6 +32,7 @@ export type Candidate = {
   failure?: string
   pr?: string
   approvalKey?: string
+  releasePlan?: ReleaseIntent
   publicationError?: string
   repository?: string
   base?: string
@@ -140,7 +142,7 @@ export default function CandidatePanel({
       return <CandidateReview key={review.previousAttempt ?? review.commit} candidate={review} busy={busy} deployment={deployment}
         onHistory={loadReview} loadContent={(kind, path, signal) => loadContent(review, kind, path, signal)}
         onRework={(feedback, path) => perform('candidate-rework', { commit: review.commit, feedback, path })}
-        onPublish={() => perform('candidate-deploy-approve', { approvalKey: review.approvalKey, commit: review.commit })} />
+        onPublish={() => perform('candidate-deploy-approve', { approvalKey: review.approvalKey, commit: review.commit, releaseToken: review.releasePlan?.token })} />
     }
     return <section className="studio-stage-section" aria-label="Candidate review">
       <h3>Review verified changes</h3>

@@ -8,9 +8,10 @@ import { managedWorkspaces } from './managed-workspaces.mjs'
 import { candidateFingerprint, studioCandidates } from './studio-candidate.mjs'
 import { studioVerifiers } from './studio-verifiers.mjs'
 import { generateInitialPrototype, lifecycleMutation, needsInitialPrototype, workspace } from './studio-lifecycle.mjs'
+import { studioApprovedReleases } from './studio-approved-release.mjs'
 import { studioVersionReleases } from './studio-version-release.mjs'
 import { studioDeployApprovals } from './studio-deploy-approval.mjs'
-import { releaseHandoffActions, studioReleaseHandoff } from './studio-release-handoff.mjs'
+import { releaseHandoffActions, releaseIntent, studioReleaseHandoff } from './studio-release-handoff.mjs'
 import { releaseActions, runReleaseAction } from './studio-releases.mjs'
 import { discoveryStatus, startDiscovery, stopDiscovery } from './studio-discovery.mjs'
 
@@ -37,14 +38,19 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
     const candidate = await candidates.handle('candidate-status', product, idea, {})
     return candidate.status === 'passed' && candidate.commit === target.commit && candidate.pr === target.pr
   })
-  const versionReleases = managed && studioVersionReleases(stateRoot, engine, releaseHandoff, async operation => {
+  const releaseActive = async operation => {
     const state = await read()
     const product = state.products.find(item => item.id === operation.productId && item.repository === operation.repository && !item.archivedAt)
     const idea = state.ideas.find(item => item.id === operation.ideaId && item.productId === operation.productId)
-    if (!product || !idea || idea.lifecycle === 'stopped') return false
+    if (!product || !idea || idea.lifecycle === 'stopped' || idea.prototype?.decision?.status !== 'approved' ||
+        !state.bindings?.some(binding => binding.repository === operation.repository)) return false
     const candidate = await candidates.handle('candidate-status', product, idea, {})
-    return candidate.status === 'passed' && candidate.pr === operation.pr
-  })
+    return candidate.status === 'passed' && candidate.pr === operation.pr &&
+      (!operation.commit || candidate.commit === operation.commit)
+  }
+  const versionReleases = managed && studioVersionReleases(stateRoot, engine, releaseHandoff, releaseActive)
+  const approvedReleases = managed && studioApprovedReleases(stateRoot, releaseHandoff, deployApprovals, versionReleases,
+    record => releaseActive({ ...record.target, pr: record.target.pr }))
   const scope = (state, productId) => managed ? managed.scope(state, productId) : store
   async function ownDiscovery(state, idea, runId) {
     const repository = state.products.find(product => product.id === idea.productId)?.repository
@@ -188,11 +194,14 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
           if (candidate.status !== 'passed' || candidate.commit !== data.commit || !candidate.baseCommit) {
             return send(409, { error: 'Review the current verified candidate before approving deploy.' })
           }
+          const intent = await releaseIntent(product.repository, candidate)
+          if (data.releaseToken !== intent.token) return send(409, { error: 'The deploy plan changed. Review the candidate again.' })
           if (!candidate.pr) {
             candidate = await candidates.handle('candidate-publish', product, idea, { commit: data.commit, approvalKey: data.approvalKey })
           }
-          const target = await deployApprovals.target(product.repository, candidate)
-          const deployApproval = await deployApprovals.approve({ ...target, ideaId: idea.id, productId: product.id })
+          const target = { ...await deployApprovals.target(product.repository, candidate), ideaId: idea.id, productId: product.id }
+          if (intent.mode !== 'merge') await approvedReleases.approve(target, intent)
+          const deployApproval = await deployApprovals.approve(target)
           return send(200, { ...await load(), candidate, deployApproval })
         }
         if (releaseHandoffActions.includes(data.action) || data.action === 'release-handoff-version-approve') {
@@ -214,13 +223,16 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
           if (data.action === 'release-handoff-status') {
             const versionRelease = await versionReleases.status(product.repository, pr)
             if (versionRelease) return send(200, { releaseHandoff: versionRelease })
+            const approvedRelease = await approvedReleases.status(product.repository, pr)
+            if (approvedRelease) return send(200, { releaseHandoff: approvedRelease })
           }
           const plan = await releaseHandoff(product.repository, pr, data)
           if (plan.status === 'waiting-merge' && candidate.status === 'passed' && candidate.baseCommit) {
             const target = await deployApprovals.target(product.repository, candidate)
             const approval = await deployApprovals.status(target)
+            const intent = !approval ? await releaseIntent(product.repository, candidate) : undefined
             return send(200, { releaseHandoff: { ...plan, candidateCommit: target.commit, mergeBase: target.base,
-              deployApproval: approval?.status } })
+              deployApproval: approval?.status, releasePlan: intent } })
           }
           return send(200, { releaseHandoff: plan })
         }
@@ -239,6 +251,9 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
             data.action === 'candidate-start' ? { prototypeFingerprint: data.prototypeFingerprint, scope: ['./'] } : data,
             bindings.find(item => item.repository === product.repository)?.checkout)
           if (data.action === 'candidate-content') return send(200, candidate)
+          if (data.action === 'candidate-review' && candidate.approvalKey && candidate.baseCommit && candidate.commit) {
+            candidate.releasePlan = await releaseIntent(product.repository, candidate)
+          }
           return send(200, { ...await load(), candidate })
         }
         const allowed = [...repositories, ...bindings.map(binding => binding.repository)]

@@ -48,7 +48,7 @@ it.each(['rework', 'publish'])('loads review details on demand before %s', async
       return new Response(JSON.stringify({ ...data, candidate: ++polls === 1 ? { status: 'running', phase: 'verifying' } : candidate }))
     }
     if (action?.action === 'candidate-review') return new Response(JSON.stringify({
-      ...data, candidate: { ...candidate, documents: [document.path], hasVerificationOutput: true, approvalKey: 'key' },
+      ...data, candidate: { ...candidate, documents: [document.path], hasVerificationOutput: true, approvalKey: 'key', releasePlan: { mode: 'patch', token: 'release-token', tag: 'v0.3.5' } },
     }))
     if (action?.action === 'candidate-content') return new Response(JSON.stringify({ content: {
       text: action.kind === 'markdown' ? document.source : action.kind === 'diff' ? document.diff : 'Functional tests passed',
@@ -87,6 +87,8 @@ it.each(['rework', 'publish'])('loads review details on demand before %s', async
   if (decision === 'publish') {
     fireEvent.click(screen.getByRole('button', { name: /^Approve deploy$/ }))
     expect(await screen.findByText('Pull request opened on GitHub.')).toBeTruthy()
+    expect(requests().some(action => action.action === 'candidate-deploy-approve' && action.commit === commit &&
+      action.releaseToken === 'release-token')).toBe(true)
     expect(screen.getByRole('link', { name: 'Open pull request' }).getAttribute('href')).toContain('/pull/1')
     return
   }

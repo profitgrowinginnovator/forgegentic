@@ -103,7 +103,10 @@ export default function CandidateReview({ candidate, busy, deployment, onRework,
     </details>}
     {!previous && <div className="candidate-review-actions">
       {!deployment && !pr && candidate.approvalKey && !decision &&
-        <p>Approve this verified commit to open a pull request and merge it after GitHub’s checks and required reviews pass.</p>}
+        <p>Approve this verified commit to open a pull request and merge it after GitHub’s checks and required reviews pass.
+          {candidate.releasePlan?.tag && <> This also approves release <code>{candidate.releasePlan.tag}</code>.</>}
+          {candidate.releasePlan?.mode === 'workflow' && <> This also approves the <code>{candidate.releasePlan.workflow}</code> release workflow.</>}
+        </p>}
       {decision === 'rework' && <form className="studio-form studio-decision" onSubmit={async event => {
         event.preventDefault()
         if (!busy && feedback.trim()) await onRework(feedback.trim(), attached)
@@ -130,7 +133,7 @@ export default function CandidateReview({ candidate, busy, deployment, onRework,
         {canRework && <button className="button" disabled={busy}
           onClick={() => setDecision('rework')}>Request rework</button>}
         {deployment?.approved ? <button className="button primary" onClick={deployment.open}>Open Deploy</button> :
-          (deployment || candidate.approvalKey && !pr) && <button className="button primary" disabled={busy}
+          (deployment || candidate.approvalKey && candidate.releasePlan && !pr) && <button className="button primary" disabled={busy}
             onClick={() => deployment ? setDecision('approve') : void onPublish()}>
             {deployment ? 'Approve for deployment' : 'Approve deploy'}</button>}
       </div>}

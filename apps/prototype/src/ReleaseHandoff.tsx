@@ -1,3 +1,4 @@
+import type { ReleaseIntent } from './studio-types'
 import { useEffect, useEffectEvent, useState } from 'react'
 
 export type Handoff = {
@@ -21,6 +22,7 @@ export type Handoff = {
   candidateCommit?: string
   mergeBase?: string
   deployApproval?: string
+  releasePlan?: ReleaseIntent
 }
 
 const states: Record<string, string> = {
@@ -117,10 +119,13 @@ export default function ReleaseHandoff({ ideaId, pr, busy, request }: {
       {plan.trigger && <p>{methods[plan.trigger]}{plan.workflow && <> · <code>{plan.workflow}</code></>}</p>}
       {plan.status === 'waiting-merge' && (plan.deployApproval
         ? <p role="status">{mergeStatuses[plan.deployApproval] ?? 'Checking merge progress.'}</p>
-        : plan.candidateCommit ? <>
-          <p>Approve commit <code>{plan.candidateCommit}</code> for <code>{plan.mergeBase}</code>. Studio will reuse the pull request and merge after GitHub’s requirements pass.</p>
+        : plan.candidateCommit && plan.releasePlan ? <>
+          <p>Approve commit <code>{plan.candidateCommit}</code> for <code>{plan.mergeBase}</code>. Studio will reuse the pull request and merge after GitHub’s requirements pass.
+            {plan.releasePlan?.tag && <> This also approves release <code>{plan.releasePlan.tag}</code>.</>}
+            {plan.releasePlan?.mode === 'workflow' && <> This also approves the <code>{plan.releasePlan.workflow}</code> release workflow.</>}
+          </p>
           <button className="button primary" disabled={busy} onClick={async () => {
-            const result = await request({ action: 'candidate-deploy-approve', ideaId, commit: plan.candidateCommit })
+            const result = await request({ action: 'candidate-deploy-approve', ideaId, commit: plan.candidateCommit, releaseToken: plan.releasePlan?.token })
             if (result?.deployApproval) setPlan(current => current && { ...current, deployApproval: result.deployApproval?.status })
           }}>Approve deploy</button>
         </> : <p>Open the pull request on GitHub to review its merge status.</p>)}
