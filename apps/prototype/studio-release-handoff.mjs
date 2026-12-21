@@ -43,12 +43,12 @@ function validPath(path) {
 
 export function parseReleaseProfile(raw) {
   const profile = JSON.parse(raw)
-  const allowed = ['trigger', 'policy', 'workflow', 'versionSource', 'tagPrefix', 'artifact', 'registry']
+  const allowed = ['trigger', 'policy', 'workflow', 'versionSource', 'versioning', 'guide', 'tagPrefix', 'artifact', 'registry']
   if (!profile || typeof profile !== 'object' || Array.isArray(profile) ||
       !Object.keys(profile).every(key => allowed.includes(key)) || !triggers.has(profile.trigger)) {
     throw new Error('Choose a supported trigger in ' + profilePath + '.')
   }
-  const { trigger, policy = 'ask', workflow, versionSource, tagPrefix: prefix = 'v', artifact, registry } = profile
+  const { trigger, policy = 'ask', workflow, versionSource, versioning, guide, tagPrefix: prefix = 'v', artifact, registry } = profile
   if (!['ask', 'observe'].includes(policy)) throw new Error('Choose ask or observe as the release policy.')
   if ((trigger === 'github_workflow' || trigger === 'on_merge' || trigger === 'git_tag') &&
       (typeof workflow !== 'string' || !workflowName.test(workflow))) throw new Error('Specify a GitHub workflow filename.')
@@ -63,10 +63,21 @@ export function parseReleaseProfile(raw) {
       typeof registry.package !== 'string' || !/^[a-z][a-z0-9_-]{0,63}$/.test(registry.package))) {
     throw new Error('Use a valid crates.io package name with a Git tag release.')
   }
-  return { trigger, policy, workflow, versionSource, prefix, artifact, registry }
+  if (versioning !== undefined) {
+    const companions = versioning?.companions ?? []
+    if (trigger !== 'git_tag' || versioning?.strategy !== 'patch' || !Array.isArray(companions) || companions.length > 4 ||
+        !companions.every(file => validPath(file?.path) && file.format === 'cargo-lock' &&
+          typeof file.package === 'string' && /^[a-zA-Z0-9_-]+$/.test(file.package)) ||
+        ![versionSource.path, ...companions.map(file => file.path)].every(path => !path.split('/').some(item => item.startsWith('.'))) ||
+        new Set([versionSource.path, ...companions.map(file => file.path)]).size !== companions.length + 1) {
+      throw new Error('Specify versioning as a patch bump with distinct tracked version metadata files.')
+    }
+  }
+  if (guide !== undefined && (!validPath(guide) || !/\.md$/i.test(guide))) throw new Error('Use a tracked Markdown file as the release guide.')
+  return { trigger, policy, workflow, versionSource, versioning, guide, prefix, artifact, registry }
 }
 
-function versionFrom(source, format) {
+export function versionFrom(source, format) {
   if (format === 'text') return source.trim()
   if (format === 'json') return JSON.parse(source).version
   const section = source.split(/^\s*\[(?!\[)/m).find(line => line.startsWith('package]'))
@@ -127,7 +138,28 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
     const context = { slug, revision, profile, pr: number[2], base: pr.base.ref }
     const id = digest(context)
     const record = join(root, 'release-handoffs', id + '.json')
-    const result = { trigger: profile.trigger, revision, profileRevision, prUrl, workflow: profile.workflow, token: id }
+    const result = { trigger: profile.trigger, revision, profileRevision, prUrl, workflow: profile.workflow, token: id,
+      profileKey: digest(profile), releaseBase: repositoryInfo.default_branch,
+      guideUrl: profile.guide && repository + '/blob/' + profileRevision + '/' + profile.guide.split('/').map(part).join('/') }
+    async function versionBump() {
+      if (!profile.versioning || profile.policy !== 'ask' || pr.base.ref !== result.releaseBase) return { ...result, status: 'version-bump' }
+      const source = await readAt(profile.versionSource.path, profileRevision)
+      const baseVersion = source === undefined ? undefined : versionFrom(source, profile.versionSource.format)
+      const current = baseVersion?.match?.(/^(\d{1,18})\.(\d{1,18})\.(\d{1,18})$/)
+      if (!current) {
+        return { ...result, status: 'version-bump' }
+      }
+      const versionFiles = [profile.versionSource, ...(profile.versioning.companions ?? [])]
+      for (let offset = 1n; offset <= 8n; offset++) {
+        const nextVersion = current[1] + '.' + current[2] + '.' + (BigInt(current[3]) + offset)
+        const nextTag = profile.prefix + nextVersion
+        if (await optional(() => request('git/ref/tags/' + part(nextTag)))) continue
+        if (profile.registry && await registryExists(profile.registry, nextVersion)) continue
+        return { ...result, status: 'version-bump', nextVersion, versionFiles, nextTag, baseVersion,
+          token: digest([id, profileRevision, nextVersion]) }
+      }
+      return { ...result, status: 'version-bump' }
+    }
     if (profile.trigger === 'external') {
       const saved = await readRecord(record)
       return { ...result, record, request, status: saved ? 'recorded' : 'waiting-external', evidence: saved?.evidence }
@@ -158,7 +190,7 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
       if (ref) {
         const resolved = ref.object?.type === 'tag' ? await request('commits/' + part('tags/' + tag)) : ref.object
         if (resolved?.sha !== revision) {
-          return { ...result, status: profile.trigger === 'git_tag' ? 'version-bump' : 'ref-conflict' }
+          return profile.trigger === 'git_tag' ? versionBump() : { ...result, status: 'ref-conflict' }
         }
         result.tagExists = true
       }
@@ -185,7 +217,7 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
     if (run) return { ...result, status: run.status === 'completed' ? 'failed' : 'running' }
     if (result.tagExists && profile.trigger === 'git_tag') return { ...result, status: 'waiting-run' }
     if (profile.trigger === 'git_tag' && profile.registry && await registryExists(profile.registry, result.version)) {
-      return { ...result, status: 'version-bump' }
+      return versionBump()
     }
     if (profile.trigger === 'on_merge' || profile.policy === 'observe') return { ...result, status: 'waiting-run' }
     if (await readRecord(record)) return { ...result, status: 'requested' }

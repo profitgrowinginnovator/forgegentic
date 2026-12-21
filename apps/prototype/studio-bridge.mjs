@@ -8,6 +8,7 @@ import { managedWorkspaces } from './managed-workspaces.mjs'
 import { candidateFingerprint, studioCandidates } from './studio-candidate.mjs'
 import { studioVerifiers } from './studio-verifiers.mjs'
 import { generateInitialPrototype, lifecycleMutation, needsInitialPrototype, workspace } from './studio-lifecycle.mjs'
+import { studioVersionReleases } from './studio-version-release.mjs'
 import { studioDeployApprovals } from './studio-deploy-approval.mjs'
 import { releaseHandoffActions, studioReleaseHandoff } from './studio-release-handoff.mjs'
 import { releaseActions, runReleaseAction } from './studio-releases.mjs'
@@ -35,6 +36,14 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
         !state.bindings?.some(binding => binding.repository === target.repository)) return false
     const candidate = await candidates.handle('candidate-status', product, idea, {})
     return candidate.status === 'passed' && candidate.commit === target.commit && candidate.pr === target.pr
+  })
+  const versionReleases = managed && studioVersionReleases(stateRoot, engine, releaseHandoff, async operation => {
+    const state = await read()
+    const product = state.products.find(item => item.id === operation.productId && item.repository === operation.repository && !item.archivedAt)
+    const idea = state.ideas.find(item => item.id === operation.ideaId && item.productId === operation.productId)
+    if (!product || !idea || idea.lifecycle === 'stopped') return false
+    const candidate = await candidates.handle('candidate-status', product, idea, {})
+    return candidate.status === 'passed' && candidate.pr === operation.pr
   })
   const scope = (state, productId) => managed ? managed.scope(state, productId) : store
   async function ownDiscovery(state, idea, runId) {
@@ -142,7 +151,7 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
         }
         let data
         try { data = JSON.parse(body) } catch { return send(400, { error: 'Invalid studio request.' }) }
-        if (!data || !['connect-account', 'github-workspace', 'register', 'submit-idea', 'discover', 'answer', 'stop', 'rework', ...candidateActions, ...verifierActions, ...lifecycleActions, ...releaseActions, ...releaseHandoffActions, 'release-handoff-version-idea', 'candidate-deploy-approve'].includes(data.action)) {
+        if (!data || !['connect-account', 'github-workspace', 'register', 'submit-idea', 'discover', 'answer', 'stop', 'rework', ...candidateActions, ...verifierActions, ...lifecycleActions, ...releaseActions, ...releaseHandoffActions, 'release-handoff-version-approve', 'candidate-deploy-approve'].includes(data.action)) {
           return send(400, { error: 'Unknown studio action.' })
         }
         if (hosted && ['discover', 'stop', 'rework'].includes(data.action)) {
@@ -186,7 +195,7 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
           const deployApproval = await deployApprovals.approve({ ...target, ideaId: idea.id, productId: product.id })
           return send(200, { ...await load(), candidate, deployApproval })
         }
-        if (releaseHandoffActions.includes(data.action) || data.action === 'release-handoff-version-idea') {
+        if (releaseHandoffActions.includes(data.action) || data.action === 'release-handoff-version-approve') {
           const idea = snapshot?.ideas.find(item => item.id === data.ideaId)
           const product = snapshot?.products.find(item => item.id === idea?.productId && !item.archivedAt)
           if (!releaseHandoff || !bound(product) || !idea || idea.lifecycle === 'stopped') {
@@ -195,27 +204,16 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
           const candidate = await candidates.handle('candidate-status', product, idea, {})
           const { pr } = candidate
           if (!pr) return send(409, { error: 'Publish the verified draft pull request first.' })
-          if (data.action === 'release-handoff-version-idea') {
+          if (data.action === 'release-handoff-version-approve') {
+            const existing = await versionReleases.status(product.repository, pr)
+            if (existing) return send(200, { releaseHandoff: existing })
             const plan = await releaseHandoff(product.repository, pr, { action: 'release-handoff-status' })
-            const version = data.version
-            if (plan.status !== 'version-bump' || plan.token !== data.token || typeof version !== 'string' ||
-                !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-zA-Z0-9.-]+)?$/.test(version) ||
-                version.length > 64 || version === plan.version) {
-              return send(409, { error: 'Refresh the release plan and enter a different valid version.' })
-            }
-            const nextIdeaId = await activeStore.change(state => {
-              const existing = state.ideas.find(item => item.releaseFor === idea.id && item.releaseVersion === version && item.lifecycle !== 'stopped')
-              if (existing) return existing.id
-              const id = randomUUID()
-              state.ideas.push({ id, productId, releaseFor: idea.id, releaseVersion: version,
-                title: 'Prepare release ' + version,
-                description: 'Prepare a release for merged change ' + plan.revision + '. Set ' + plan.versionPath +
-                  ' to version ' + version + ' and update existing release metadata or lockfiles as required by the repository. ' +
-                  'Preserve application behavior and do not publish, push tags, or deploy during the build. Review and merge this version change first.',
-                createdAt: new Date().toISOString() })
-              return id
-            })
-            return send(200, { ...await load(), nextIdeaId })
+            const versionRelease = await versionReleases.approve(product.repository, pr, plan, { ...data, ideaId: idea.id, productId: product.id })
+            return send(200, { releaseHandoff: versionRelease })
+          }
+          if (data.action === 'release-handoff-status') {
+            const versionRelease = await versionReleases.status(product.repository, pr)
+            if (versionRelease) return send(200, { releaseHandoff: versionRelease })
           }
           const plan = await releaseHandoff(product.repository, pr, data)
           if (plan.status === 'waiting-merge' && candidate.status === 'passed' && candidate.baseCommit) {

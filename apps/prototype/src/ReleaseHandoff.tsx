@@ -13,6 +13,11 @@ export type Handoff = {
   workflow?: string
   runUrl?: string
   evidence?: string
+  nextVersion?: string
+  nextTag?: string
+  guideUrl?: string
+  releasePr?: string
+  releaseError?: string
   candidateCommit?: string
   mergeBase?: string
   deployApproval?: string
@@ -21,7 +26,10 @@ export type Handoff = {
 const states: Record<string, string> = {
   'waiting-merge': 'Waiting for merge',
   unconfigured: 'No release profile configured',
-  'version-bump': 'Version bump required',
+  'version-bump': 'Release approval required',
+  'release-preparing': 'Preparing the version change',
+  'release-verifying': 'Verifying the release revision',
+  'release-blocked': 'Release paused',
   'approval-required': 'Release approval required',
   requested: 'Release requested',
   'waiting-run': 'Waiting for release workflow',
@@ -58,22 +66,15 @@ const methods = {
   external: 'External release',
 }
 
-function nextPatch(version?: string) {
-  const matches = version?.match(/^(\d+)\.(\d+)\.(\d+)$/)
-  return matches ? matches[1] + '.' + matches[2] + '.' + (BigInt(matches[3]) + 1n) : ''
-}
-
-export default function ReleaseHandoff({ ideaId, pr, busy, request, openIdea }: {
+export default function ReleaseHandoff({ ideaId, pr, busy, request }: {
   ideaId: string
   pr: string
   busy: boolean
-  request: (data: Record<string, unknown>, signal?: AbortSignal) => Promise<{ releaseHandoff?: Handoff; nextIdeaId?: string; deployApproval?: { status: string } } | undefined>
-  openIdea: (id: string) => void
+  request: (data: Record<string, unknown>, signal?: AbortSignal) => Promise<{ releaseHandoff?: Handoff; deployApproval?: { status: string } } | undefined>
 }) {
   const [plan, setPlan] = useState<Handoff>()
   const [loadFailed, setLoadFailed] = useState(false)
   const [confirm, setConfirm] = useState(false)
-  const [version, setVersion] = useState('')
   const [evidence, setEvidence] = useState('')
   async function read(signal?: AbortSignal) {
     const value = await request({ action: 'release-handoff-status', ideaId }, signal)
@@ -88,7 +89,7 @@ export default function ReleaseHandoff({ ideaId, pr, busy, request, openIdea }: 
     void readOnMount(controller.signal)
     return () => controller.abort()
   }, [ideaId, pr])
-  const observing = ['waiting-merge', 'requested', 'waiting-run', 'running', 'waiting-artifact'].includes(plan?.status ?? '')
+  const observing = ['waiting-merge', 'requested', 'waiting-run', 'running', 'waiting-artifact', 'release-preparing', 'release-verifying'].includes(plan?.status ?? '')
   useEffect(() => {
     if (!observing || busy) return
     const controller = new AbortController()
@@ -106,7 +107,6 @@ export default function ReleaseHandoff({ ideaId, pr, busy, request, openIdea }: 
     const data = await request({ action, ideaId, token: plan.token, revision: plan.revision, ...fields })
     setConfirm(false)
     if (data?.releaseHandoff) setPlan(data.releaseHandoff)
-    if (data?.nextIdeaId) openIdea(data.nextIdeaId)
   }
 
   return <section className="studio-stage-section" aria-label="Release handoff">
@@ -125,14 +125,15 @@ export default function ReleaseHandoff({ ideaId, pr, busy, request, openIdea }: 
           }}>Approve deploy</button>
         </> : <p>Open the pull request on GitHub to review its merge status.</p>)}
       {plan.status === 'unconfigured' && <p>Add <code>.forgegentic/release.json</code> to the default branch to define this repository’s release process.</p>}
-      {plan.status === 'version-bump' && <form className="studio-form" onSubmit={event => {
-        event.preventDefault()
-        void act('release-handoff-version-idea', { version: version || nextPatch(plan.version) })
-      }}>
-        <p>Version <code>{plan.version}</code> is already in use. Create and merge a work item for the new version before publishing it.</p>
-        <label>Proposed version<input required value={version || nextPatch(plan.version)} onChange={event => setVersion(event.target.value)} /></label>
-        <div className="actions"><button className="button primary" disabled={busy}>Prepare version change</button></div>
-      </form>}
+      {plan.status === 'version-bump' && (plan.nextVersion ? <>
+        <p>Version <code>{plan.version}</code> is already in use. Studio will prepare <code>{plan.nextTag}</code>,
+          wait for GitHub verification and merge, and publish the release from this work item.</p>
+        <button className="button primary" disabled={busy}
+          onClick={() => void act('release-handoff-version-approve')}>Approve release {plan.nextVersion}</button>
+      </> : <p>This repo uses versioned releases. Follow its release process to update the version before publishing.</p>)}
+      {plan.status === 'release-verifying' && plan.deployApproval &&
+        <p>{mergeStatuses[plan.deployApproval] ?? 'Checking the release PR.'}</p>}
+      {plan.releaseError && <p role="alert">{plan.releaseError}</p>}
       {plan.status === 'approval-required' && (confirm ? <div className="studio-form studio-decision">
         <p>{plan.trigger === 'git_tag' ? 'Create release tag' : 'Dispatch the release workflow using the pinned tag'} <code>{plan.tag}</code> at <code>{plan.revision}</code>.</p>
         <div className="actions">
@@ -154,6 +155,8 @@ export default function ReleaseHandoff({ ideaId, pr, busy, request, openIdea }: 
       {plan.status === 'workflow-succeeded' && <p>The matching workflow passed. This profile has no artifact requirement.</p>}
       {plan.status === 'released' && <p>The expected release evidence is available. Deployment approvals are handled separately.</p>}
       <div className="actions">
+        {plan.guideUrl && <a className="wp-link" href={plan.guideUrl} target="_blank" rel="noreferrer">Open deployment guide</a>}
+        {plan.releasePr && <a className="wp-link" href={plan.releasePr} target="_blank" rel="noreferrer">Open release pull request</a>}
         {plan.runUrl && <a className="wp-link" href={plan.runUrl} target="_blank" rel="noreferrer">Open release workflow</a>}
         {plan.evidence && <a className="wp-link" href={plan.evidence} target="_blank" rel="noreferrer">Open release evidence</a>}
       </div>

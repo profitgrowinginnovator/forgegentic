@@ -23,7 +23,7 @@ type Idea = {
   answers?: string[]; featureId?: string; prototype?: Prototype; candidateFingerprint?: string
 }
 type Workspace = ManagedWorkspace & WorkspaceReleaseState
-type Studio = { deployApproval?: { status: string }; releaseHandoff?: Handoff; nextIdeaId?: string; candidateError?: string; verifier?: Verifier; verifierProfiles?: Record<string, Verifier>; repositories: string[]; products: Workspace[]; ideas: Idea[]; selectedProductId?: string; docker: boolean; candidateBuild?: boolean; candidate?: Candidate; githubSetup?: boolean; githubAuthenticated?: boolean; codexAuthenticated?: boolean; signIns?: { github?: { status: string; code?: string }; codex?: { status: string; code?: string } } }
+type Studio = { deployApproval?: { status: string }; releaseHandoff?: Handoff; candidateError?: string; verifier?: Verifier; verifierProfiles?: Record<string, Verifier>; repositories: string[]; products: Workspace[]; ideas: Idea[]; selectedProductId?: string; docker: boolean; candidateBuild?: boolean; candidate?: Candidate; githubSetup?: boolean; githubAuthenticated?: boolean; codexAuthenticated?: boolean; signIns?: { github?: { status: string; code?: string }; codex?: { status: string; code?: string } } }
 type Action = Record<string, unknown>
 type View = 'Overview' | 'Features' | 'Work' | 'Releases & environments' | 'Settings'
 const views: View[] = ['Overview', 'Features', 'Work', 'Releases & environments', 'Settings']
@@ -46,8 +46,8 @@ function ideaStatus(idea: Idea) {
   return 'Ready for discovery'
 }
 
-function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, openSettings, openIdea }: {
-  idea: Idea; product: Workspace; busy: boolean; candidateBuild: boolean; verifier?: Verifier; openSettings: () => void; openIdea: (id: string) => void; mutate: Mutation
+function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, openSettings }: {
+  idea: Idea; product: Workspace; busy: boolean; candidateBuild: boolean; verifier?: Verifier; openSettings: () => void; mutate: Mutation
 }) {
   const prototype = idea.prototype
   const setupNeeded = verifier?.status === 'unconfigured' && !candidateBuild
@@ -260,7 +260,7 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
         {stage === 'Deploy' && publishedPr && <>
           <p>Pull request opened on GitHub.</p>
           <a className="wp-link" href={publishedPr} target="_blank" rel="noreferrer">Open pull request <ArrowRight size={15} /></a>
-          <ReleaseHandoff key={publishedPr} ideaId={idea.id} pr={publishedPr} busy={busy} request={mutate} openIdea={openIdea} />
+          <ReleaseHandoff key={publishedPr} ideaId={idea.id} pr={publishedPr} busy={busy} request={mutate} />
         </>}
         {release ? <>
           <p>Linked release {release.version} · <code>{release.revision}</code></p>
@@ -563,7 +563,7 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
         {idea && <button className="wp-link" onClick={() => setIdeaId(undefined)}>← Ideas &amp; work</button>}
         {idea && <StagePanel key={idea.id} idea={idea} product={product} busy={busy} mutate={mutate}
           candidateBuild={Boolean(idea.planned || studio?.candidateBuild || verifierProfile?.status === 'approved')}
-          verifier={verifierProfile} openSettings={() => setView('Settings')} openIdea={setIdeaId} />}
+          verifier={verifierProfile} openSettings={() => setView('Settings')} />}
       </div>
       </>}
     </>}
