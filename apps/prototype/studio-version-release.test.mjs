@@ -17,10 +17,13 @@ const plan = { status: 'version-bump', version: '0.3.4', baseVersion: '0.3.4', n
 test('a Cargo patch changes only the package and its local lock entry', async () => {
   const manifest = await readFile(new URL('../../engine/Cargo.toml', import.meta.url), 'utf8')
   const lock = await readFile(new URL('../../engine/Cargo.lock', import.meta.url), 'utf8')
-  expect(updateReleaseVersion(manifest, { format: 'cargo' }, '0.3.4', '0.3.5'))
-    .toBe(manifest.replace('version = "0.3.4"', 'version = "0.3.5"'))
-  expect(updateReleaseVersion(lock, { format: 'cargo-lock', package: 'forgegentic' }, '0.3.4', '0.3.5'))
-    .toBe(lock.replace('name = "forgegentic"\nversion = "0.3.4"', 'name = "forgegentic"\nversion = "0.3.5"'))
+  const current = /^version = "([^"]+)"$/m.exec(manifest)[1]
+  const [major, minor, patch] = current.split('.')
+  const next = [major, minor, Number(patch) + 1].join('.')
+  expect(updateReleaseVersion(manifest, { format: 'cargo' }, current, next))
+    .toBe(manifest.replace('version = "' + current + '"', 'version = "' + next + '"'))
+  expect(updateReleaseVersion(lock, { format: 'cargo-lock', package: 'forgegentic' }, current, next))
+    .toBe(lock.replace('name = "forgegentic"\nversion = "' + current + '"', 'name = "forgegentic"\nversion = "' + next + '"'))
   expect(updateReleaseVersion('{"version":"1.2.3","dependencies":{"example":"1.2.3"}}', { format: 'json' }, '1.2.3', '1.2.4'))
     .toBe('{"version":"1.2.4","dependencies":{"example":"1.2.3"}}')
   expect(() => updateReleaseVersion(manifest, { format: 'cargo' }, '1.0.0', '1.0.1')).toThrow()
