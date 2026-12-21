@@ -7,7 +7,7 @@ import { promisify } from 'node:util'
 import { managedWorkspaces } from './managed-workspaces.mjs'
 import { candidateFingerprint, studioCandidates } from './studio-candidate.mjs'
 import { studioVerifiers } from './studio-verifiers.mjs'
-import { lifecycleMutation, workspace } from './studio-lifecycle.mjs'
+import { generateInitialPrototype, lifecycleMutation, needsInitialPrototype, workspace } from './studio-lifecycle.mjs'
 import { releaseHandoffActions, studioReleaseHandoff } from './studio-release-handoff.mjs'
 import { releaseActions, runReleaseAction } from './studio-releases.mjs'
 import { discoveryStatus, startDiscovery, stopDiscovery } from './studio-discovery.mjs'
@@ -49,13 +49,22 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
         if (current?.cancellation === idea.cancellation) delete current.cancellation
       })
     }
-    for (const idea of state.ideas.filter(item => item.discovery?.status === 'running')) {
-      if (!await ownDiscovery(state, idea, idea.discovery.runId)) continue
-      const current = await discoveryStatus(stateRoot, idea.discovery)
-      if (current.status !== 'running') {
+    for (const idea of state.ideas) {
+      if (!state.products.some(product => product.id === idea.productId && !product.archivedAt)) continue
+      const discovery = idea.discovery
+      if (discovery?.status === 'running') {
+        if (!await ownDiscovery(state, idea, discovery.runId)) continue
+        const current = await discoveryStatus(stateRoot, discovery)
+        if (current.status === 'running') continue
         await (await scope(state, idea.productId)).change(data => {
           const saved = data.ideas.find(item => item.id === idea.id)
-          if (saved?.discovery?.runId === current.runId && saved.discovery.status === 'running') saved.discovery = current
+          if (saved?.discovery?.runId !== current.runId || saved.discovery.status !== 'running') return
+          saved.discovery = current
+          generateInitialPrototype(data, saved)
+        })
+      } else if (needsInitialPrototype(idea)) {
+        await (await scope(state, idea.productId)).change(data => {
+          generateInitialPrototype(data, data.ideas.find(item => item.id === idea.id))
         })
       }
     }
@@ -347,6 +356,7 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
               delete idea.prototype
             }
             idea.answers = answers
+            generateInitialPrototype(state, idea)
           })
         }
         return send(200, { ...await load(), selectedProductId, candidate, candidateError })

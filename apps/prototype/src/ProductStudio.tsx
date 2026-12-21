@@ -1,6 +1,6 @@
 import ReleaseHandoff, { type Handoff } from './ReleaseHandoff'
 import VerifierSettings, { type Verifier } from './VerifierSettings'
-import { useContext, useEffect, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ArrowRight, Check, ChevronRight, Circle, Clock3, GitBranch, Plus, RotateCcw, Square } from 'lucide-react'
 import { StudioNavigation, workspaceUrl } from './studio-navigation'
@@ -65,6 +65,11 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
   const buildApproved = !prototype?.invalid && !stopped && prototype?.decision?.status === 'approved'
   const active = discovery?.status === 'running'
   const [selection, setSelection] = useState<Stage>()
+  const lastPrototype = useRef(prototype?.digest)
+  useEffect(() => {
+    if (prototype?.digest && lastPrototype.current !== prototype.digest && selection === 'Discover') setSelection('Prototype')
+    lastPrototype.current = prototype?.digest
+  }, [prototype?.digest, selection])
   const release = product.releases?.filter(item => item.ideaIds?.includes(idea.id)).at(-1)
   const test = release && product.test?.releaseId === release.id ? product.test : undefined
   const deployed = release && product.environment?.current?.releaseId === release.id
@@ -185,18 +190,12 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
                 {busy ? 'Saving answers…' : 'Save answers and continue'} <ArrowRight size={15} />
               </button>}
           </form>}
-          {!stopped && discoveryReady && draft?.runId !== runId &&
-            <button className="button primary" disabled={busy} onClick={() => setSelection('Prototype')}>
-              Continue to prototype <ArrowRight size={15} />
-            </button>}
+
         </>}
       </div>}
       {stage === 'Prototype' && <div className="studio-stage-section">
         <h3>Prototype</h3>
-        {!prototype && <p>Generate a clickable walkthrough from the independently accepted discovery and saved answers.</p>}
-        {!stopped && !prototype &&
-          <button className="button primary" disabled={busy || !discoveryReady}
-            onClick={() => void generatePrototype()}>Generate prototype</button>}
+        {!prototype && <p>{discoveryReady ? 'Preparing the prototype…' : 'The prototype is generated after discovery and any required answers.'}</p>}
         {!stopped && prototype?.decision?.status === 'changes-requested' && <form className="studio-form studio-decision" onSubmit={event => {
           event.preventDefault()
           const text = revisionDraft?.digest === prototype.digest ? revisionDraft.text : prototype.steps.join('\n')

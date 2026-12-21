@@ -185,3 +185,18 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.attachment-preview-files {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.attachment-preview-files li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
