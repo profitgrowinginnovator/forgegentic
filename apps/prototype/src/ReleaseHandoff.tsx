@@ -158,7 +158,7 @@ export default function ReleaseHandoff({ ideaId, pr, busy, request }: {
       {plan.status === 'requested' && <p>Refresh to check whether GitHub has received the request and started the workflow.</p>}
       {plan.status === 'failed' && <p>Inspect the workflow run on GitHub before retrying it.</p>}
       {plan.status === 'workflow-succeeded' && <p>The matching workflow passed. This profile has no artifact requirement.</p>}
-      {plan.status === 'released' && <p>The expected release evidence is available. Deployment approvals are handled separately.</p>}
+      {plan.status === 'released' && <p>The verified release is available.</p>}
       <div className="actions">
         {plan.guideUrl && <a className="wp-link" href={plan.guideUrl} target="_blank" rel="noreferrer">Open deployment guide</a>}
         {plan.releasePr && <a className="wp-link" href={plan.releasePr} target="_blank" rel="noreferrer">Open release pull request</a>}

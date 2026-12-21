@@ -157,6 +157,10 @@ export function studioVersionReleases(root, engine, handoff, remainsActive, depe
     active.add(key)
     try {
       const operation = await read(key)
+      if (operation?.status === 'released') {
+        await dependencies.onPublished?.(operation, projection(operation))
+        return
+      }
       if (!operation || published.has(operation.status)) return
       try {
         if (!await remainsActive(operation)) throw new Error('The original work item or workspace is no longer active.')
@@ -201,6 +205,7 @@ export function studioVersionReleases(root, engine, handoff, remainsActive, depe
           ? 'Version preparation could not complete. Review the GitHub release pull request and local repository access.' : message
       }
       await save(key, operation)
+      if (operation.status === 'released') await dependencies.onPublished?.(operation, projection(operation))
     } finally { active.delete(key) }
   }
 

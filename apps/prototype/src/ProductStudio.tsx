@@ -15,6 +15,7 @@ type DiscoveryResult = {
   requirements: string[]; assumptions: string[]; questions: string[]; acceptance: string[]
 }
 type Idea = {
+  localDeployment?: { status: 'installing' | 'restarting' | 'checking' | 'implemented' | 'rolling-back' | 'rolled-back' | 'failed'; version: string; error?: string }
   files?: string[]
   planned?: boolean
   latest?: Candidate
@@ -24,7 +25,7 @@ type Idea = {
   answers?: string[]; featureId?: string; prototype?: Prototype; candidateFingerprint?: string
 }
 type Workspace = ManagedWorkspace & WorkspaceReleaseState
-type Studio = { deployApproval?: { status: string }; releaseHandoff?: Handoff; candidateError?: string; verifier?: Verifier; verifierProfiles?: Record<string, Verifier>; repositories: string[]; products: Workspace[]; ideas: Idea[]; selectedProductId?: string; docker: boolean; candidateBuild?: boolean; candidate?: Candidate; githubSetup?: boolean; githubAuthenticated?: boolean; codexAuthenticated?: boolean; signIns?: { github?: { status: string; code?: string }; codex?: { status: string; code?: string } } }
+type Studio = { localUpgrade?: boolean; deployApproval?: { status: string }; releaseHandoff?: Handoff; candidateError?: string; verifier?: Verifier; verifierProfiles?: Record<string, Verifier>; repositories: string[]; products: Workspace[]; ideas: Idea[]; selectedProductId?: string; docker: boolean; candidateBuild?: boolean; candidate?: Candidate; githubSetup?: boolean; githubAuthenticated?: boolean; codexAuthenticated?: boolean; signIns?: { github?: { status: string; code?: string }; codex?: { status: string; code?: string } } }
 type Action = Record<string, unknown>
 type View = 'Overview' | 'Features' | 'Work' | 'Releases & environments' | 'Settings'
 const views: View[] = ['Overview', 'Features', 'Work', 'Releases & environments', 'Settings']
@@ -35,6 +36,7 @@ type Mutation = (action: Action, signal?: AbortSignal) => Promise<Studio | undef
 type Stage = typeof stages[number]
 
 function ideaStatus(idea: Idea) {
+  if (idea.localDeployment?.status === 'implemented') return 'Implemented'
   if (idea.prototype?.invalid) return 'Preview changed'
   if (idea.lifecycle === 'stopped') return 'Stopped'
   if (idea.lifecycle === 'rework') return 'Rework'
@@ -88,11 +90,18 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
   const candidateStageReached = Boolean(currentCandidate && currentCandidate.status !== 'idle' || idea.latest)
   const deployEnabled = Boolean(publishedPr || deployedBefore || (!candidateStageReached || releaseMatchesCandidate) && release?.approval?.status === 'approved' ||
     release && product.environment?.operation?.releaseId === release.id)
+  const localDeployment = idea.localDeployment
+  const operatingLocally = localDeployment?.status === 'checking' || localDeployment?.status === 'implemented'
+  const wasOperatingLocally = useRef(false)
+  useEffect(() => {
+    if (operatingLocally !== wasOperatingLocally.current) setSelection(operatingLocally ? 'Operate' : 'Deploy')
+    wasOperatingLocally.current = operatingLocally
+  }, [operatingLocally])
   const unlocked: Partial<Record<Stage, boolean>> = {
-    Verify: verifyEnabled, Review: reviewEnabled, Deploy: deployEnabled, Operate: deployedBefore,
+    Verify: verifyEnabled, Review: reviewEnabled, Deploy: deployEnabled, Operate: deployedBefore || operatingLocally,
     Maintain: false, Evolve: false,
   }
-  const requestedStage = selection ?? (deployed || publishedPr ? 'Deploy' : readyForReview ? 'Review' : release ? 'Verify' : buildApproved ? 'Build' : prototype ? 'Prototype' : discovery ? 'Discover' : 'Idea')
+  const requestedStage = selection ?? (operatingLocally ? 'Operate' : deployed || publishedPr ? 'Deploy' : readyForReview ? 'Review' : release ? 'Verify' : buildApproved ? 'Build' : prototype ? 'Prototype' : discovery ? 'Discover' : 'Idea')
   const stage = unlocked[requestedStage] === false ? developing || !verifyEnabled ? 'Build' : 'Verify' : requestedStage
   const [change, setChange] = useState<'stop' | 'rework'>()
   const [reason, setReason] = useState('')
@@ -134,7 +143,7 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
         const complete = item === 'Idea' || item === 'Discover' && discovery?.status === 'passed' || item === 'Prototype' && prototype?.decision?.status === 'approved'
           || item === 'Build' && Boolean(release || currentCandidate?.phase === 'verifying' || ['passed', 'integrated'].includes(currentCandidate?.status ?? ''))
           || item === 'Verify' && Boolean(release?.verification || ['passed', 'integrated'].includes(currentCandidate?.status ?? ''))
-          || item === 'Review' && release?.approval?.status === 'approved' || item === 'Deploy' && deployed
+          || item === 'Review' && release?.approval?.status === 'approved' || item === 'Deploy' && (deployed || operatingLocally)
         const running = item === 'Discover' && active || item === 'Build' && developing ||
           item === 'Verify' && candidateRunning && currentCandidate?.phase === 'verifying'
         const Icon = running ? Clock3 : complete ? Check : Circle
@@ -259,6 +268,9 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
           onVerifying={() => { if (stage === 'Build') setSelection('Verify') }} />
       </div>
       {(stage === 'Deploy' || release && ['Build', 'Verify', 'Review'].includes(stage)) && <div className="studio-stage-section"><h3>{stage}</h3>
+        {stage === 'Deploy' && localDeployment && <p role="status">
+          {localDeployment.error ?? ({ installing: 'Installing Studio', restarting: 'Restarting Studio', 'rolling-back': 'Restoring the previous Studio' } as Record<string, string>)[localDeployment.status]} · v{localDeployment.version}
+        </p>}
         {stage === 'Deploy' && publishedPr && <>
           <p>Pull request opened on GitHub.</p>
           <a className="wp-link" href={publishedPr} target="_blank" rel="noreferrer">Open pull request <ArrowRight size={15} /></a>
@@ -270,11 +282,11 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
           {stage === 'Review' && <p>Deployment review · {release.approval?.status ?? 'Awaiting review'}</p>}
           {stage === 'Deploy' && <p>{deployed ? 'Running in Local candidate.' : 'This release is not running.'}</p>}
           {stage === 'Verify' && test?.url && <a className="wp-link" href={test.url} target="_blank" rel="noopener noreferrer">Open test build <ArrowRight size={15} /></a>}
-        </> : <p>No release artifact is linked to this work item.</p>}
+        </> : !localDeployment && <p>No release artifact is linked to this work item.</p>}
         <a className="wp-link" href={workspaceUrl(idea.productId) + '&view=Releases'}>Open test environments and releases <ArrowRight size={15} /></a>
       </div>}
       {stage === 'Operate' && <div className="studio-stage-section">
-        <h3>Operate</h3><p>{deployed ? 'This release is running in Local candidate.' : 'This release was previously deployed.'}</p>
+        <h3>Operate</h3>{operatingLocally ? <p role="status">Studio v{localDeployment.version} · {localDeployment.status === 'implemented' ? 'Smoke test passed. Idea implemented.' : 'Running the workspace smoke test.'}</p> : <p>{deployed ? 'This release is running in Local candidate.' : 'This release was previously deployed.'}</p>}
         <a className="wp-link" href={workspaceUrl(idea.productId) + '&view=Releases'}>Open environments <ArrowRight size={15} /></a>
       </div>}
       {!!idea.history?.length && <details className="studio-history"><summary>Idea history ({idea.history.length})</summary>
@@ -339,6 +351,7 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
   useEffect(() => {
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout>
+    let watchLocalDeployment = false
     async function load() {
       let shouldPoll = false
       try {
@@ -349,17 +362,19 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
         }
         const data: Studio = await response.json()
         setStudio(data)
+        setError('')
+        watchLocalDeployment = Boolean(data.localUpgrade && view === 'Work' && ideaId)
         updateNavigation?.(data.products)
         shouldPoll = data.ideas.some(item => isCandidateRunning(item.latest) || item.discovery?.status === 'running') ||
           Object.values(data.signIns ?? {}).some(session => session.status === 'pending')
       } catch (error) {
         if (!controller.signal.aborted) setError(error instanceof Error ? error.message : 'Workspace service is unavailable.')
       }
-      if (shouldPoll && !controller.signal.aborted) timer = setTimeout(load, 1500)
+      if ((shouldPoll || watchLocalDeployment) && !controller.signal.aborted) timer = setTimeout(load, 1500)
     }
     void load()
     return () => { controller.abort(); clearTimeout(timer) }
-  }, [updateNavigation, busy, setupRefresh])
+  }, [updateNavigation, busy, setupRefresh, view, ideaId])
 
   async function mutate(action: Action, signal?: AbortSignal) {
     if (!signal) { setBusy(true); setError('') }
@@ -571,19 +586,19 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
               <label>Search <input type="search" placeholder="Title or feature" value={search} onChange={event => setSearch(event.target.value)} /></label>
               <label>Stage <select value={stageFilter} onChange={event => setStageFilter(event.target.value)}>
                 <option value="">All stages</option>
-                {['Idea','Discovery','Prototype','Build','Verify','Decision needed','Review','Deploy','Released','Stopped'].map(stage => <option key={stage}>{stage}</option>)}
+                {['Idea','Discovery','Prototype','Build','Verify','Decision needed','Review','Deploy','Operate','Released','Stopped'].map(stage => <option key={stage}>{stage}</option>)}
               </select></label>
             </div>
             <div className="portfolio-scroll"><table className="portfolio-table">
               <thead><tr><th>Idea</th><th>Feature</th><th>Stage</th><th>Latest update</th></tr></thead>
               <tbody>{ideas.map(item => {
                 const name = features.find(feature => feature.id === item.featureId)?.name ?? '—'
-                const stage = item.lifecycle === 'stopped' ? 'Stopped' : current?.ideaIds?.includes(item.id) ? 'Released'
+                const stage = item.lifecycle === 'stopped' ? 'Stopped' : ['checking', 'implemented'].includes(item.localDeployment?.status ?? '') ? 'Operate' : current?.ideaIds?.includes(item.id) ? 'Released'
                   : item.latest?.pr ? 'Deploy' : item.latest?.status === 'blocked' ? 'Decision needed' : ['passed','integrated'].includes(item.latest?.status ?? '') ? 'Review' : item.latest?.phase === 'verifying' ? 'Verify'
                   : item.latest && item.latest.status !== 'idle' ? 'Build' : item.prototype ? 'Prototype' : item.discovery ? 'Discovery' : 'Idea'
                 if ((stageFilter && stageFilter !== stage) || !(item.title + ' ' + name).toLowerCase().includes(search.trim().toLowerCase())) return null
                 return <tr key={item.id}><td><button className="wp-link" onClick={() => setIdeaId(item.id)}>{item.title}</button></td>
-                  <td>{name}</td><td>{stage}</td><td>{stage === 'Review' ? 'Ready for review' : stage === 'Deploy' ? 'Draft PR published' : item.latest?.status || ideaStatus(item)}</td></tr>
+                  <td>{name}</td><td>{stage}</td><td>{stage === 'Operate' ? ideaStatus(item) : stage === 'Review' ? 'Ready for review' : stage === 'Deploy' ? 'Draft PR published' : item.latest?.status || ideaStatus(item)}</td></tr>
               })}</tbody>
             </table><p className="wp-empty">{ideas.length ? 'No matches. Try another search or stage.' : 'Submit your first idea to start discovery.'}</p></div>
           </section>

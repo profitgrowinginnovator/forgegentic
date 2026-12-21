@@ -18,7 +18,7 @@ async function mergeHasApprovedBase(record, revision) {
   return JSON.parse(stdout).parents?.[0]?.sha === record.target.baseCommit
 }
 
-export function studioApprovedReleases(root, handoff, merges, versions, remainsActive, verifyBase = mergeHasApprovedBase) {
+export function studioApprovedReleases(root, handoff, merges, versions, remainsActive, verifyBase = mergeHasApprovedBase, onPublished) {
   const directory = join(root, 'approved-releases')
   const running = new Set()
   const file = key => join(directory, key + '.json')
@@ -45,6 +45,10 @@ export function studioApprovedReleases(root, handoff, merges, versions, remainsA
     running.add(key)
     try {
       const record = await read(key)
+      if (record?.status === 'released') {
+        await onPublished?.(record.target, summary(record))
+        return
+      }
       if (!record || terminal.has(record.status)) return
       try {
         if (!await remainsActive(record)) throw new Error('The approved idea or workspace is no longer active.')
@@ -96,6 +100,7 @@ export function studioApprovedReleases(root, handoff, merges, versions, remainsA
         record.error = error.code ? 'GitHub could not verify the approved release. Inspect the pull request and release status.' : error.message
       }
       await save(key, record)
+      if (record.status === 'released') await onPublished?.(record.target, summary(record))
     } finally { running.delete(key) }
   }
   async function reconcile() {

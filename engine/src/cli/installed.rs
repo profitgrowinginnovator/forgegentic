@@ -56,6 +56,31 @@ pub(super) fn run(port: u16) -> Result<()> {
             .join("forgegentic")
     };
     let installed = state_home.join("installed");
+    if env::var_os("FORGEGENTIC_LOCAL_RESTART_TOKEN").is_none() {
+        let upgrades = installed.join("studio/local-upgrades");
+        if let Ok(pointer) = fs::read_to_string(upgrades.join("current.json"))
+            && let Ok(path) = serde_json::from_str::<PathBuf>(&pointer)
+            && let Ok(target) = path.canonicalize()
+            && let Ok(upgrades) = upgrades.canonicalize()
+            && target.starts_with(upgrades)
+            && target != engine
+        {
+            let mut updated = Command::new(target);
+            updated
+                .args(["studio", "--port", &port.to_string()])
+                .env_remove("FORGEGENTIC_STUDIO_RUNTIME");
+            #[cfg(unix)]
+            return Err(updated.exec().into());
+            #[cfg(windows)]
+            {
+                let status = updated
+                    .status()
+                    .context("Could not start updated Studio.")?;
+                ensure!(status.success(), "Studio exited with {status}.");
+                return Ok(());
+            }
+        }
+    }
     let runtime = if let Some(path) = env::var_os("FORGEGENTIC_STUDIO_RUNTIME") {
         expand_home(Path::new(&path))?
     } else if has_bundle() {

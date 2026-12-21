@@ -24,7 +24,7 @@ const lifecycleActions = ['archive-workspace', 'restore-workspace', 'delete-work
 const candidateActions = ['candidate-exception', 'candidate-pause', 'candidate-resume', 'candidate-cancel', 'candidate-start', 'candidate-status', 'candidate-review', 'candidate-content', 'candidate-rework', 'candidate-publish']
 const verifierActions = ['verifier-suggest', 'verifier-approve', 'verifier-auto', 'verifier-status']
 
-export function studioBridge({ repositories, stateRoot, engine, docker, store, hosted = false, checkout, enableGitHubSetup = false, releasePolicies = JSON.parse(process.env.FORGEGENTIC_RELEASE_POLICIES ?? "{}") }) {
+export function studioBridge({ repositories, stateRoot, engine, localUpgrade, docker, store, hosted = false, checkout, enableGitHubSetup = false, releasePolicies = JSON.parse(process.env.FORGEGENTIC_RELEASE_POLICIES ?? "{}") }) {
   const managed = !hosted && enableGitHubSetup ? managedWorkspaces({ root: stateRoot, engine, local: store }) : undefined
   const verifiers = managed && studioVerifiers(stateRoot, engine)
   const releaseHandoff = managed && studioReleaseHandoff(stateRoot)
@@ -49,9 +49,14 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
     return candidate.status === 'passed' && candidate.pr === operation.pr &&
       (!operation.commit || candidate.commit === operation.commit)
   }
-  const versionReleases = managed && studioVersionReleases(stateRoot, engine, releaseHandoff, releaseActive)
+  async function onPublished(target, plan) {
+    if (localUpgrade && plan.status === 'released' && await releaseActive(target)) {
+      await localUpgrade.consider(target.repository, { id: target.ideaId, productId: target.productId }, plan)
+    }
+  }
+  const versionReleases = managed && studioVersionReleases(stateRoot, engine, releaseHandoff, releaseActive, { onPublished })
   const approvedReleases = managed && studioApprovedReleases(stateRoot, releaseHandoff, deployApprovals, versionReleases,
-    record => releaseActive({ ...record.target, pr: record.target.pr }))
+    record => releaseActive(record.target), undefined, onPublished)
   const scope = (state, productId) => managed ? managed.scope(state, productId) : store
   async function ownDiscovery(state, idea, runId) {
     const repository = state.products.find(product => product.id === idea.productId)?.repository
@@ -99,6 +104,9 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
     delete history.bindings
     for (const idea of history.ideas) {
       const product = history.products.find(item => item.id === idea.productId)
+      delete idea.localDeployment
+      const deployment = await localUpgrade?.receipt(idea.id)
+      if (deployment?.productId === idea.productId && idea.lifecycle !== 'stopped') idea.localDeployment = deployment
       if (idea.prototype?.artifact || idea.prototype?.test?.digest) {
         try { validateDraft(idea.id, idea.prototype) }
         catch {
@@ -129,7 +137,7 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
         product.localRelease = { buildEnabled: true }
       }
     }
-    return { repositories, docker, ...history, ...await managed?.authentication(), verifierProfiles, candidateBuild: Boolean(candidates?.enabled) }
+    return { repositories, docker, ...history, localUpgrade: Boolean(localUpgrade), ...await managed?.authentication(), verifierProfiles, candidateBuild: Boolean(candidates?.enabled) }
   }
 
   function install(server) {
@@ -223,11 +231,15 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
             const versionRelease = await versionReleases.approve(product.repository, pr, plan, { ...data, ideaId: idea.id, productId: product.id })
             return send(200, { releaseHandoff: versionRelease })
           }
+          async function sendHandoff(plan, approved = false) {
+            const localDeployment = approved ? await localUpgrade?.consider(product.repository, idea, plan) : undefined
+            return send(200, { releaseHandoff: { ...plan, localDeployment } })
+          }
           if (data.action === 'release-handoff-status') {
             const versionRelease = await versionReleases.status(product.repository, pr)
-            if (versionRelease) return send(200, { releaseHandoff: versionRelease })
+            if (versionRelease) return sendHandoff(versionRelease, true)
             const approvedRelease = await approvedReleases.status(product.repository, pr)
-            if (approvedRelease) return send(200, { releaseHandoff: approvedRelease })
+            if (approvedRelease) return sendHandoff(approvedRelease, true)
           }
           const plan = await releaseHandoff(product.repository, pr, data)
           if (plan.status === 'waiting-merge' && candidate.status === 'passed' && candidate.baseCommit) {
