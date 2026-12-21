@@ -8,8 +8,11 @@ import { promisify } from 'node:util'
 import { managedWorkspaces } from './managed-workspaces.mjs'
 import { candidateFingerprint, studioCandidates } from './studio-candidate.mjs'
 import { studioVerifiers } from './studio-verifiers.mjs'
-import { lifecycleMutation, workspace } from './studio-lifecycle.mjs'
-import { releaseHandoffActions, studioReleaseHandoff } from './studio-release-handoff.mjs'
+import { generateInitialPrototype, lifecycleMutation, needsInitialPrototype, workspace } from './studio-lifecycle.mjs'
+import { studioApprovedReleases } from './studio-approved-release.mjs'
+import { studioVersionReleases } from './studio-version-release.mjs'
+import { studioDeployApprovals } from './studio-deploy-approval.mjs'
+import { releaseHandoffActions, releaseIntent, studioReleaseHandoff } from './studio-release-handoff.mjs'
 import { releaseActions, runReleaseAction } from './studio-releases.mjs'
 import { discoveryStatus, startDiscovery, stopDiscovery } from './studio-discovery.mjs'
 
@@ -21,12 +24,39 @@ const lifecycleActions = ['archive-workspace', 'restore-workspace', 'delete-work
 const candidateActions = ['candidate-exception', 'candidate-pause', 'candidate-resume', 'candidate-cancel', 'candidate-start', 'candidate-status', 'candidate-review', 'candidate-content', 'candidate-rework', 'candidate-publish']
 const verifierActions = ['verifier-suggest', 'verifier-approve', 'verifier-auto', 'verifier-status']
 
-export function studioBridge({ repositories, stateRoot, engine, docker, store, hosted = false, checkout, enableGitHubSetup = false, releasePolicies = JSON.parse(process.env.FORGEGENTIC_RELEASE_POLICIES ?? "{}") }) {
+export function studioBridge({ repositories, stateRoot, engine, localUpgrade, docker, store, hosted = false, checkout, enableGitHubSetup = false, releasePolicies = JSON.parse(process.env.FORGEGENTIC_RELEASE_POLICIES ?? "{}") }) {
   const managed = !hosted && enableGitHubSetup ? managedWorkspaces({ root: stateRoot, engine, local: store }) : undefined
   const verifiers = managed && studioVerifiers(stateRoot, engine)
   const releaseHandoff = managed && studioReleaseHandoff(stateRoot)
   const candidates = managed && studioCandidates(stateRoot, engine, process.env.FORGEGENTIC_WORKSPACE_VERIFIERS ?? '{}', verifiers)
   const read = () => managed ? managed.read() : store.read()
+  const deployApprovals = managed && studioDeployApprovals(stateRoot, undefined, async target => {
+    const state = await read()
+    const product = state.products.find(item => item.id === target.productId && item.repository === target.repository && !item.archivedAt)
+    const idea = state.ideas.find(item => item.id === target.ideaId && item.productId === target.productId)
+    if (!product || !idea || idea.lifecycle === 'stopped' || idea.prototype?.decision?.status !== 'approved' ||
+        !state.bindings?.some(binding => binding.repository === target.repository)) return false
+    const candidate = await candidates.handle('candidate-status', product, idea, {})
+    return candidate.status === 'passed' && candidate.commit === target.commit && candidate.pr === target.pr
+  })
+  const releaseActive = async operation => {
+    const state = await read()
+    const product = state.products.find(item => item.id === operation.productId && item.repository === operation.repository && !item.archivedAt)
+    const idea = state.ideas.find(item => item.id === operation.ideaId && item.productId === operation.productId)
+    if (!product || !idea || idea.lifecycle === 'stopped' || idea.prototype?.decision?.status !== 'approved' ||
+        !state.bindings?.some(binding => binding.repository === operation.repository)) return false
+    const candidate = await candidates.handle('candidate-status', product, idea, {})
+    return candidate.status === 'passed' && candidate.pr === operation.pr &&
+      (!operation.commit || candidate.commit === operation.commit)
+  }
+  async function onPublished(target, plan) {
+    if (localUpgrade && plan.status === 'released' && await releaseActive(target)) {
+      await localUpgrade.consider(target.repository, { id: target.ideaId, productId: target.productId }, plan)
+    }
+  }
+  const versionReleases = managed && studioVersionReleases(stateRoot, engine, releaseHandoff, releaseActive, { onPublished })
+  const approvedReleases = managed && studioApprovedReleases(stateRoot, releaseHandoff, deployApprovals, versionReleases,
+    record => releaseActive(record.target), undefined, onPublished)
   const scope = (state, productId) => managed ? managed.scope(state, productId) : store
   async function ownDiscovery(state, idea, runId) {
     const repository = state.products.find(product => product.id === idea.productId)?.repository
@@ -50,13 +80,22 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
         if (current?.cancellation === idea.cancellation) delete current.cancellation
       })
     }
-    for (const idea of state.ideas.filter(item => item.discovery?.status === 'running')) {
-      if (!await ownDiscovery(state, idea, idea.discovery.runId)) continue
-      const current = await discoveryStatus(stateRoot, idea.discovery)
-      if (current.status !== 'running') {
+    for (const idea of state.ideas) {
+      if (!state.products.some(product => product.id === idea.productId && !product.archivedAt)) continue
+      const discovery = idea.discovery
+      if (discovery?.status === 'running') {
+        if (!await ownDiscovery(state, idea, discovery.runId)) continue
+        const current = await discoveryStatus(stateRoot, discovery)
+        if (current.status === 'running') continue
         await (await scope(state, idea.productId)).change(data => {
           const saved = data.ideas.find(item => item.id === idea.id)
-          if (saved?.discovery?.runId === current.runId && saved.discovery.status === 'running') saved.discovery = current
+          if (saved?.discovery?.runId !== current.runId || saved.discovery.status !== 'running') return
+          saved.discovery = current
+          generateInitialPrototype(data, saved)
+        })
+      } else if (needsInitialPrototype(idea)) {
+        await (await scope(state, idea.productId)).change(data => {
+          generateInitialPrototype(data, data.ideas.find(item => item.id === idea.id))
         })
       }
     }
@@ -65,6 +104,9 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
     delete history.bindings
     for (const idea of history.ideas) {
       const product = history.products.find(item => item.id === idea.productId)
+      delete idea.localDeployment
+      const deployment = await localUpgrade?.receipt(idea.id)
+      if (deployment?.productId === idea.productId && idea.lifecycle !== 'stopped') idea.localDeployment = deployment
       if (idea.prototype?.artifact || idea.prototype?.test?.digest) {
         try { validateDraft(idea.id, idea.prototype) }
         catch {
@@ -95,7 +137,7 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
         product.localRelease = { buildEnabled: true }
       }
     }
-    return { repositories, docker, ...history, ...await managed?.authentication(), verifierProfiles, candidateBuild: Boolean(candidates?.enabled) }
+    return { repositories, docker, ...history, localUpgrade: Boolean(localUpgrade), ...await managed?.authentication(), verifierProfiles, candidateBuild: Boolean(candidates?.enabled) }
   }
 
   function install(server) {
@@ -126,7 +168,7 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
         let data
         try { data = JSON.parse(body) } catch { return send(400, { error: 'Invalid studio request.' }) }
         if (uploading && data?.action !== 'submit-idea') return send(400, {})
-        if (!data || !['connect-account', 'github-workspace', 'register', 'submit-idea', 'discover', 'answer', 'stop', 'rework', ...candidateActions, ...verifierActions, ...lifecycleActions, ...releaseActions, ...releaseHandoffActions, 'release-handoff-version-idea'].includes(data.action)) {
+        if (!data || !['connect-account', 'github-workspace', 'register', 'submit-idea', 'discover', 'answer', 'stop', 'rework', ...candidateActions, ...verifierActions, ...lifecycleActions, ...releaseActions, ...releaseHandoffActions, 'release-handoff-version-approve', 'candidate-deploy-approve'].includes(data.action)) {
           return send(400, { error: 'Unknown studio action.' })
         }
         if (hosted && ['discover', 'stop', 'rework'].includes(data.action)) {
@@ -153,37 +195,61 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
           const verifier = await verifiers.handle(data.action, product.repository, data)
           return send(200, { ...await load(), verifier })
         }
-        if (releaseHandoffActions.includes(data.action) || data.action === 'release-handoff-version-idea') {
+        if (data.action === 'candidate-deploy-approve') {
+          const idea = snapshot?.ideas.find(item => item.id === data.ideaId)
+          const product = snapshot?.products.find(item => item.id === idea?.productId && !item.archivedAt)
+          if (!deployApprovals || !bound(product) || !idea || idea.lifecycle === 'stopped') {
+            return send(403, { error: 'Deploy approval requires an active locally connected GitHub workspace.' })
+          }
+          let candidate = await candidates.handle('candidate-status', product, idea, {})
+          if (candidate.status !== 'passed' || candidate.commit !== data.commit || !candidate.baseCommit) {
+            return send(409, { error: 'Review the current verified candidate before approving deploy.' })
+          }
+          const intent = await releaseIntent(product.repository, candidate)
+          if (data.releaseToken !== intent.token) return send(409, { error: 'The deploy plan changed. Review the candidate again.' })
+          if (!candidate.pr) {
+            candidate = await candidates.handle('candidate-publish', product, idea, { commit: data.commit, approvalKey: data.approvalKey })
+          }
+          const target = { ...await deployApprovals.target(product.repository, candidate), ideaId: idea.id, productId: product.id }
+          if (intent.mode !== 'merge') await approvedReleases.approve(target, intent)
+          const deployApproval = await deployApprovals.approve(target)
+          return send(200, { ...await load(), candidate, deployApproval })
+        }
+        if (releaseHandoffActions.includes(data.action) || data.action === 'release-handoff-version-approve') {
           const idea = snapshot?.ideas.find(item => item.id === data.ideaId)
           const product = snapshot?.products.find(item => item.id === idea?.productId && !item.archivedAt)
           if (!releaseHandoff || !bound(product) || !idea || idea.lifecycle === 'stopped') {
             return send(403, { error: 'Release handoff requires an active locally connected GitHub workspace.' })
           }
-          const { pr } = await candidates.handle('candidate-status', product, idea, {})
+          const candidate = await candidates.handle('candidate-status', product, idea, {})
+          const { pr } = candidate
           if (!pr) return send(409, { error: 'Publish the verified draft pull request first.' })
-          if (data.action === 'release-handoff-version-idea') {
+          if (data.action === 'release-handoff-version-approve') {
+            const existing = await versionReleases.status(product.repository, pr)
+            if (existing) return send(200, { releaseHandoff: existing })
             const plan = await releaseHandoff(product.repository, pr, { action: 'release-handoff-status' })
-            const version = data.version
-            if (plan.status !== 'version-bump' || plan.token !== data.token || typeof version !== 'string' ||
-                !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-zA-Z0-9.-]+)?$/.test(version) ||
-                version.length > 64 || version === plan.version) {
-              return send(409, { error: 'Refresh the release plan and enter a different valid version.' })
-            }
-            const nextIdeaId = await activeStore.change(state => {
-              const existing = state.ideas.find(item => item.releaseFor === idea.id && item.releaseVersion === version && item.lifecycle !== 'stopped')
-              if (existing) return existing.id
-              const id = randomUUID()
-              state.ideas.push({ id, productId, releaseFor: idea.id, releaseVersion: version,
-                title: 'Prepare release ' + version,
-                description: 'Prepare a release for merged change ' + plan.revision + '. Set ' + plan.versionPath +
-                  ' to version ' + version + ' and update existing release metadata or lockfiles as required by the repository. ' +
-                  'Preserve application behavior and do not publish, push tags, or deploy during the build. Review and merge this version change first.',
-                createdAt: new Date().toISOString() })
-              return id
-            })
-            return send(200, { ...await load(), nextIdeaId })
+            const versionRelease = await versionReleases.approve(product.repository, pr, plan, { ...data, ideaId: idea.id, productId: product.id })
+            return send(200, { releaseHandoff: versionRelease })
           }
-          return send(200, { releaseHandoff: await releaseHandoff(product.repository, pr, data) })
+          async function sendHandoff(plan, approved = false) {
+            const localDeployment = approved ? await localUpgrade?.consider(product.repository, idea, plan) : undefined
+            return send(200, { releaseHandoff: { ...plan, localDeployment } })
+          }
+          if (data.action === 'release-handoff-status') {
+            const versionRelease = await versionReleases.status(product.repository, pr)
+            if (versionRelease) return sendHandoff(versionRelease, true)
+            const approvedRelease = await approvedReleases.status(product.repository, pr)
+            if (approvedRelease) return sendHandoff(approvedRelease, true)
+          }
+          const plan = await releaseHandoff(product.repository, pr, data)
+          if (plan.status === 'waiting-merge' && candidate.status === 'passed' && candidate.baseCommit) {
+            const target = await deployApprovals.target(product.repository, candidate)
+            const approval = await deployApprovals.status(target)
+            const intent = !approval ? await releaseIntent(product.repository, candidate) : undefined
+            return send(200, { releaseHandoff: { ...plan, candidateCommit: target.commit, mergeBase: target.base,
+              deployApproval: approval?.status, releasePlan: intent } })
+          }
+          return send(200, { releaseHandoff: plan })
         }
         if (candidateActions.includes(data.action)) {
           const idea = snapshot?.ideas.find(item => item.id === data.ideaId)
@@ -200,6 +266,9 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
             data.action === 'candidate-start' ? { prototypeFingerprint: data.prototypeFingerprint, scope: ['./'] } : data,
             bindings.find(item => item.repository === product.repository)?.checkout)
           if (data.action === 'candidate-content') return send(200, candidate)
+          if (data.action === 'candidate-review' && candidate.approvalKey && candidate.baseCommit && candidate.commit) {
+            candidate.releasePlan = await releaseIntent(product.repository, candidate)
+          }
           return send(200, { ...await load(), candidate })
         }
         const allowed = [...repositories, ...bindings.map(binding => binding.repository)]
@@ -357,6 +426,7 @@ export function studioBridge({ repositories, stateRoot, engine, docker, store, h
               delete idea.prototype
             }
             idea.answers = answers
+            generateInitialPrototype(state, idea)
           })
         }
         return send(200, { ...await load(), selectedProductId, candidate, candidateError })

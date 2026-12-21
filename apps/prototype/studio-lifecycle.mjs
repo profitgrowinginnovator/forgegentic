@@ -14,6 +14,19 @@ export function workspace(state, id, allowArchived = false) {
   return product
 }
 
+export function needsInitialPrototype(idea) {
+  const discovery = idea?.discovery
+  const answers = idea?.answers ?? []
+  return Boolean(idea && !idea.prototype && idea.lifecycle !== 'stopped' && discovery?.status === 'passed' &&
+    discovery.result?.questions.length === answers.length && answers.every(answer => typeof answer === 'string' && answer.trim()))
+}
+
+export function generateInitialPrototype(state, idea) {
+  if (needsInitialPrototype(idea) && state.products.some(product => product.id === idea.productId && !product.archivedAt)) {
+    lifecycleMutation(state, { action: 'generate-prototype', ideaId: idea.id })
+  }
+}
+
 export function lifecycleMutation(state, data) {
   if (['archive-workspace', 'restore-workspace', 'delete-workspace'].includes(data.action)) {
     const product = workspace(state, data.productId, true)

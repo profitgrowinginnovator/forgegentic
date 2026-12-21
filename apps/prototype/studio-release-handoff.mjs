@@ -43,12 +43,12 @@ function validPath(path) {
 
 export function parseReleaseProfile(raw) {
   const profile = JSON.parse(raw)
-  const allowed = ['trigger', 'policy', 'workflow', 'versionSource', 'tagPrefix', 'artifact', 'registry']
+  const allowed = ['trigger', 'policy', 'workflow', 'versionSource', 'versioning', 'guide', 'tagPrefix', 'artifact', 'registry']
   if (!profile || typeof profile !== 'object' || Array.isArray(profile) ||
       !Object.keys(profile).every(key => allowed.includes(key)) || !triggers.has(profile.trigger)) {
     throw new Error('Choose a supported trigger in ' + profilePath + '.')
   }
-  const { trigger, policy = 'ask', workflow, versionSource, tagPrefix: prefix = 'v', artifact, registry } = profile
+  const { trigger, policy = 'ask', workflow, versionSource, versioning, guide, tagPrefix: prefix = 'v', artifact, registry } = profile
   if (!['ask', 'observe'].includes(policy)) throw new Error('Choose ask or observe as the release policy.')
   if ((trigger === 'github_workflow' || trigger === 'on_merge' || trigger === 'git_tag') &&
       (typeof workflow !== 'string' || !workflowName.test(workflow))) throw new Error('Specify a GitHub workflow filename.')
@@ -63,10 +63,21 @@ export function parseReleaseProfile(raw) {
       typeof registry.package !== 'string' || !/^[a-z][a-z0-9_-]{0,63}$/.test(registry.package))) {
     throw new Error('Use a valid crates.io package name with a Git tag release.')
   }
-  return { trigger, policy, workflow, versionSource, prefix, artifact, registry }
+  if (versioning !== undefined) {
+    const companions = versioning?.companions ?? []
+    if (trigger !== 'git_tag' || versioning?.strategy !== 'patch' || !Array.isArray(companions) || companions.length > 4 ||
+        !companions.every(file => validPath(file?.path) && file.format === 'cargo-lock' &&
+          typeof file.package === 'string' && /^[a-zA-Z0-9_-]+$/.test(file.package)) ||
+        ![versionSource.path, ...companions.map(file => file.path)].every(path => !path.split('/').some(item => item.startsWith('.'))) ||
+        new Set([versionSource.path, ...companions.map(file => file.path)]).size !== companions.length + 1) {
+      throw new Error('Specify versioning as a patch bump with distinct tracked version metadata files.')
+    }
+  }
+  if (guide !== undefined && (!validPath(guide) || !/\.md$/i.test(guide))) throw new Error('Use a tracked Markdown file as the release guide.')
+  return { trigger, policy, workflow, versionSource, versioning, guide, prefix, artifact, registry }
 }
 
-function versionFrom(source, format) {
+export function versionFrom(source, format) {
   if (format === 'text') return source.trim()
   if (format === 'json') return JSON.parse(source).version
   const section = source.split(/^\s*\[(?!\[)/m).find(line => line.startsWith('package]'))
@@ -100,6 +111,51 @@ async function readRecord(path) {
   catch (error) { if (error.code !== 'ENOENT') throw error }
 }
 
+async function readTracked(request, path, revision) {
+  const file = await optional(() => request('contents/' + path.split('/').map(part).join('/') + '?ref=' + revision))
+  if (!file) return
+  if (file.type !== 'file' || file.encoding !== 'base64' || file.size > 32768 || typeof file.content !== 'string') {
+    throw new Error('The release configuration must be a small tracked file.')
+  }
+  return Buffer.from(file.content, 'base64').toString('utf8')
+}
+
+async function versionUsed(request, registryExists, profile, version) {
+  return Boolean(await optional(() => request('git/ref/tags/' + part(profile.prefix + version)))) ||
+    Boolean(profile.registry && await registryExists(profile.registry, version))
+}
+
+async function nextReleaseVersion(request, registryExists, profile, baseVersion) {
+  const current = typeof baseVersion === 'string' && /^(\d{1,18})\.(\d{1,18})\.(\d{1,18})$/.exec(baseVersion)
+  if (!current || !profile.versioning || profile.policy !== 'ask') return
+  for (let offset = 1n; offset <= 8n; offset++) {
+    const version = current[1] + '.' + current[2] + '.' + (BigInt(current[3]) + offset)
+    if (!await versionUsed(request, registryExists, profile, version)) return version
+  }
+}
+
+// Review sees this stable proposal before authorizing the PR or release.
+export async function releaseIntent(repository, candidate, api = github, registryExists = crateExists) {
+  const slug = repository.slice('https://github.com/'.length)
+  if (!repoName.test(slug) || repository !== 'https://github.com/' + slug ||
+      !oid.test(candidate.commit) || !oid.test(candidate.baseCommit)) throw new Error('The verified candidate could not be pinned.')
+  const request = path => api('repos/' + slug + '/' + path)
+  const raw = await readTracked(request, profilePath, candidate.baseCommit)
+  const profile = raw !== undefined ? parseReleaseProfile(raw) : undefined
+  const plan = { mode: 'merge', profileKey: profile ? digest(profile) : undefined, workflow: profile?.workflow }
+  if (profile?.policy === 'ask' && profile.trigger === 'github_workflow') plan.mode = 'workflow'
+  if (profile?.policy === 'ask' && profile.trigger === 'git_tag') {
+    const source = await readTracked(request, profile.versionSource.path, candidate.baseCommit)
+    const version = source !== undefined ? versionFrom(source, profile.versionSource.format) : undefined
+    if (typeof version === 'string' && semver.test(version) && version.length <= 64) {
+      const used = await versionUsed(request, registryExists, profile, version)
+      const next = used ? await nextReleaseVersion(request, registryExists, profile, version) : version
+      if (next) Object.assign(plan, { mode: used ? 'patch' : 'tag', version: next, tag: profile.prefix + next })
+    }
+  }
+  return { ...plan, token: digest([repository, candidate.commit, candidate.baseCommit, plan]) }
+}
+
 export function studioReleaseHandoff(root, api = github, registryExists = crateExists) {
   async function resolve(repository, prUrl) {
     const slug = repository.slice('https://github.com/'.length)
@@ -110,14 +166,7 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
     const pr = await request('pulls/' + number[2])
     if (!pr.merged || !oid.test(pr.merge_commit_sha ?? '')) return { status: 'waiting-merge', prUrl }
     const revision = pr.merge_commit_sha
-    const readAt = async (path, ref) => {
-      const file = await optional(() => request('contents/' + path.split('/').map(part).join('/') + '?ref=' + ref))
-      if (!file) return
-      if (file.type !== 'file' || file.encoding !== 'base64' || file.size > 32768 || typeof file.content !== 'string') {
-        throw new Error('The release configuration must be a small tracked file.')
-      }
-      return Buffer.from(file.content, 'base64').toString('utf8')
-    }
+    const readAt = (path, ref) => readTracked(request, path, ref)
     const repositoryInfo = await request('')
     const profileRevision = (await request('commits/' + part(repositoryInfo.default_branch))).sha
     if (!oid.test(profileRevision ?? '')) throw new Error('Could not pin the default branch release profile.')
@@ -127,7 +176,19 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
     const context = { slug, revision, profile, pr: number[2], base: pr.base.ref }
     const id = digest(context)
     const record = join(root, 'release-handoffs', id + '.json')
-    const result = { trigger: profile.trigger, revision, profileRevision, prUrl, workflow: profile.workflow, token: id }
+    const result = { trigger: profile.trigger, revision, profileRevision, prUrl, workflow: profile.workflow, token: id,
+      profileKey: digest(profile), releaseBase: repositoryInfo.default_branch,
+      guideUrl: profile.guide && repository + '/blob/' + profileRevision + '/' + profile.guide.split('/').map(part).join('/') }
+    async function versionBump() {
+      if (!profile.versioning || profile.policy !== 'ask' || pr.base.ref !== result.releaseBase) return { ...result, status: 'version-bump' }
+      const source = await readAt(profile.versionSource.path, profileRevision)
+      const baseVersion = source === undefined ? undefined : versionFrom(source, profile.versionSource.format)
+      const nextVersion = await nextReleaseVersion(request, registryExists, profile, baseVersion)
+      if (!nextVersion) return { ...result, status: 'version-bump' }
+      const versionFiles = [profile.versionSource, ...(profile.versioning.companions ?? [])]
+      return { ...result, status: 'version-bump', nextVersion, versionFiles, nextTag: profile.prefix + nextVersion, baseVersion,
+        token: digest([id, profileRevision, nextVersion]) }
+    }
     if (profile.trigger === 'external') {
       const saved = await readRecord(record)
       return { ...result, record, request, status: saved ? 'recorded' : 'waiting-external', evidence: saved?.evidence }
@@ -158,7 +219,7 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
       if (ref) {
         const resolved = ref.object?.type === 'tag' ? await request('commits/' + part('tags/' + tag)) : ref.object
         if (resolved?.sha !== revision) {
-          return { ...result, status: profile.trigger === 'git_tag' ? 'version-bump' : 'ref-conflict' }
+          return profile.trigger === 'git_tag' ? versionBump() : { ...result, status: 'ref-conflict' }
         }
         result.tagExists = true
       }
@@ -185,7 +246,7 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
     if (run) return { ...result, status: run.status === 'completed' ? 'failed' : 'running' }
     if (result.tagExists && profile.trigger === 'git_tag') return { ...result, status: 'waiting-run' }
     if (profile.trigger === 'git_tag' && profile.registry && await registryExists(profile.registry, result.version)) {
-      return { ...result, status: 'version-bump' }
+      return versionBump()
     }
     if (profile.trigger === 'on_merge' || profile.policy === 'observe') return { ...result, status: 'waiting-run' }
     if (await readRecord(record)) return { ...result, status: 'requested' }

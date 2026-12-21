@@ -1,8 +1,9 @@
 import { createReadStream } from 'node:fs'
-import { readdir } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { isAbsolute, sep } from 'node:path'
 import { fileStudioStore } from './product-store.mjs'
+import { localStudioUpgrade } from './studio-local-upgrade.mjs'
 import { studioBridge } from './studio-bridge.mjs'
 
 const { FORGEGENTIC_STUDIO_ENGINE: engine, FORGEGENTIC_STUDIO_ROOT: stateRoot } = process.env
@@ -21,8 +22,13 @@ const contentTypes = new Map([
   ['svg', 'image/svg+xml'], ['woff2', 'font/woff2'],
 ])
 
+const version = (await readFile(new URL('./version.txt', import.meta.url), 'utf8')).trim()
+const localUpgrade = localStudioUpgrade({ engine, stateRoot, port, version, shutdown: () => {
+  server.close(() => process.exit(0))
+  server.closeAllConnections()
+} })
 let studio
-studioBridge({ repositories: [], stateRoot, engine, docker: process.env.FORGEGENTIC_STUDIO_DOCKER === '1', store: fileStudioStore(stateRoot), enableGitHubSetup: true })
+studioBridge({ repositories: [], stateRoot, engine, localUpgrade, docker: process.env.FORGEGENTIC_STUDIO_DOCKER === '1', store: fileStudioStore(stateRoot), enableGitHubSetup: true })
   .configureServer({ middlewares: { use: (_, handler) => { studio = handler } } })
 
 const server = createServer((request, response) => {
@@ -30,6 +36,15 @@ const server = createServer((request, response) => {
     return response.writeHead(403).end()
   }
   const path = request.url?.split('?', 1)[0]
+  const restartToken = process.env.FORGEGENTIC_LOCAL_RESTART_TOKEN
+  if (path === '/api/v1/local-restart' && request.method === 'POST' && restartToken &&
+      request.headers.authorization === 'Bearer ' + restartToken) {
+    response.writeHead(204).end(() => {
+      server.close(() => process.exit(0))
+      server.closeAllConnections()
+    })
+    return
+  }
   if (path === '/api/v1/studio' || path === '/api/v1/studio/') {
     request.url = '/'
     void studio(request, response).catch(() => response.destroy())
@@ -40,7 +55,7 @@ const server = createServer((request, response) => {
   const contentType = contentTypes.get(file?.split('.').at(-1))
   if (!files.has(file) || !contentType) return response.writeHead(404).end()
   response.writeHead(200, {
-    'Content-Type': contentType, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache',
+    'X-Forgegentic-Version': version, 'Content-Type': contentType, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache',
   })
   if (request.method === 'HEAD') return response.end()
   const stream = createReadStream(new URL(file, root))

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Prototype } from './studio-types'
 import { workspaceUrl } from './studio-navigation'
+import AttachmentPrototype, { isAttachmentPrototype } from './AttachmentPrototype'
 import ChecklistPrototype from './ChecklistPrototype'
 
 export default function StudioPrototypeTest({ productId, ideaId }: { productId: string | null; ideaId: string }) {
@@ -27,7 +28,8 @@ export default function StudioPrototypeTest({ productId, ideaId }: { productId: 
     if (units > remaining) rejected = true
     else remaining -= units
   }
-  const checklist = !html && draft?.acceptance.some(item => /\bchecklist\b/i.test(item)) &&
+  const attachments = isAttachmentPrototype(draft)
+  const checklist = !attachments && !html && draft?.acceptance.some(item => /\bchecklist\b/i.test(item)) &&
     draft.acceptance.some(item => /\b(add|complete)\b/i.test(item))
   const back = workspaceUrl(productId ?? 'products') + '&view=Work&idea=' + encodeURIComponent(ideaId)
   useEffect(() => {
@@ -64,7 +66,7 @@ export default function StudioPrototypeTest({ productId, ideaId }: { productId: 
   }
 
   return <div className="wp-test-shell">
-    <header className="wp-top"><strong>{checklist ? 'Interactive prototype' : 'Prototype walkthrough'}</strong>{draft && <span>Revision {draft.revision}</span>}</header>
+    <header className="wp-top"><strong>{checklist || attachments ? 'Interactive prototype' : 'Prototype walkthrough'}</strong>{draft && <span>Revision {draft.revision}</span>}</header>
     <main className="wp-main">
       <a className="wp-link wp-back-test" href={back}>← Back to prototype review</a>
       <h1>{draft?.title ?? 'Prototype walkthrough'}</h1>
@@ -75,6 +77,7 @@ export default function StudioPrototypeTest({ productId, ideaId }: { productId: 
           srcDoc={html} width="100%" height="210" />
         <p role="status">Valid input {remaining < 8 ? 'recorded' : 'pending'} · Over-capacity test {rejected ? 'passed' : 'pending'}</p>
       </>}
+      {draft && attachments && <AttachmentPrototype key={draft.digest} digest={draft.digest} />}
       {draft && checklist && <ChecklistPrototype key={draft.digest} digest={draft.digest} />}
       {draft && <section className="wp-panel">
         <div className="wp-panel-head"><h2>Walk through the proposed behavior</h2></div>
