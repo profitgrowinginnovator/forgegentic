@@ -95,7 +95,8 @@ export default function StudioPrototypeTest({ productId, ideaId }: { productId: 
             </li>)}
           </ol>
           <details><summary>Discovery answers and acceptance criteria</summary>
-            <dl>{draft.clarifications?.map(item => <div key={item.question}><dt>{item.question}</dt><dd>{item.answer}</dd></div>)}</dl>
+            {draft.additionalInstructions && <p className="submitted-text">Additional instructions{'\n'}{draft.additionalInstructions}</p>}
+            <dl>{draft.clarifications?.map(item => <div key={item.question}><dt>{item.question}</dt><dd className="submitted-text">{item.answer}</dd></div>)}</dl>
             <ul>{draft.acceptance.map(item => <li key={item}>{item}</li>)}</ul>
           </details>
           <label className="studio-form">Test note (optional)<textarea value={note} maxLength={500} rows={2} onChange={event => setNote(event.target.value)} /></label>

@@ -1,3 +1,4 @@
+import { guidance } from './studio-answers.mjs'
 import { sourcePin } from './studio-files.mjs'
 import { generatePreview, validateDraft, validateShipments } from './studio-generated-preview.mjs'
 import { randomUUID } from 'node:crypto'
@@ -97,6 +98,8 @@ export function lifecycleMutation(state, data) {
       title: idea.title, brief: idea.description, sourcePin: sourcePin(idea),
       steps,
       acceptance: idea.discovery.result.acceptance,
+      additionalInstructions: idea.additionalInstructions ?? '',
+      priorRounds: guidance(idea).rounds.filter(round => round.runId !== idea.discovery.runId),
       clarifications: idea.discovery.result.questions.map((question, index) => ({
         question, answer: idea.answers[index],
       })),

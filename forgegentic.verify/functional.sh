@@ -99,3 +99,5 @@ JS
 cd apps/prototype
 node_bin=$(command -v node)
 PATH=/nonexistent "$node_bin" node_modules/vitest/vitest.mjs run studio-files.test.mjs
+# The current directory is already apps/prototype.
+CHROMIUM_PATH=/usr/bin/chromium node discovery-browser.mjs

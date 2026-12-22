@@ -1,3 +1,4 @@
+import DiscoveryForm from './DiscoveryForm'
 import { Backlog, Evolve, inBacklog } from './IdeaPlanning'
 import { FilePicker, encodeFile, uploads } from './Attachments'
 import ChangeRequest from './ChangeRequest'
@@ -21,6 +22,7 @@ type DiscoveryResult = {
   requirements: string[]; assumptions: string[]; questions: string[]; acceptance: string[]
 }
 export type Idea = {
+  draftOwner?: string
   priority?:string;parentId?:string;parentRevision?:number;afterId?:string
   schedule?:{waiting?:boolean;weekly?:boolean;checkedAt?:number;error?:string}
   localDeployment?: { status: 'installing' | 'restarting' | 'checking' | 'implemented' | 'rolling-back' | 'rolled-back' | 'failed'; version: string; error?: string }
@@ -30,7 +32,7 @@ export type Idea = {
   planned?: boolean
   latest?: Candidate
   id: string; productId: string; title: string; description: string; createdAt: string
-  lifecycle?: 'stopped' | 'rework'; reason?: string; history?: { reason?: string }[]
+  lifecycle?: 'stopped' | 'rework'; reason?: string; additionalInstructions?: string; history?: Pick<Idea, "reason" | "answers" | "additionalInstructions" | "discovery">[]
   discovery?: { status: 'running' | 'passed' | 'failed' | 'cancelled'; runId: string; result?: DiscoveryResult; error?: string }
   answers?: string[]; featureId?: string; prototype?: Prototype; candidateFingerprint?: string
 }
@@ -114,9 +116,7 @@ function StagePanel({ ideas,open,error,idea, product, busy, mutate, candidateBui
   const [change, setChange] = useState<'stop'|'rework'|'refine'|'prototype'>()
   const [reason, setReason] = useState('')
 
-  const [draft, setDraft] = useState<{ runId: string; values: string[] }>()
   const runId = discovery?.runId ?? ''
-  const answers = draft?.runId === runId ? draft.values : idea.answers ?? result?.questions.map(() => '') ?? []
   const discoveryReady = discovery?.status === 'passed' && result?.questions.length === (idea.answers?.length ?? 0)
   const discoveryAction = result ? 'Refine discovery' : discovery?.status === 'failed' ? 'Retry discovery' : 'Start discovery'
   const prototypeUrl = (digest: string) => workspaceUrl(idea.productId) + '&' + new URLSearchParams({ prototype: idea.id, revision: digest })
@@ -132,7 +132,7 @@ function StagePanel({ ideas,open,error,idea, product, busy, mutate, candidateBui
   async function rework(note:string,files:File[],description:string){
     const saved=await mutate({action:'rework',ideaId:idea.id,reason:note,description,digest:prototype?.digest,files:await uploads(files)})
     if(!saved)return
-    setChange(undefined);setLaunch(undefined);setLaunchError('');setCandidateProgress(undefined);setDraft(undefined)
+    setChange(undefined);setLaunch(undefined);setLaunchError('');setCandidateProgress(undefined)
     setSelection('Idea')
     if(!files.length && (change==='refine'||change==='prototype')){
       if(await mutate({action:'discover',ideaId:idea.id}))setSelection('Discover')
@@ -191,30 +191,19 @@ function StagePanel({ ideas,open,error,idea, product, busy, mutate, candidateBui
         <p role="status">{ideaStatus(idea)}{discovery && <> · Run <code>{discovery.runId}</code></>}</p>
         {discovery?.error && <p className="error">{discovery.error}</p>}
         {active && <p>Forgegentic is examining the repository and drafting requirements.</p>}
-        {!stopped && !active && !idea.pendingFiles &&
+        {!stopped && !active && (!result || discoveryReady) && !idea.pendingFiles &&
           <button className="button primary" disabled={busy} onClick={() => result?setChange('refine'):void mutate({ action: 'discover', ideaId: idea.id })}>{discoveryAction}</button>}
         {result && <>
           <div className="studio-evidence">
             {([['Requirements', result.requirements], ['Assumptions', result.assumptions], ['Acceptance criteria', result.acceptance]] as const).map(([label, values]) =>
               <div key={label}><h4>{label}</h4>{values.length ? <ul>{values.map((value, index) => <li key={index}>{value}</li>)}</ul> : <p>None recorded.</p>}</div>)}
           </div>
-          {result.questions.length > 0 && <form className="studio-form" onSubmit={async event => {
-            event.preventDefault()
-            if (await mutate({ action: 'answer', ideaId: idea.id, runId, answers })) {
-              setDraft(undefined)
+          {result.questions.length > 0 && <DiscoveryForm key={runId} idea={idea} questions={result.questions}
+            disabled={busy || stopped} submit={async (answers, additionalInstructions) => {
+              if (!await mutate({ action: 'answer', ideaId: idea.id, runId, answers, additionalInstructions })) return false
               setSelection('Prototype')
-            }
-          }}>
-            <h4>Clarification questions</h4>
-            {result.questions.map((question, index) => <label key={index}>{question}
-              <textarea required maxLength={500} rows={2} disabled={busy || stopped} value={answers[index] ?? ''}
-                onChange={event => setDraft({ runId, values: result.questions.map((_, i) => i === index ? event.target.value : answers[i] ?? '') })} />
-            </label>)}
-            {!stopped && (!discoveryReady || draft?.runId === runId) &&
-              <button className="button primary" disabled={busy || result.questions.some((_, i) => !answers[i]?.trim())}>
-                {busy ? 'Saving answers…' : 'Save answers and continue'} <ArrowRight size={15} />
-              </button>}
-          </form>}
+              return true
+            }}/>}
 
         </>}
       </div>}
@@ -302,7 +291,11 @@ function StagePanel({ ideas,open,error,idea, product, busy, mutate, candidateBui
         <div className="actions">{[!!idea.schedule?.weekly,!idea.schedule?.weekly].map((weekly,i)=><button key={i} className="button" disabled={busy} onClick={()=>void mutate({action:'source-check',productId:product.id,ideaId:idea.id,weekly})}>{i===0?'Check now':weekly?'Enable weekly checks':'Disable weekly checks'}</button>)}</div></>:<p>No source files attached. Use Rework idea to add documents.</p>}
         <button className="wp-link" onClick={()=>setSelection('Evolve')}>Go to Evolve <ArrowRight size={16}/></button></section>}
       {!!idea.history?.length && <details className="studio-history"><summary>Idea history ({idea.history.length})</summary>
-        <ul>{idea.history.map((entry, index) => <li key={index}>{entry.reason ?? 'Previous discovery run retained'}</li>)}</ul>
+        <ul>{idea.history.map((entry, index) => <li key={index}>{entry.reason ?? 'Previous discovery run retained'}
+          <div className="submitted-text">{entry.discovery?.runId}
+            {entry.answers?.map((answer,i) => <p key={i}><strong>{entry.discovery?.result?.questions[i]}</strong>{'\n'}{answer}</p>)}
+            {entry.additionalInstructions && <p>Additional instructions{'\n'}{entry.additionalInstructions}</p>}
+          </div></li>)}</ul>
       </details>}
     </div>
   </section>
@@ -392,7 +385,7 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
   async function mutate(action: Action, signal?: AbortSignal) {
     if (!signal) { setBusy(true); setError('') }
     try {
-      const response = await fetch(endpoint, { method: 'POST', headers: { ...(action.files ? { 'X-Idea-Files': '1' } : {}), 'Content-Type': 'application/json' }, body: JSON.stringify(action), signal })
+      const response = await fetch(endpoint, { method: 'POST', headers: { ...(action.action === 'answer' ? { 'X-Discovery-Answers': '1' } : {}), ...(action.files ? { 'X-Idea-Files': '1' } : {}), 'Content-Type': 'application/json' }, body: JSON.stringify(action), signal })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || 'Workspace action failed.')
       if (!signal && Array.isArray(data.products)) { setStudio(data); updateNavigation?.(data.products) }

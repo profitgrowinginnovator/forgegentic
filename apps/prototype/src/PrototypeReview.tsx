@@ -65,8 +65,9 @@ export default function PrototypeReview({ draft, url }: { draft: Prototype; url:
             <li key={i}>{s}</li>
           ))}
         </ul>
+        {draft.additionalInstructions && <p className="submitted-text"><strong>Additional instructions</strong>{'\n'}{draft.additionalInstructions}</p>}
         {draft.clarifications?.map((c) => (
-          <p key={c.question}>
+          <p className="submitted-text" key={c.question}>
             <strong>{c.question}</strong> {c.answer}
           </p>
         ))}

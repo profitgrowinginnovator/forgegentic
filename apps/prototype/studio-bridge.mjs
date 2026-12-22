@@ -1,9 +1,10 @@
+import { limits, validate, guidance, contextJSON } from './studio-answers.mjs'
 import { schedules } from './studio-schedule.mjs'
 import { dequeue, implemented, planningFields, planIdea } from './studio-backlog.mjs'
 import { reassessment, proposalFiles, approveFiles, saveFiles, discoveryFiles } from './studio-files.mjs'
 import { validateDraft } from './studio-generated-preview.mjs'
 import { execFile } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { readFile, realpath } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -27,6 +28,7 @@ const candidateActions = ['candidate-exception', 'candidate-pause', 'candidate-r
 const verifierActions = ['verifier-suggest', 'verifier-approve', 'verifier-auto', 'verifier-status']
 
 export function studioBridge({ repositories, stateRoot, engine, localUpgrade, docker, store, hosted = false, checkout, enableGitHubSetup = false, releasePolicies = JSON.parse(process.env.FORGEGENTIC_RELEASE_POLICIES ?? "{}") }) {
+  const draftOwner = createHash('sha256').update(JSON.stringify([process.getuid?.(), stateRoot])).digest('hex')
   const managed = !hosted && enableGitHubSetup ? managedWorkspaces({ root: stateRoot, engine, local: store }) : undefined
   const verifiers = managed && studioVerifiers(stateRoot, engine)
   const releaseHandoff = managed && studioReleaseHandoff(stateRoot)
@@ -97,7 +99,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
       }
       if (idea.discovery) {
         idea.history ??= []
-        idea.history.push({ discovery: idea.discovery, answers: idea.answers ?? [] })
+        idea.history.push({ discovery: idea.discovery, additionalInstructions: idea.additionalInstructions, answers: idea.answers ?? [] })
       }
       delete idea.answers
       delete idea.lifecycle
@@ -112,7 +114,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
     } catch (error) {
       await activeStore.change(state => {
         const idea = state.ideas.find(item => item.id === id)
-        if (idea?.discovery?.runId === runId) idea.discovery = { ...idea.discovery, status: 'failed', error: files ? 'Forgegentic could not start discovery.' : error.message }
+        if (idea?.discovery?.runId === runId) idea.discovery = { ...idea.discovery, status: 'failed', error: files && !(error instanceof RangeError) ? 'Forgegentic could not start discovery.' : error.message }
       })
     }
   }
@@ -166,6 +168,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
     const bindings = history.bindings ?? []
     delete history.bindings
     for (const idea of history.ideas) {
+      idea.draftOwner = draftOwner
       const product = history.products.find(item => item.id === idea.productId)
       delete idea.localDeployment
       const deployment = await localUpgrade?.receipt(idea.id)
@@ -228,17 +231,20 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
         if (request.method !== 'POST') return send(405, {})
         if (request.headers.origin !== `${hosted ? 'https' : 'http'}://${request.headers.host}` ||
             request.headers['content-type'] !== 'application/json') return send(403, {})
+        const answering = request.headers['x-discovery-answers'] === '1'
+        const maxBody = uploading ? 140000000 : answering ? limits.total * 6 + 16384 : 16384
         let body = ''
         request.setEncoding('utf8')
         for await (const chunk of request.iterator({ destroyOnReturn: false })) {
           body += chunk
-          if (body.length > (uploading ? 140000000 : 16384) || (!uploading && Buffer.byteLength(body) > 16384)) {
+          if (body.length > maxBody || (!uploading && Buffer.byteLength(body) > maxBody)) {
             request.resume()
             return send(413, {})
           }
         }
         let data
         try { data = JSON.parse(body) } catch { return send(400, { error: 'Invalid studio request.' }) }
+        if (answering && data?.action !== 'answer') return send(400, {})
         if (uploading && !['submit-idea','rework','decide-release'].includes(data?.action)) return send(400, {})
         if (!data || !['plan-idea','source-check','connect-account', 'github-workspace', 'register', 'submit-idea', 'discover', 'answer', 'stop', 'rework', 'approve-files', ...candidateActions, ...verifierActions, ...lifecycleActions, ...releaseActions, ...releaseHandoffActions, 'release-handoff-version-approve', 'candidate-deploy-approve'].includes(data.action)) {
           return send(400, { error: 'Unknown studio action.' })
@@ -491,7 +497,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
             }
             idea.history ??= []
             idea.history.push({ submission: draft?.pendingFiles[0].submission, impact: draft && idea.inputImpact, sources: idea.sources, lifecycle: idea.lifecycle, description: idea.description, discovery: idea.discovery,
-              answers: idea.answers ?? [], reason: data.reason.trim(), recordedAt: new Date().toISOString() })
+              additionalInstructions: idea.additionalInstructions, answers: idea.answers ?? [], reason: data.reason.trim(), recordedAt: new Date().toISOString() })
             if (idea.discovery?.status === 'running') {
               idea.cancellation = idea.discovery.runId
               idea.discovery = { ...idea.discovery, status: 'cancelled' }
@@ -514,15 +520,19 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
             const idea = state.ideas.find(item => item.id === data.ideaId)
             workspace(state, idea?.productId)
             const questions = idea?.discovery?.result?.questions
-            if (idea?.lifecycle === 'stopped' || idea?.discovery?.runId !== data.runId || !questions || !Array.isArray(data.answers) || data.answers.length !== questions.length ||
-                !data.answers.every(answer => text(answer, 500))) throw new Error('Answer each discovery question.')
-            const answers = data.answers.map(answer => answer.trim())
-            if (idea.prototype && JSON.stringify(idea.answers) !== JSON.stringify(answers)) {
-              idea.prototypeHistory ??= []
-              idea.prototypeHistory.push(idea.prototype)
-              delete idea.prototype
+            if (idea.lifecycle === 'stopped' || idea.discovery?.status !== 'passed' ||
+                idea.discovery.runId !== data.runId || !questions) throw Error('Reopen the current discovery run.')
+            const instructions = data.additionalInstructions === undefined ? idea.additionalInstructions ?? '' : data.additionalInstructions
+            const error = validate(data.answers, instructions, questions.length)
+            if (error) throw Error(error)
+            if (idea.answers?.length) {
+              if (JSON.stringify(idea.answers) === JSON.stringify(data.answers) &&
+                  (idea.additionalInstructions ?? '') === instructions) return
+              throw Error('Answers already submitted. Start a new refinement to change them.')
             }
-            idea.answers = answers
+            contextJSON(guidance({ ...idea, answers: data.answers, additionalInstructions: instructions }))
+            idea.answers = data.answers
+            idea.additionalInstructions = instructions
             generateInitialPrototype(state, idea)
           })
         }

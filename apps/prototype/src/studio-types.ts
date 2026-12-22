@@ -10,6 +10,7 @@ export type Prototype = {
   invalid?: boolean
   artifact?: { kind: 'html' | 'requirements'; html?: string; specSha256: string; digest: string }
   id: string; digest: string; revision: number; title: string; brief: string; steps: string[]; acceptance: string[]
+  additionalInstructions?: string
   clarifications?: { question: string; answer: string }[]
   changes?: string; test?: { at: string; note: string }; decision?: { status: 'approved' | 'changes-requested'; feedback?: string }
 }

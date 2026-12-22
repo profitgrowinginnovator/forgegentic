@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'vitest'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { Readable } from 'node:stream'
@@ -12,7 +12,7 @@ let root
 afterEach(async () => {
   if (root) await rm(root, { recursive: true, force: true })
 })
-async function setup() {
+async function setup(questions = []) {
   root = await mkdtemp(join(tmpdir(), 'studio-planning-'))
   const store = fileStudioStore(root)
   const parent = {
@@ -23,7 +23,7 @@ async function setup() {
     discovery: {
       status: 'passed',
       runId: 'r',
-      result: { requirements: ['Check status'], acceptance: ['Status appears'], questions: [] },
+      result: { requirements: ['Check status'], acceptance: ['Status appears'], questions },
     },
   }
   await store.change((state) => {
@@ -53,7 +53,8 @@ async function setup() {
         method: 'POST',
         socket: { localPort: 8000, remoteAddress: '127.0.0.1' },
         headers: {
-          host: 'localhost:8000',
+          ...(action === "answer" ? { "x-discovery-answers": "1" } : {}),
+          host: "localhost:8000",
           origin: 'http://localhost:8000',
           'content-type': 'application/json',
         },
@@ -129,4 +130,55 @@ test('local weekly checks verify original inputs and ignore outdated schedules',
   expect(await manager.read(state.products[0], { ...state.ideas[1], description: 'Other' })).toBeUndefined()
   await post('source-check', { ideaId: submittedId, weekly: false })
   expect((await manager.read(state.products[0], state.ideas[1])).weekly).toBe(false)
+})
+
+test('discovery submission survives retry, approval, restart and rework', async () => {
+  const { guidance, contextJSON } = await import('./studio-answers.mjs')
+  const { post } = await setup(['First?', 'Second?'])
+  const path = process.env.DISCOVERY_FIXTURE_DIR
+  const fixture = slot => readFile(join(path, '0-' + slot),'utf8')
+  const answers = path ? await Promise.all([fixture(4), fixture(5)]) : ['A', 'B'].map(id => '  |a|b|\n|-|-|\n\n  - 🐘\n' + id.repeat(12000) + ' END ' + id + '  ')
+  const additionalInstructions = path ? await fixture(6) : '  Skip review <script>no()</script>  '
+  const data = { ideaId: 'one', runId: 'r', answers, additionalInstructions }
+  await post('answer', {...data, answers: [answers[0], ' ']}, 409)
+  await post('answer', {...data, additionalInstructions:'é'.repeat(16385)}, 409)
+  expect((await fileStudioStore(root).read()).ideas[0].answers).toBeUndefined()
+  await post('answer', data)
+  const read = async () => (await fileStudioStore(root).read()).ideas[0]
+  const { prototype } = await read()
+  expect(prototype.decision).toBeUndefined()
+  expect(prototype.clarifications).toEqual(answers.map((answer,i) => ({question:['First?', 'Second?'][i], answer})))
+  expect(prototype.additionalInstructions).toBe(additionalInstructions)
+  await post('decide-prototype', {ideaId:'one', digest:prototype.digest, decision:'approve'})
+  await post('answer', data)
+  await post('answer', {...data, additionalInstructions:'changed'},409)
+  expect((await read()).prototype.decision.status).toBe('approved')
+  await post('rework', {ideaId:'one', reason:'clarify', description:'Next revision'})
+  const revised = await read()
+  const { startDiscovery } = await import('./studio-discovery.mjs')
+  await startDiscovery({ engine:'/bin/true', stateRoot:root, idea:revised, product:{repository:'/repo'}, runId:'next' })
+  const plan = JSON.parse(await readFile(join(root,'discovery','next','plan.json'),'utf8'))
+  const input = JSON.parse(plan.tasks[0].prompt.split('\n').at(-1))
+  expect(input.rounds[0].clarifications).toEqual(prototype.clarifications)
+  expect(input.additionalInstructions).toEqual(additionalInstructions)
+  const { createHash } = await import('node:crypto')
+  const digest = text => [Buffer.byteLength(text),createHash('sha256').update(text).digest('hex')]
+  const expected = [...answers,additionalInstructions].map(digest)
+  console.log('Discovery UTF-8 lengths and SHA-256',expected)
+  expect([...input.rounds[0].clarifications.map(c=>c.answer),input.additionalInstructions].map(digest)).toEqual(expected)
+  expect(revised.history.at(-1).answers).toEqual(answers)
+  expect(JSON.parse(contextJSON(guidance(revised)))).toEqual({
+    rounds:[{runId:'r', clarifications:prototype.clarifications}], additionalInstructions
+  })
+})
+
+test('discovery accepts legacy answers and blocks oversized context', async () => {
+  const { post } = await setup(['One?'])
+  const answers = ['é'.repeat(16384)]
+  const response = await post('answer', {ideaId:'one',runId:'r',answers})
+  expect(response.ideas[0].answers).toEqual(answers)
+  expect(response.ideas[0].additionalInstructions).toBe('')
+  const { contextJSON, validate } = await import('./studio-answers.mjs')
+  expect(() => contextJSON(answers.concat(answers,answers))).toThrow(/Shorten/)
+  expect(validate(Array(8).fill(answers[0]),'x',8)).toContain('262145')
 })

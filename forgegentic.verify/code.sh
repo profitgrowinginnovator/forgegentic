@@ -8,3 +8,5 @@ node --check apps/prototype/studio-files.mjs
 apps/prototype/node_modules/.bin/tsc --noEmit -p apps/prototype
 node --check apps/prototype/studio-archive.mjs
 node --check apps/prototype/studio-source-check.mjs
+node --check apps/prototype/studio-answers.mjs
+npm --prefix apps/prototype test -- studio-lifecycle.test.mjs discovery-form.test.tsx

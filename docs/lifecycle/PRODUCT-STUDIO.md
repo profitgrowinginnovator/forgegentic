@@ -54,3 +54,28 @@ This slice does not automatically generate implementation plans, produce a gener
 ### Verification
 
 The Docker adapter was produced by the stable Forgegentic sandboxed worker in `runs/workspace-releases.R0xVFi` and independently passed its scope and syntax checks. The coordinator assembled the real workspace UI and operations, reviewed the adapter, and restricted images declaring persistent volumes. Two images built from Forgegentic source commits `7fab0b3` and `105da39` were tested, explicitly approved, and deployed into a disposable local workspace. Chrome drove the rollback to the first image, which returned HTTP 200. The disposable test and deployment containers were removed. The existing workspace and installed bootstrap releases were preserved.
+
+## Discovery answers and guidance
+
+Revision 1 of prototype `4d5b4827-b205-401b-86e0-0e60f1ce8bef` was approved on 2026-12-22 at 18:32 UTC. Candidate base `bee2bcd19f9b04889be19d7878ed32717a0a2eeeb81da2f891fd51fe4381f772` had two-row, 500-character fields, trimmed answers and a 16 KiB request ceiling.
+
+As an idea author I can paste complete Markdown into each required answer and add separate optional guidance. Refine Discovery saves the ordered submission and opens prototype review. To change a submitted answer, request another discovery round. Earlier submissions stay in history. The next round starts with editable inherited guidance. Only the latest guidance enters the new context.
+
+As a returning author I can resume a draft in the same browser profile and origin. Installed Studio scopes storage to the local OS user and state directory, workspace, idea, run and questions. Browser storage is local to that profile and is unsuitable for sharing between accounts. Storage failures display a warning. Discard draft or submit successfully to remove the draft.
+
+Configure UTF-8 byte budgets in `apps/prototype/studio-answers.mjs` and rebuild Studio. Answers and instructions default to 32 KiB each, combined to 256 KiB. A separate conservative 96 KiB serialized context budget leaves space for scheduler instructions under Linux argument limits. Oversize contexts require user action. No partial input is sent.
+
+### Acceptance evidence
+
+From the source root run each script in the prepared Linux verifier.
+
+| Command | Test cases and pass criteria |
+| --- | --- |
+| `sh forgegentic.verify/code.sh` | Compile, check and run unit tests. Required answers, failed transport, draft restoration and repeat clicks preserve intended state. |
+| `sh forgegentic.verify/functional.sh` | Run the suite and built Studio in Chromium at 390 and 1440 px. Check final edits, tab order, overflow, refresh and failed request retention. The browser uses a simulated endpoint. Separate bridge tests reopen file storage, approve, retry, rework and compare serialized refinement input and frozen clarifications. |
+| `sh forgegentic.verify/security.sh` | Reject oversize or missing input atomically, retain mandatory approval despite pasted markup and reject changes to submitted revisions. |
+| `sh forgegentic.verify/performance.sh` | Require 100 lossless two-answer validation and context round trips under 3000 ms alongside existing workloads. |
+
+For the reviewed fixture set, set DISCOVERY_FIXTURE_DIR to the verified submission directory for the backlog tests. From apps/prototype run `node discovery-browser.mjs PATH_A PATH_B PATH_INSTRUCTIONS` after building to exercise the original files. The offline default uses synthetic strings.
+
+The local candidate build passed. With the supplied fixtures the suite passed 45 tests including exact comparisons for 10911, 12271 and 4239 bytes. Two existing loopback restart tests were blocked by the sandbox. The discovery benchmark took 20 ms. Installed baseline and candidate viewport results, full offline Linux execution, live model invocation and native macOS restart remain unverified. Compare both installed revisions at the above widths before promotion.

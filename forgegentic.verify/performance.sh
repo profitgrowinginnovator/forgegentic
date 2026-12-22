@@ -50,3 +50,18 @@ try {
   assert.ok(elapsed <= 5000)
 } finally { await rm(root, { recursive: true }) }
 JS
+node --input-type=module <<'JS'
+import assert from 'node:assert/strict'
+import { validate, contextJSON } from './apps/prototype/studio-answers.mjs'
+const answers = ['A','B'].map(id => id + 'é'.repeat(16383))
+const instructions = '  - guidance\n'.repeat(1000)
+const start = performance.now()
+for (let i = 0; i < 100; i++) {
+  assert.equal(validate(answers,instructions,2),'')
+  const input = { answers, additionalInstructions:instructions }
+  assert.deepEqual(JSON.parse(contextJSON(input)),input)
+}
+const ms = performance.now() - start
+console.log('100 discovery context round trips',ms,'ms, limit 3000 ms')
+assert.ok(ms < 3000)
+JS
