@@ -31,7 +31,7 @@ it('surfaces the service setup message when the deployed UI has no backend', asy
   expect((await screen.findByRole('alert')).textContent).toBe('Connect a product studio backend.')
 })
 
-it.each(['rework', 'publish'])('loads review details on demand before %s', async decision => {
+it.each(['rework', 'publish', 'base change'])('loads review details on demand before %s', async decision => {
   const commit = 'a'.repeat(64)
   const workspace = { id: 'test', name: 'Test workspace', repository: 'https://github.com/example/project' }
   const idea = {
@@ -47,6 +47,10 @@ it.each(['rework', 'publish'])('loads review details on demand before %s', async
     if (action?.action === 'candidate-status') {
       return new Response(JSON.stringify({ ...data, candidate: ++polls === 1 ? { status: 'running', phase: 'verifying' } : candidate }))
     }
+    if (decision === 'base change' && action?.action === 'candidate-review')
+      return new Response(JSON.stringify({ ...data, candidate: { ...candidate, baseAdvanced: true } }))
+    if (action?.action === 'candidate-refresh')
+      return new Response(JSON.stringify({ ...data, candidate: { status: 'running', updatingBase: true, phase: 'developing' } }))
     if (action?.action === 'candidate-review') return new Response(JSON.stringify({
       ...data, candidate: { ...candidate, documents: [document.path], hasVerificationOutput: true, approvalKey: 'key', releasePlan: { mode: 'patch', token: 'release-token', tag: 'v0.3.5' } },
     }))
@@ -66,6 +70,13 @@ it.each(['rework', 'publish'])('loads review details on demand before %s', async
   fireEvent.click(await screen.findByRole('button', { name: 'Work' }))
   fireEvent.click(await screen.findByRole('button', { name: idea.title }))
   expect(await screen.findByText('Running verification checks')).toBeTruthy()
+  if (decision === 'base change') {
+    expect(await screen.findByText('Developing candidate', {}, { timeout: 4500 })).toBeTruthy()
+    const calls = fetch.mock.calls.map(([, request]) => request?.body && JSON.parse(String(request.body)))
+    expect(calls.filter(action => action?.action === 'candidate-refresh')).toEqual([{action:'candidate-refresh', ideaId:idea.id, commit}])
+    expect(calls.some(action => action?.action === 'candidate-deploy-approve')).toBe(false)
+    return
+  }
   expect(await screen.findByRole('heading', { name: 'Review verified changes' }, { timeout: 4500 })).toBeTruthy()
   const requests = () => fetch.mock.calls.flatMap(([, request]) => request?.body ? [JSON.parse(String(request.body))] : [])
   const requestsFor = (kind: string) => requests().filter(action => action.action === 'candidate-content' && action.kind === kind)

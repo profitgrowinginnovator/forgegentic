@@ -55,7 +55,7 @@ jobs:
         shell: bash
         run: rustup default "stable-$TARGET"
       - name: Restore Cargo build cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         id: cargo-cache
         with:
           path: |
@@ -81,14 +81,14 @@ jobs:
           node deploy/local/smoke-binstall.mjs "$archive"
       - name: Save Cargo build cache from main
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: |
             .studio-build/target
             ~/.cargo/registry/cache
             ~/.cargo/registry/src
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: studio-${{ matrix.target }}
           path: dist/*.tar.gz
@@ -101,7 +101,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: studio-*
           merge-multiple: true

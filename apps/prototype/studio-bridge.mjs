@@ -24,7 +24,7 @@ const text = (value, limit) => typeof value === 'string' && value.trim() && valu
 
 const lifecycleActions = ['archive-workspace', 'restore-workspace', 'delete-workspace', 'create-feature', 'retire-feature',
   'generate-prototype', 'test-prototype', 'decide-prototype']
-const candidateActions = ['candidate-exception', 'candidate-pause', 'candidate-resume', 'candidate-cancel', 'candidate-start', 'candidate-status', 'candidate-review', 'candidate-content', 'candidate-rework', 'candidate-publish']
+const candidateActions = ['candidate-exception', 'candidate-pause', 'candidate-resume', 'candidate-cancel', 'candidate-start', 'candidate-refresh', 'candidate-status', 'candidate-review', 'candidate-content', 'candidate-rework', 'candidate-publish']
 const verifierActions = ['verifier-suggest', 'verifier-approve', 'verifier-auto', 'verifier-status']
 
 export function studioBridge({ repositories, stateRoot, engine, localUpgrade, docker, store, hosted = false, checkout, enableGitHubSetup = false, releasePolicies = JSON.parse(process.env.FORGEGENTIC_RELEASE_POLICIES ?? "{}") }) {
@@ -288,6 +288,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
           if (!candidate.pr) {
             candidate = await candidates.handle('candidate-publish', product, idea, { commit: data.commit, approvalKey: data.approvalKey })
           }
+          if (candidate.updatingBase) return send(200, { ...await load(), candidate })
           const target = { ...await deployApprovals.target(product.repository, candidate), ideaId: idea.id, productId: product.id }
           if (intent.mode !== 'merge') await approvedReleases.approve(target, intent)
           const deployApproval = await deployApprovals.approve(target)

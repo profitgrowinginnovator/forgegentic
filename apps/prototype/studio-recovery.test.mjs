@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { expect, it } from 'vitest'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -45,8 +46,14 @@ esac
     const prior = join(directory, 'attempt-2', 'run', 'task-0-attempt-1')
     await mkdir(prior, { recursive: true })
     await writeFile(join(prior, 'diagnostic.json'), JSON.stringify({ failed_checks: ['functional'] }))
-    await writeFile(join(prior, 'acceptance.stderr'), "Cannot find module '/work/apps/prototype/apps/prototype/test.mjs'")
-    await writeFile(engine, (await readFile(engine, 'utf8')).replace(',"acceptance_stderr":"Error: spawnSync zip ENOENT"', ''))
+    await writeFile(
+      join(prior, 'acceptance.stderr'),
+      "Cannot find module '/work/apps/prototype/apps/prototype/test.mjs'",
+    )
+    await writeFile(
+      engine,
+      (await readFile(engine, 'utf8')).replace(',"acceptance_stderr":"Error: spawnSync zip ENOENT"', ''),
+    )
     const retry = await service.handle('candidate-status', product, idea, {})
     expect(retry.failure).toContain('functional')
     expect(retry.failure).toContain('repeated apps/prototype')
@@ -78,3 +85,109 @@ it('reports a pre-launch failure without granting review access', async () => {
     await rm(root, { recursive: true, force: true })
   }
 })
+
+it.each(['candidate-refresh', 'candidate-publish'])(
+  'preserves verified work on a base race during %s',
+  async (action) => {
+    const root = await mkdtemp(join(tmpdir(), 'studio-base-'))
+    try {
+      const engine = join(root, 'engine')
+      const product = { repository: 'https://github.com/example/project' }
+      const idea = { id: 'demo', prototype: { digest: 'preview', decision: { status: 'approved' } } }
+      const service = studioCandidates(root, engine, '{"example/project":[]}')
+      await writeFile(
+        engine,
+        `#!/bin/sh
+case "$1" in
+  studio-candidate-checkout)
+    mkdir -p "$3/run"
+    touch "$3/run/run.sqlite"
+    echo '{"branch":"main","checkout":"source"}' ;;
+  integration-status-summary) cat "$2/status.json" ;;
+  draft-pr-plan|draft-pr)
+    echo 'forgegentic: GitHub base advanced; rerun the task from the current base' >&2
+    exit 1 ;;
+  run) exit 0 ;;
+  *) exit 1 ;;
+esac
+`,
+        { mode: 0o700 },
+      )
+      await service.handle('candidate-start', product, idea, {
+        scope: ['src/'],
+        prototypeFingerprint: candidateFingerprint(product, idea),
+      })
+      const dir = join(root, 'candidates', (await readdir(join(root, 'candidates')))[0])
+      const run = join(dir, 'attempt-1/run')
+      const git = (...args) =>
+        execFileSync(
+          'git',
+          [
+            '-c',
+            'user.name=Studio',
+            '-c',
+            'user.email=test@example.org',
+            '-c',
+            'commit.gpgsign=false',
+            ...args,
+          ],
+          { cwd: run, encoding: 'utf8' },
+        ).trim()
+      git('init', '-q')
+      git('commit', '--allow-empty', '-qm', 'base')
+      const base = git('rev-parse', 'HEAD')
+      await mkdir(join(run, 'src'))
+      await writeFile(join(run, 'src/change.txt'), 'prior work\n'.repeat(15000) + 'final line\n')
+      git('add', 'src')
+      git('commit', '-qm', 'verified')
+      const commit = git('rev-parse', 'HEAD')
+      git('clone', '-q', '--bare', '.', 'repo.git')
+      await writeFile(
+        join(run, 'status.json'),
+        JSON.stringify({
+          tasks: [
+            {
+              id: 'implement',
+              status: 'passed',
+              attempt: 1,
+              candidate: { snapshot: { base, commit, files: ['src/change.txt'] } },
+            },
+          ],
+        }),
+      )
+      const review = await service.handle('candidate-review', product, idea, {})
+      expect(review.baseAdvanced).toBe(true)
+      expect(review.approvalKey).toBeUndefined()
+      await expect(
+        service.handle(action, product, idea, { commit: base, approvalKey: 'a'.repeat(64) }),
+      ).rejects.toThrow()
+      expect(await readdir(dir)).toEqual(['attempt-1'])
+      const result = await service.handle(action, product, idea, { commit, approvalKey: 'a'.repeat(64) })
+      expect(result).toMatchObject({ status: 'running', updatingBase: true })
+      const next = join(dir, 'attempt-2')
+      const plan = JSON.parse(await readFile(join(next, 'plan.json'), 'utf8')).tasks[0]
+      expect(plan.scope).toEqual(['src/'])
+      expect(plan.prompt).toContain(join(next, 'verified.patch'))
+      expect(plan.acceptance).toContain('verifier-suite-run')
+      expect(await readFile(join(next, 'verified.patch'), 'utf8')).toContain('+final line')
+      expect(await readdir(next)).not.toContain('publication.json')
+      await expect.poll(() => readdir(next)).not.toContain('active')
+      await writeFile(
+        join(next, 'run/status.json'),
+        JSON.stringify({ tasks: [{ id: 'implement', status: 'failed', attempt: 1 }] }),
+      )
+      await service.handle('candidate-start', product, idea, {
+        scope: ['./'],
+        prototypeFingerprint: candidateFingerprint(product, idea),
+      })
+      const retry = join(dir, 'attempt-3')
+      expect(await readFile(join(retry, 'verified.patch'))).toEqual(
+        await readFile(join(next, 'verified.patch')),
+      )
+      expect(JSON.parse(await readFile(join(retry, 'plan.json'), 'utf8')).tasks[0].scope).toEqual(['src/'])
+      await expect.poll(() => readdir(retry)).not.toContain('active')
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  },
+)

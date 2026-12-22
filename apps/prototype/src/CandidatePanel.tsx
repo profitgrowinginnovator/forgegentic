@@ -34,6 +34,8 @@ export type Candidate = {
   approvalKey?: string
   releasePlan?: ReleaseIntent
   publicationError?: string
+  baseAdvanced?: boolean
+  updatingBase?: boolean
   repository?: string
   base?: string
   head?: string
@@ -106,6 +108,10 @@ export default function CandidatePanel({
   const fetchReview = useEffectEvent(async (signal: AbortSignal) => {
     const result = (await mutate({ action: 'candidate-review', ideaId }, signal))?.candidate
     if (signal.aborted) return
+    if (result?.baseAdvanced && result.commit) {
+      await perform('candidate-refresh', { commit: result.commit })
+      return
+    }
     if (result?.commit) setReview(result)
     else setReviewError(true)
   })
@@ -119,6 +125,10 @@ export default function CandidatePanel({
 
   async function loadReview(previousAttempt?: number) {
     const result = (await mutate({ action: 'candidate-review', ideaId, previousAttempt }))?.candidate
+    if (result?.baseAdvanced && result.commit && previousAttempt === undefined) {
+      await perform('candidate-refresh', { commit: result.commit })
+      return
+    }
     if (result?.commit) { setReview(result); setReviewError(false) }
   }
 
@@ -129,8 +139,17 @@ export default function CandidatePanel({
 
   async function perform(action: string, fields: CandidateAction = {}) {
     const result = (await mutate({ action, ideaId, ...fields }))?.candidate
-    if (!result) return
+    if (!result) {
+      if (action === 'candidate-refresh') setReviewError(true)
+      return
+    }
     setCandidate(result)
+    if (result.updatingBase && isCandidateRunning(result)) {
+      setReview(undefined)
+      setReviewError(false)
+      onRework()
+      return
+    }
     if (action === 'candidate-deploy-approve' && result.pr) {
       setReview(current => current && { ...current, pr: result.pr })
       onPublished()
@@ -219,6 +238,7 @@ export default function CandidatePanel({
           : candidate.status === 'failed' ? candidate.phase === 'verifying' ? 'Verification failed' : 'Build failed'
             : `Candidate status · ${candidate.status}`}{candidate.attempt && candidate.attempt > 1 && <> · Attempt {candidate.attempt}</>}
           {candidate.commit && <> · <code>{candidate.commit}</code></>}</p>
+        {running && candidate.updatingBase && <p>The default branch changed. Studio is integrating your verified work with the latest changes. Review the new build before deploying.</p>}
         {!showVerification && (candidate.progress?.length || candidate.files?.length ? <section aria-label="Build progress">
           <h4>Recent build activity</h4>
           {Boolean(candidate.progress?.length) && <ul>{candidate.progress?.map(message => <li key={message}>{message}</li>)}</ul>}
