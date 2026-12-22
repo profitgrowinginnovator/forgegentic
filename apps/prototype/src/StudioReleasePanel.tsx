@@ -1,3 +1,5 @@
+import ChangeRequest from './ChangeRequest'
+import {uploads} from './Attachments'
 import { useState } from 'react'
 import { ArrowUpRight, Box, RotateCcw } from 'lucide-react'
 import type { StudioMutation, WorkspaceReleaseState } from './studio-types'
@@ -128,14 +130,12 @@ export default function StudioReleasePanel({ product, ideas, docker, busy, mutat
           {approved && current?.id !== release.id && <button className="wp-button primary" disabled={locked}
             onClick={() => setDecision('deploy')}>Deploy to Local candidate</button>}
         </div>
-        {decision === 'changes' && <form className="studio-form studio-decision" onSubmit={async event => {
-          event.preventDefault()
-          if (await perform('decide-release', { releaseId: release.id, decision: 'request-changes', feedback: reason, expected })) setDecision(undefined)
-        }}>
-          <label>What needs to change?<textarea required maxLength={500} rows={2} value={reason} onChange={event => setReason(event.target.value)} /></label>
-          <div className="wp-actions"><button type="button" className="wp-button" onClick={() => setDecision(undefined)}>Cancel</button>
-            <button className="wp-button primary" disabled={locked || !reason.trim()}>Send feedback</button></div>
-        </form>}
+        {decision==='changes'&&<ChangeRequest title="Request release changes" action="Send feedback" busy={locked}
+          context="Adding files creates a linked backlog idea for this release." close={()=>setDecision(undefined)}
+          submit={async(feedback,files)=>{
+            if(await perform('decide-release',{releaseId:release.id,decision:'request-changes',feedback,expected,files:await uploads(files)}))setDecision(undefined)
+            else throw Error('Could not save the request. Check the release and file formats.')
+          }}/>}
         {decision === 'deploy' && <div className="studio-form studio-decision">
           <p>Deploy {release.version} to Local candidate? The candidate must pass health checks before it replaces the current release.</p>
           <div className="wp-actions"><button className="wp-button" onClick={() => setDecision(undefined)}>Cancel</button>

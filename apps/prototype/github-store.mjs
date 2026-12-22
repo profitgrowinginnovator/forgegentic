@@ -142,7 +142,7 @@ export async function githubStudioStore({ repository, branch = 'forgegentic-stat
       for (let attempt = 0; attempt < 5; attempt++) {
         const current = await snapshot()
         const { state } = current
-        const result = mutation(state)
+        const result = await mutation(state)
         if (await save(current, state)) return result
       }
       throw new Error('GitHub Studio history changed repeatedly. Retry this action.')

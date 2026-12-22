@@ -123,9 +123,9 @@ export function lifecycleMutation(state, data) {
     prototype.test = { digest: prototype.digest, at: stamp(), note: typeof data.note === 'string' ? data.note.trim().slice(0, 500) : '' }
   } else if (data.action === 'decide-prototype') {
     if (prototype.decision) throw new Error('A decision already exists for this revision.')
-    if (data.decision === 'approve' && prototype.test && (!prototype.artifact || prototype.test.digest === prototype.digest)) prototype.decision = { status: 'approved', at: stamp() }
+    if (data.decision === 'approve' && !idea.pendingFiles && (!prototype.test || !prototype.artifact || prototype.test.digest === prototype.digest)) prototype.decision = { status: 'approved', at: stamp() }
     else if (data.decision === 'request-changes') {
       prototype.decision = { status: 'changes-requested', at: stamp(), feedback: required(data.feedback, 1000, 'Describe the required changes.') }
-    } else throw new Error('Test this revision before approving it.')
+    } else throw new Error('Resolve pending files or refresh the current revision.')
   }
 }

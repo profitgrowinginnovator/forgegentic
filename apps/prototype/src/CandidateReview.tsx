@@ -1,3 +1,4 @@
+import ChangeRequest from './ChangeRequest'
 import { useId, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -7,10 +8,14 @@ import type { Candidate } from './CandidatePanel'
 const tabs = ['Changes', 'Project documents', 'Verification'] as const
 const documentViews = ['Preview', 'Source', 'Diff'] as const
 
-export default function CandidateReview({ candidate, busy, deployment, onRework, onPublish, onHistory, loadContent }: {
+export default function CandidateReview({ candidate, busy, deployment, onFiles,existing,revision,error,onRework, onPublish, onHistory, loadContent }: {
   candidate: Candidate
   busy: boolean
   deployment?: { approved: boolean; approve: () => Promise<boolean>; open: () => void }
+  onFiles:(note:string,files:File[])=>Promise<void>
+  existing?:string[]
+  revision?:number
+  error?:string
   onRework: (feedback: string, path?: string) => Promise<void>
   onPublish: () => Promise<void>
   onHistory: (attempt?: number) => Promise<void>
@@ -21,7 +26,6 @@ export default function CandidateReview({ candidate, busy, deployment, onRework,
   const [path, setPath] = useState('')
   const [format, setFormat] = useState<typeof documentViews[number]>('Preview')
   const [decision, setDecision] = useState<'rework' | 'approve'>()
-  const [feedback, setFeedback] = useState('')
   const documents = candidate.documents ?? []
   const document = documents.includes(path) ? path : undefined
   const attached = tab === 'Project documents' ? document : undefined
@@ -107,17 +111,9 @@ export default function CandidateReview({ candidate, busy, deployment, onRework,
           {candidate.releasePlan?.tag && <> This also approves release <code>{candidate.releasePlan.tag}</code>.</>}
           {candidate.releasePlan?.mode === 'workflow' && <> This also approves the <code>{candidate.releasePlan.workflow}</code> release workflow.</>}
         </p>}
-      {decision === 'rework' && <form className="studio-form studio-decision" onSubmit={async event => {
-        event.preventDefault()
-        if (!busy && feedback.trim()) await onRework(feedback.trim(), attached)
-      }}>
-        <label>What should change?<textarea required maxLength={4000} rows={4} value={feedback} onChange={event => setFeedback(event.target.value)} /></label>
-        {attached && <p>Attached document <code>{attached}</code></p>}
-        <div className="actions">
-          <button className="button" type="button" onClick={() => setDecision(undefined)}>Cancel</button>
-          <button className="button primary" disabled={busy || !feedback.trim()}>Send feedback and rebuild</button>
-        </div>
-      </form>}
+      {decision === 'rework' && <ChangeRequest title="Rework build" action="Send feedback and rebuild" {...{existing,revision,error,busy}}
+        context={attached?'Attached document · '+attached:undefined}
+        close={()=>setDecision(undefined)} submit={(note,files)=>files.length?onFiles(note+(attached?' · '+attached:''),files):onRework(note,attached)}/>}
       {decision === 'approve' && deployment && <div className="studio-form studio-decision">
         <p>Approve commit <code>{candidate.commit}</code> for the verified deployment target.</p>
         <div className="actions">

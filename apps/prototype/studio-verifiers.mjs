@@ -2,13 +2,13 @@ import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
+import { isDeepStrictEqual, promisify } from 'node:util'
 
 const exec = promisify(execFile)
 
 export function studioVerifiers(root, engine) {
   const directory = join(root, 'verifiers')
-  const operations = new Set()
+  const operations = new Map()
   const file = repository => join(directory, createHash('sha256').update(repository).digest('hex') + '.json')
 
   async function approved(repository) {
@@ -44,20 +44,71 @@ export function studioVerifiers(root, engine) {
     }
   }
 
-  async function handle(action, repository, data) {
-    if (action === 'verifier-status') return receipt(await approved(repository), repository)
+  async function save(repository, record) {
+    const temporary = join(directory, randomUUID() + '.tmp')
+    await writeFile(temporary, JSON.stringify(record), { flag: 'wx', mode: 0o600 })
+    try {
+      await rename(temporary, file(repository))
+    } finally {
+      await rm(temporary, { force: true })
+    }
+  }
+
+  // Serialize changes per repository. A second build reuses the first one's image.
+  async function exclusive(repository, operation) {
+    const previous = operations.get(repository)
+    const pending = (previous ?? Promise.resolve()).catch(() => {}).then(operation)
+    operations.set(repository, pending)
+    try {
+      return await pending
+    } finally {
+      if (operations.get(repository) === pending) operations.delete(repository)
+    }
+  }
+
+  function forCheckout(repository, checkout, base) {
+    return exclusive(repository, async () => {
+      const saved = await approved(repository)
+      if (!saved || saved.prepared.starter) throw new Error('The workspace verifier configuration changed during checkout.')
+      const summary = JSON.parse(await call(['verifier-suggest', checkout, base]))
+      if (summary.base !== base || summary.profile?.repository !== repository) {
+        throw new Error('Verifier inputs do not match the selected repository and revision.')
+      }
+
+      // Input digests change with releases. The approved checks and permissions must stay fixed.
+      const policy = ({ key, base, profile, ...settings }) => ({
+        ...settings, profile: { ...profile, inputs: profile.inputs.map(([path]) => path) },
+      })
+      if (!isDeepStrictEqual(policy(saved.summary), policy(summary))) {
+        throw new Error('The verifier recipe, checks or permissions changed. Review the new policy in Settings.')
+      }
+      if (summary.key === saved.prepared.key) return saved
+      const prepared = JSON.parse(await call(['verifier-prepare', checkout, base, summary.key], 15 * 60 * 1000))
+      if (prepared.key !== summary.key || !isDeepStrictEqual(prepared.profile, summary.profile)) {
+        throw new Error('Prepared verifier does not match the selected inputs.')
+      }
+      const record = { ...saved, prepared, summary }
+      await save(repository, record)
+      return record
+    })
+  }
+
+  function handle(action, repository, data) {
+    if (action === 'verifier-status') return approved(repository).then(record => receipt(record, repository))
+    return exclusive(repository, () => configure(action, repository, data))
+  }
+
+  async function configure(action, repository, data) {
     const automatic = action === 'verifier-auto'
     if (automatic) {
       const saved = await approved(repository)
       if (saved) return receipt(saved, repository)
     }
-    if (operations.has(repository)) throw new Error('This workspace already has a verifier operation in progress.')
     if (action === 'verifier-approve' &&
         (!/^[a-f0-9]{64}$/.test(data.key ?? '') || typeof data.autoBuild !== 'boolean' ||
          !Number.isInteger(data.attempts) || data.attempts < 1 || data.attempts > 3)) {
       throw new Error('Review the proposed checks and choose between one and three attempts.')
     }
-    operations.add(repository)
     let scratch
     try {
       await mkdir(directory, { recursive: true, mode: 0o700 })
@@ -80,19 +131,12 @@ export function studioVerifiers(root, engine) {
       if (!automatic && data.key !== summary.key) throw new Error('The proposed checks changed. Review the current profile before approving.')
       const prepared = starter ? { key: summary.key, starter } : JSON.parse(await call(['verifier-prepare', ...args, summary.key], 15 * 60 * 1000))
       const record = { prepared, summary, autoBuild: automatic ? true : data.autoBuild, attempts: automatic ? 2 : data.attempts }
-      const temporary = join(directory, randomUUID() + '.tmp')
-      await writeFile(temporary, JSON.stringify(record), { flag: 'wx', mode: 0o600 })
-      try {
-        await rename(temporary, file(repository))
-      } finally {
-        await rm(temporary, { force: true })
-      }
+      await save(repository, record)
       return receipt(record, repository)
     } finally {
-      operations.delete(repository)
       if (scratch) await rm(scratch, { recursive: true, force: true })
     }
   }
 
-  return { approved, summaries, handle }
+  return { approved, summaries, handle, forCheckout }
 }

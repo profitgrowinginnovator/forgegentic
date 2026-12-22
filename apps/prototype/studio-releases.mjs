@@ -1,3 +1,4 @@
+import { saveFiles } from './studio-files.mjs'
 import { recordObservation } from './studio-operations.mjs'
 import { isAbsolute } from 'node:path'
 import { execFile } from 'node:child_process'
@@ -115,7 +116,7 @@ function check(provider, productId, deployment, release) {
     functionalPath: release.functionalPath, functionalBody: release.functionalBody })
 }
 
-async function execute({ store, data, repositories, checkout, engine, releasePolicies = {} }) {
+async function execute({ store, stateRoot, data, repositories, checkout, engine, releasePolicies = {} }) {
   const { productId, action } = data
   if (!releaseActions.includes(action)) throw new Error('Unknown release action.')
   const provider = await import('./studio-docker.mjs')
@@ -222,7 +223,16 @@ async function execute({ store, data, repositories, checkout, engine, releasePol
     }
     if (action === 'decide-release' && data.decision === 'request-changes') {
       const feedback = required(data.feedback, 500, 'Describe what needs to change.')
-      await change(saved => { registered(saved, release.id).approval = { status: 'changes-requested', feedback, at: stamp() } })
+      const draft = {id:randomUUID()}
+      if (data.files?.length) await saveFiles(stateRoot,draft,product,data.files)
+      await store.change(state=>{
+        const saved=workspace(state,productId)
+        const target=registered(saved,release.id)
+        if ((saved.environment?.current?.id??null)!==(data.expected??null)) throw Error('Deployment changed.')
+        if(draft.sources)state.ideas.push({...draft,productId,title:'Revise release '+release.version,
+          description:feedback,createdAt:stamp(),releaseId:release.id})
+        target.approval={status:'changes-requested',feedback,at:stamp(),ideaId:draft.sources?draft.id:undefined}
+      })
       return
     }
     if (!test || test.releaseId !== release.id || test.status !== 'running') throw new Error('Start the matching test build first.')

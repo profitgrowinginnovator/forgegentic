@@ -48,7 +48,7 @@ export function isCandidateRunning(candidate?: Candidate) {
 
 export default function CandidatePanel({
   ideaId, approved, prototypeFingerprint, configured, setupNeeded, initialCandidate, busy, mutate, openSettings,
-  showVerification, showReview, verifierChecks, onVerifying, onStatus, onRework, onPublished, deployment,
+  showVerification, showReview, verifierChecks, onVerifying, onStatus, onFiles,existing,revision,error,onRework, onIdeaRework, onPublished, deployment,
 }: {
   ideaId: string
   approved: boolean
@@ -61,6 +61,11 @@ export default function CandidatePanel({
   openSettings: () => void
   showVerification: boolean
   showReview: boolean
+  onIdeaRework: () => void
+  onFiles:(note:string,files:File[])=>Promise<void>
+  existing?:string[]
+  revision?:number
+  error?:string
   onRework: () => void
   onPublished: () => void
   deployment?: { approved: boolean; approve: () => Promise<boolean>; open: () => void }
@@ -133,13 +138,13 @@ export default function CandidatePanel({
     if (action === 'candidate-start' || action === 'candidate-rework') {
       setReview(undefined)
       setReviewError(false)
-      if (action === 'candidate-rework') onRework()
+      if (action === 'candidate-rework' || showVerification) onRework()
     }
   }
 
   if (showReview && approved && canReview && !candidate?.run) {
     if (review?.commit && (review.commit === reviewCommit || review.previousAttempt !== undefined)) {
-      return <CandidateReview key={review.previousAttempt ?? review.commit} candidate={review} busy={busy} deployment={deployment}
+      return <CandidateReview {...{onFiles,existing,revision,error}} key={review.previousAttempt ?? review.commit} candidate={review} busy={busy} deployment={deployment}
         onHistory={loadReview} loadContent={(kind, path, signal) => loadContent(review, kind, path, signal)}
         onRework={(feedback, path) => perform('candidate-rework', { commit: review.commit, feedback, path })}
         onPublish={() => perform('candidate-deploy-approve', { approvalKey: review.approvalKey, commit: review.commit, releaseToken: review.releasePlan?.token })} />
@@ -223,6 +228,16 @@ export default function CandidatePanel({
           </>}
         </section> : running && candidate.phase !== 'verifying' && <p>{candidate.activity ?? 'Preparing the implementation'}</p>)}
         {candidate.failure && <p role="alert" className="error">{candidate.failure}</p>}
+        {approved && showVerification && candidate.status === 'failed' && !candidate.run && !pr &&
+          <section aria-label="Verification recovery">
+            <p>Start a fresh build with the previous failure details. Studio keeps earlier attempts and runs verification again.</p>
+            <div className="actions">
+              <button className="button primary" disabled={busy || !prototypeFingerprint}
+                onClick={() => void perform('candidate-start', { prototypeFingerprint })}>Fix and rebuild</button>
+              <button className="button" disabled={busy} onClick={openSettings}>Verification settings</button>
+              <button className="button" disabled={busy} onClick={onIdeaRework}>Rework idea</button>
+            </div>
+          </section>}
         {candidate.status === 'review-blocked' && <p>This candidate changes protected project configuration.</p>}
         {showVerification && candidate.phase === 'verifying' && recentOutput && <section aria-label="Recent verification output">
           <h4>Latest verification output</h4>

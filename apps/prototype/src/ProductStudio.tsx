@@ -1,3 +1,9 @@
+import { Backlog, Evolve, inBacklog } from './IdeaPlanning'
+import { FilePicker, encodeFile, uploads } from './Attachments'
+import ChangeRequest from './ChangeRequest'
+import PrototypeReview from './PrototypeReview'
+import { Lightbulb, Search, PanelsTopLeft, Hammer, ShieldCheck, ClipboardCheck, Rocket, Activity, Wrench, Sprout, ListOrdered } from 'lucide-react'
+const icons={Idea:Lightbulb,Discover:Search,Prototype:PanelsTopLeft,Build:Hammer,Verify:ShieldCheck,Review:ClipboardCheck,Deploy:Rocket,Operate:Activity,Maintain:Wrench,Evolve:Sprout}
 import ReleaseHandoff, { type Handoff } from './ReleaseHandoff'
 import VerifierSettings, { type Verifier } from './VerifierSettings'
 import { useContext, useEffect, useRef, useState } from 'react'
@@ -14,7 +20,9 @@ import type { ManagedWorkspace } from './studio-navigation'
 type DiscoveryResult = {
   requirements: string[]; assumptions: string[]; questions: string[]; acceptance: string[]
 }
-type Idea = {
+export type Idea = {
+  priority?:string;parentId?:string;parentRevision?:number;afterId?:string
+  schedule?:{waiting?:boolean;weekly?:boolean;checkedAt?:number;error?:string}
   localDeployment?: { status: 'installing' | 'restarting' | 'checking' | 'implemented' | 'rolling-back' | 'rolled-back' | 'failed'; version: string; error?: string }
   files?: string[]
   inputImpact?: {reassess:string[], unchanged:string[]}
@@ -26,39 +34,16 @@ type Idea = {
   discovery?: { status: 'running' | 'passed' | 'failed' | 'cancelled'; runId: string; result?: DiscoveryResult; error?: string }
   answers?: string[]; featureId?: string; prototype?: Prototype; candidateFingerprint?: string
 }
-type Workspace = ManagedWorkspace & WorkspaceReleaseState
-type Studio = { localUpgrade?: boolean; deployApproval?: { status: string }; releaseHandoff?: Handoff; candidateError?: string; verifier?: Verifier; verifierProfiles?: Record<string, Verifier>; repositories: string[]; products: Workspace[]; ideas: Idea[]; selectedProductId?: string; docker: boolean; candidateBuild?: boolean; candidate?: Candidate; githubSetup?: boolean; githubAuthenticated?: boolean; codexAuthenticated?: boolean; signIns?: { github?: { status: string; code?: string }; codex?: { status: string; code?: string } } }
+export type Workspace = {ideaQueue?:string[]} & ManagedWorkspace & WorkspaceReleaseState
+type Studio = { submittedId?:string; localUpgrade?: boolean; deployApproval?: { status: string }; releaseHandoff?: Handoff; candidateError?: string; verifier?: Verifier; verifierProfiles?: Record<string, Verifier>; repositories: string[]; products: Workspace[]; ideas: Idea[]; selectedProductId?: string; docker: boolean; candidateBuild?: boolean; candidate?: Candidate; githubSetup?: boolean; githubAuthenticated?: boolean; codexAuthenticated?: boolean; signIns?: { github?: { status: string; code?: string }; codex?: { status: string; code?: string } } }
 type Action = Record<string, unknown>
 type View = 'Overview' | 'Features' | 'Work' | 'Releases & environments' | 'Settings'
 const views: View[] = ['Overview', 'Features', 'Work', 'Releases & environments', 'Settings']
 
 const endpoint = '/api/v1/studio'
 const stages = ['Idea', 'Discover', 'Prototype', 'Build', 'Verify', 'Review', 'Deploy', 'Operate', 'Maintain', 'Evolve'] as const
-type Mutation = (action: Action, signal?: AbortSignal) => Promise<Studio | undefined>
+export type Mutation = (action: Action, signal?: AbortSignal) => Promise<Studio | undefined>
 type Stage = typeof stages[number]
-
-function encodeFile(file: File) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result).split(',').at(-1)!)
-    reader.onerror = reader.onabort = () => reject()
-    reader.readAsDataURL(file)
-  })
-}
-
-function FilePicker({files,setFiles,busy}: {files: File[], setFiles: (files: File[]) => void, busy: boolean}) {
-  return <>
-          <label>Idea files<input type="file" multiple disabled={busy} onChange={event => {
-            const added = Array.from(event.target.files ?? [])
-            setFiles([...files, ...added])
-            event.target.value = ''
-          }} /></label>
-          <small>Originals stay in local Studio storage. Use a separate line like “Required file: mission.zip” in the brief to block discovery until a file is present. Names may appear in workspace history.</small>
-          {files.map((file, index) => <div key={index}>{file.name} <button type="button" className="button" disabled={busy}
-            aria-label={'Remove ' + file.name} onClick={() => setFiles(files.filter((_, i) => i !== index))}>Remove</button></div>)}
-
-  </>
-}
 
 function ideaStatus(idea: Idea) {
   if (idea.localDeployment?.status === 'implemented') return 'Implemented'
@@ -74,8 +59,8 @@ function ideaStatus(idea: Idea) {
   return 'Ready for discovery'
 }
 
-function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, openSettings }: {
-  idea: Idea; product: Workspace; busy: boolean; candidateBuild: boolean; verifier?: Verifier; openSettings: () => void; mutate: Mutation
+function StagePanel({ ideas,open,error,idea, product, busy, mutate, candidateBuild, verifier, openSettings }: {
+  ideas:Idea[];open:(id:string)=>void;error:string;idea: Idea; product: Workspace; busy: boolean; candidateBuild: boolean; verifier?: Verifier; openSettings: () => void; mutate: Mutation
 }) {
   const prototype = idea.prototype
   const setupNeeded = verifier?.status === 'unconfigured' && !candidateBuild
@@ -84,8 +69,6 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
   const [candidateProgress, setCandidateProgress] = useState<{ digest?: string; candidate?: Candidate }>()
   const currentCandidate = candidateProgress?.digest === prototype?.digest ? candidateProgress?.candidate : undefined
   const [launchError, setLaunchError] = useState('')
-  const [reviewing, setReviewing] = useState(false)
-  const [feedback, setFeedback] = useState('')
   const [revisionDraft, setRevisionDraft] = useState<{ digest: string; text: string }>()
   const discovery = idea.discovery
   const result = discovery?.result
@@ -124,13 +107,13 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
   }, [operatingLocally])
   const unlocked: Partial<Record<Stage, boolean>> = {
     Verify: verifyEnabled, Review: reviewEnabled, Deploy: deployEnabled, Operate: deployedBefore || operatingLocally,
-    Maintain: false, Evolve: false,
+    Maintain: !stopped && (deployed || localDeployment?.status==='implemented'), Evolve: !stopped && (deployed || localDeployment?.status==='implemented'),
   }
   const requestedStage = selection ?? (operatingLocally ? 'Operate' : deployed || publishedPr ? 'Deploy' : readyForReview ? 'Review' : release ? 'Verify' : buildApproved ? 'Build' : prototype ? 'Prototype' : discovery ? 'Discover' : 'Idea')
   const stage = unlocked[requestedStage] === false ? developing || !verifyEnabled ? 'Build' : 'Verify' : requestedStage
-  const [change, setChange] = useState<'stop' | 'rework'>()
+  const [change, setChange] = useState<'stop'|'rework'|'refine'|'prototype'>()
   const [reason, setReason] = useState('')
-  const [brief, setBrief] = useState(idea.description)
+
   const [draft, setDraft] = useState<{ runId: string; values: string[] }>()
   const runId = discovery?.runId ?? ''
   const answers = draft?.runId === runId ? draft.values : idea.answers ?? result?.questions.map(() => '') ?? []
@@ -141,33 +124,25 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
   async function generatePrototype(steps?: string[]) {
     const saved = await mutate({ action: 'generate-prototype', ideaId: idea.id, steps })
     const revision = saved?.ideas.find(item => item.id === idea.id)?.prototype
-    if (revision) location.assign(prototypeUrl(revision.digest))
+    if (revision) setSelection('Prototype')
   }
 
-  const [added,setAdded] = useState<File[]>([])
-  const [fileError,setFileError] = useState('')
-  async function saveChange(event: FormEvent) {
-    event.preventDefault()
-    if (!change || !reason.trim()) return
-    const files = []
-    if (change === 'rework') for (const file of added) {
-      try { files.push({name:file.name,data:await encodeFile(file)}) }
-      catch { setFileError(file.name + ' could not be read.'); return }
-    }
-    const action: Action = change === 'stop' ? { action: 'stop', ideaId: idea.id, reason }
-      : { action: 'rework', ideaId: idea.id, reason, description: brief, files: files.length ? files : undefined }
-    if (await mutate(action)) {
-      setChange(undefined)
-      setSelection(change === 'rework' ? 'Idea' : undefined)
-      setReason('')
+
+  function beginRework(){setChange('rework')}
+  async function rework(note:string,files:File[],description:string){
+    const saved=await mutate({action:'rework',ideaId:idea.id,reason:note,description,digest:prototype?.digest,files:await uploads(files)})
+    if(!saved)return
+    setChange(undefined);setLaunch(undefined);setLaunchError('');setCandidateProgress(undefined);setDraft(undefined)
+    setSelection('Idea')
+    if(!files.length && (change==='refine'||change==='prototype')){
+      if(await mutate({action:'discover',ideaId:idea.id}))setSelection('Discover')
     }
   }
-
   return <section className="panel studio-delivery" aria-label="Idea delivery lifecycle">
     <div className="panel-heading studio-delivery-heading"><div>
       <h2>{idea.title}</h2><p>{ideaStatus(idea)}</p>
     </div><div className="actions">
-      <button className="button" disabled={busy} onClick={() => { setAdded([]); setFileError(''); setChange('rework'); setBrief(idea.description); setReason('') }}><RotateCcw size={15} /> Rework idea</button>
+      <button className="button" disabled={busy} onClick={beginRework}><RotateCcw size={15} /> Rework idea</button>
       {!stopped && <button className="button studio-stop" disabled={busy} onClick={() => { setChange('stop'); setReason('') }}><Square size={14} /> Stop idea</button>}
     </div></div>
     <div className="stages studio-stages" aria-label="Delivery stages">
@@ -175,31 +150,28 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
         const complete = item === 'Idea' || item === 'Discover' && discovery?.status === 'passed' || item === 'Prototype' && prototype?.decision?.status === 'approved'
           || item === 'Build' && Boolean(release || currentCandidate?.phase === 'verifying' || ['passed', 'integrated'].includes(currentCandidate?.status ?? ''))
           || item === 'Verify' && Boolean(release?.verification || ['passed', 'integrated'].includes(currentCandidate?.status ?? ''))
-          || item === 'Review' && release?.approval?.status === 'approved' || item === 'Deploy' && (deployed || operatingLocally)
+          || item === 'Review' && (publishedPr || release?.approval?.status === 'approved') || item==='Operate' && (deployed||localDeployment?.status==='implemented') || item === 'Deploy' && (deployed || operatingLocally)
         const running = item === 'Discover' && active || item === 'Build' && developing ||
           item === 'Verify' && candidateRunning && currentCandidate?.phase === 'verifying'
-        const Icon = running ? Clock3 : complete ? Check : Circle
-        return <button key={item} className={'stage' + (stage === item ? ' current' : '')} aria-pressed={stage === item}
+        const Icon = icons[item]
+        return <button key={item} className={'stage' + (stage === item ? ' current' : '')+(complete?' done':'')} aria-pressed={stage === item}
           disabled={unlocked[item] === false}
-          onClick={() => setSelection(item)}><Icon className={running ? 'awaiting_approval' : complete ? 'succeeded' : 'muted'} size={14} />{item}</button>
+          onClick={() => setSelection(item)}><span><Icon size={19}/>{running?<Clock3 className="badge" size={14}/>:complete?<Check className="badge" size={14}/>:null}</span>{item}</button>
       })}
     </div>
     <div className="studio-stage-body">
-      {change && <form className="studio-form studio-decision" onSubmit={saveChange}>
-        {change === 'rework' && <>
-          <p>Existing files · {idea.files?.join(', ') || 'None'}. Matching names propose replacements. Other files supplement the idea.</p>
-          <FilePicker files={added} setFiles={setAdded} busy={busy} />
-          {fileError && <p role="alert">{fileError}</p>}
-        </>}
-        <h3>{change === 'stop' ? 'Stop this idea' : 'Send this idea for rework'}</h3>
-        <p>{change === 'stop' ? 'Stop active work and keep its history. You can rework the idea later.' : 'Keep the previous work in history and return the revised brief to Idea.'}</p>
-        <label>Reason<textarea required maxLength={500} rows={2} value={reason} onChange={e => setReason(e.target.value)} /></label>
-        {change === 'rework' && <label>Revised brief<textarea required maxLength={4000} rows={4} value={brief} onChange={e => setBrief(e.target.value)} /></label>}
-        <div className="actions">
-          <button type="button" className="button" onClick={() => setChange(undefined)}>Cancel</button>
-          <button className="button primary" disabled={busy || !reason.trim() || (change === 'rework' && !brief.trim())}>{change === 'stop' ? 'Confirm stop' : 'Save rework'}</button>
-        </div>
-      </form>}
+      {change==='stop'&&<form className="studio-form studio-decision" onSubmit={async event=>{
+        event.preventDefault()
+        if(await mutate({action:'stop',ideaId:idea.id,reason})){setChange(undefined);setSelection(undefined)}
+      }}><h3>Stop this idea</h3><p>Stop active work and keep its history.</p>
+      <label>Reason<textarea required maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label>
+      <div className="actions"><button type="button" className="button" onClick={()=>setChange(undefined)}>Cancel</button>
+      <button disabled={busy||!reason.trim()} className="button primary">Confirm stop</button></div></form>}
+      {change&&change!=='stop'&&<ChangeRequest title={change==='refine'?'Refine discovery':change==='prototype'?'Refine prototype':'Rework idea'}
+        revision={prototype?.revision} existing={idea.files} brief={idea.description} busy={busy} error={error}
+        action={change==='rework'?'Save rework':'Restart discovery'} close={()=>setChange(undefined)} submit={rework}/>}
+      {idea.parentId&&<button className="wp-link" onClick={()=>open(idea.parentId!)}>Parent · {ideas.find(i=>i.id===idea.parentId)?.title} · Revision {idea.parentRevision}</button>}
+      {idea.afterId&&<button className="wp-link" onClick={()=>open(idea.afterId!)}>{idea.schedule?.waiting?'Scheduled after':'Prerequisite'} · {ideas.find(i=>i.id===idea.afterId)?.title}</button>}
       {idea.pendingFiles && <section><h3>Pending documents</h3>
         {idea.inputImpact && <p>Reassess after approval · {idea.inputImpact.reassess.join(', ') || 'No task inputs changed'}</p>}
         {idea.pendingFiles.map(f => <p key={f.name}>{f.name} v{f.version} · {f.sha256}</p>)}
@@ -219,8 +191,8 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
         <p role="status">{ideaStatus(idea)}{discovery && <> · Run <code>{discovery.runId}</code></>}</p>
         {discovery?.error && <p className="error">{discovery.error}</p>}
         {active && <p>Forgegentic is examining the repository and drafting requirements.</p>}
-        {!stopped && !active && (!result || Boolean(idea.answers?.length)) &&
-          <button className="button primary" disabled={busy} onClick={() => void mutate({ action: 'discover', ideaId: idea.id })}>{discoveryAction}</button>}
+        {!stopped && !active && !idea.pendingFiles &&
+          <button className="button primary" disabled={busy} onClick={() => result?setChange('refine'):void mutate({ action: 'discover', ideaId: idea.id })}>{discoveryAction}</button>}
         {result && <>
           <div className="studio-evidence">
             {([['Requirements', result.requirements], ['Assumptions', result.assumptions], ['Acceptance criteria', result.acceptance]] as const).map(([label, values]) =>
@@ -263,36 +235,26 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
         {prototype && <>
           {prototype.invalid && <p role="alert">Preview content changed. Regenerate and repeat the walkthrough before review.</p>}
           <p>Revision {prototype.revision} · {prototype.decision?.status ?? 'Awaiting review'}</p>
-          {(prototype.test || prototype.decision || stopped) &&
-            <a className="wp-link" href={prototypeUrl(prototype.digest)}>Open prototype <ArrowRight size={15} /></a>}
-          {!prototype.test && !prototype.decision && !stopped &&
-            <p>Finish the walkthrough for this revision to enable approval.</p>}
+          {!prototype.invalid&&<PrototypeReview key={prototype.digest} draft={prototype} url={prototypeUrl(prototype.digest)}/>}
           {prototype.test && <p>Walkthrough completed at {prototype.test.at}.{prototype.test.note && ` Note: ${prototype.test.note}`}</p>}
           {prototype.decision?.feedback && <p className="studio-note">{prototype.decision.feedback}</p>}
           {!prototype.invalid && !prototype.decision && !stopped && <div className="actions">
-            <button className="button" disabled={busy} onClick={() => setReviewing(true)}>Request changes</button>
-            {prototype.test ? <button className="button primary" disabled={busy} onClick={async () => {
+            <button className="button" disabled={busy} onClick={() => setChange('prototype')}>Request changes</button>
+            <button className="button primary" disabled={busy||!!idea.pendingFiles} onClick={async () => {
               const result = await mutate({ action: 'decide-prototype', ideaId: idea.id, digest: prototype.digest, decision: 'approve' })
               if (result) {
                 setLaunch(result.candidate)
                 setLaunchError(result.candidateError ?? '')
                 setSelection('Build')
               }
-            }}>{projectScope ? 'Approve prototype and build' : 'Approve prototype'}</button>
-              : <a className="button primary" href={prototypeUrl(prototype.digest)}>Test prototype <ArrowRight size={15} /></a>}
+            }}>{projectScope ? 'Approve & build' : 'Approve prototype'}</button>
           </div>}
-          {reviewing && !prototype.decision && <form className="studio-form studio-decision" onSubmit={async event => {
-            event.preventDefault()
-            if (await mutate({ action: 'decide-prototype', ideaId: idea.id, digest: prototype.digest, decision: 'request-changes', feedback })) setReviewing(false)
-          }}><label>What needs to change?<textarea required maxLength={1000} rows={3} value={feedback} onChange={event => setFeedback(event.target.value)} /></label>
-            <div className="actions"><button type="button" className="button" onClick={() => setReviewing(false)}>Cancel</button>
-              <button className="button primary" disabled={busy || !feedback.trim()}>Send feedback</button></div>
-          </form>}
         </>}
       </div>}
       <div hidden={!['Build', 'Verify', 'Review'].includes(stage)}>
         {launchError && <p role="alert" className="error">{launchError}</p>}
-        <CandidatePanel initialCandidate={launch} key={idea.candidateFingerprint ?? prototype?.digest} ideaId={idea.id} approved={buildApproved}
+        <CandidatePanel revision={prototype?.revision} existing={idea.files} error={error}
+          onFiles={(note,files)=>rework(note,files,idea.description)} onIdeaRework={() => { beginRework(); setSelection('Idea') }} initialCandidate={launch} key={idea.candidateFingerprint ?? prototype?.digest} ideaId={idea.id} approved={buildApproved}
           prototypeFingerprint={idea.candidateFingerprint} busy={busy} mutate={mutate} configured={candidateBuild} setupNeeded={setupNeeded} openSettings={openSettings}
           showVerification={stage === 'Verify'} showReview={stage === 'Review'} verifierChecks={verifier?.checks}
           deployment={releaseMatchesCandidate && release && release.approval?.status !== 'changes-requested' ? {
@@ -331,6 +293,14 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
         <h3>Operate</h3>{operatingLocally ? <p role="status">Studio v{localDeployment.version} · {localDeployment.status === 'implemented' ? 'Smoke test passed. Idea implemented.' : 'Running the workspace smoke test.'}</p> : <p>{deployed ? 'This release is running in Local candidate.' : 'This release was previously deployed.'}</p>}
         <a className="wp-link" href={workspaceUrl(idea.productId) + '&view=Releases'}>Open environments <ArrowRight size={15} /></a>
       </div>}
+        {(stage==='Operate'||stage==='Deploy')&&unlocked.Evolve&&<div className="actions"><button className="button primary" onClick={()=>setSelection('Evolve')}><Sprout size={16}/>Go to Evolve</button>
+        <button className="button" onClick={()=>setSelection('Maintain')}><Wrench size={16}/>Maintain</button></div>}
+      {stage==='Evolve'&&<Evolve {...{idea,ideas,product,open,busy,mutate}}/>}
+      {stage==='Maintain'&&<section className="studio-stage-section"><h3>Source integrity</h3>
+        {idea.files?.length?<><p>Check {idea.files.length} source files against their approved digests. Weekly checks run while local Studio is open.</p>
+        {idea.schedule?.checkedAt&&<p role="status">{new Date(idea.schedule.checkedAt).toLocaleString()} · {idea.schedule.error??'Source check passed'}</p>}
+        <div className="actions">{[!!idea.schedule?.weekly,!idea.schedule?.weekly].map((weekly,i)=><button key={i} className="button" disabled={busy} onClick={()=>void mutate({action:'source-check',productId:product.id,ideaId:idea.id,weekly})}>{i===0?'Check now':weekly?'Enable weekly checks':'Disable weekly checks'}</button>)}</div></>:<p>No source files attached. Use Rework idea to add documents.</p>}
+        <button className="wp-link" onClick={()=>setSelection('Evolve')}>Go to Evolve <ArrowRight size={16}/></button></section>}
       {!!idea.history?.length && <details className="studio-history"><summary>Idea history ({idea.history.length})</summary>
         <ul>{idea.history.map((entry, index) => <li key={index}>{entry.reason ?? 'Previous discovery run retained'}</li>)}</ul>
       </details>}
@@ -362,6 +332,7 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
   const [target, setTarget] = useState<string>()
   const [confirmation, setConfirmation] = useState('')
   const [archive, setArchive] = useState(false)
+  const [backlog,setBacklog]=useState(false)
   const [newIdea, setNewIdea] = useState(false)
   const [name, setName] = useState('')
   const [repository, setRepository] = useState('')
@@ -571,11 +542,16 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
         </div>
       </section></>}
       {view === 'Work' && <>
+      {!newIdea&&<div className="actions"><button className="wp-link" onClick={()=>{setIdeaId(undefined);setBacklog(false)}}>Ideas &amp; work</button>
+      <button className="wp-button" aria-pressed={backlog&&!idea} onClick={()=>{setIdeaId(undefined);setBacklog(true)}}><ListOrdered size={16}/>Backlog · {ideas.filter(inBacklog).length}</button></div>}
+      {backlog&&!idea&&!newIdea&&<Backlog ideas={ideas} product={product} mutate={mutate} busy={busy} open={setIdeaId} newIdea={()=>setNewIdea(true)}/>}
       {newIdea && <section className="panel" aria-label="Submit a new idea">
         <div className="panel-heading"><h2>New idea</h2></div>
         <form className="studio-form studio-create" onSubmit={async event => {
           event.preventDefault()
-          const featureId = new FormData(event.currentTarget).get('featureId')
+          const form=new FormData(event.currentTarget)
+          const featureId=form.get('featureId')
+          const start=(event.nativeEvent as SubmitEvent).submitter?.getAttribute('value')==='start'
           setReading(true)
           const attachments = []
           try {
@@ -587,23 +563,27 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
             setError(files[attachments.length].name + ' could not be read. Remove it or select it again.')
             return
           } finally { setReading(false) }
-          const updated = await mutate({ action: 'submit-idea', productId: product.id, title, description, featureId, files: attachments.length ? attachments : undefined })
+          const updated = await mutate({ action: 'submit-idea', productId: product.id, priority:form.get('priority'), title, description, featureId, files: attachments.length ? attachments : undefined })
           if (updated) {
-            setIdeaId(updated.ideas.filter(item => item.productId === product.id).at(-1)?.id)
+            const id=updated.submittedId??updated.ideas.filter(item=>item.productId===product.id).at(-1)?.id
+            if(!backlog||start)setIdeaId(id)
+            if(start&&id)await mutate({action:'discover',ideaId:id})
             setFiles([]); setTitle(''); setDescription(''); setNewIdea(false)
           }
         }}>
           <label>Idea title<input required maxLength={160} value={title} onChange={e => setTitle(e.target.value)} /></label>
           <label>Idea brief<textarea required maxLength={4000} rows={4} value={description} onChange={e => setDescription(e.target.value)} /></label>
           <FilePicker files={files} setFiles={setFiles} busy={busy || reading} />
+          <label>Priority<select name="priority" defaultValue="Normal"><option>High</option><option>Normal</option><option>Low</option></select></label>
           <label>Related feature<select name="featureId"><option value="">None</option>{features.filter(item => !item.retiredAt).map(item =>
             <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           <div className="actions"><button className="button" type="button" disabled={busy || reading} onClick={() => { setFiles([]); setNewIdea(false) }}>Cancel</button>
-            <button className="button primary" disabled={busy || reading || !title.trim() || !description.trim()}>Submit idea</button></div>
+            <button className="button primary" disabled={busy || reading || !title.trim() || !description.trim()}>{backlog?'Add to backlog':'Submit idea'}</button>
+            <button value="start" className="button" disabled={busy||reading||!title.trim()||!description.trim()}>Submit & start discovery</button></div>
         </form>
       </section>}
       <div>
-        {!idea && !newIdea && <>
+        {!idea && !newIdea && !backlog && <>
           <div className="summary" aria-label="Workspace activity">
             <div><small>Ideas</small><strong>{ideas.length}</strong></div>
             <div><small>In delivery</small><strong>{ideas.filter(item => isCandidateRunning(item.latest)).length}</strong></div>
@@ -633,8 +613,7 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
             </table><p className="wp-empty">{ideas.length ? 'No matches. Try another search or stage.' : 'Submit your first idea to start discovery.'}</p></div>
           </section>
         </>}
-        {idea && <button className="wp-link" onClick={() => setIdeaId(undefined)}>← Ideas &amp; work</button>}
-        {idea && <StagePanel key={idea.id} idea={idea} product={product} busy={busy} mutate={mutate}
+        {idea && <StagePanel ideas={ideas} error={error} open={setIdeaId} key={idea.id} idea={idea} product={product} busy={busy} mutate={mutate}
           candidateBuild={Boolean(idea.planned || studio?.candidateBuild || verifierProfile?.status === 'approved')}
           verifier={verifierProfile} openSettings={() => setView('Settings')} />}
       </div>

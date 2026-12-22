@@ -43,7 +43,7 @@ export function localStudioUpgrade({ engine, stateRoot, port, version, shutdown 
   async function consider(project, idea, release) {
     if (project !== repository || release.status !== 'released' || release.trigger !== 'git_tag' ||
         !idPattern.test(idea.id) || !versionPattern.test(release.version) || !versionPattern.test(version) ||
-        !/^[a-f0-9]{40}$/.test(release.revision) ||
+        typeof release.revision !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(release.revision) ||
         release.evidence !== repository + '/releases/tag/v' + release.version) return
     const previous = await receipt(idea.id)
     if (previous?.revision === release.revision || active || !newer(release.version, version)) return previous
@@ -51,7 +51,7 @@ export function localStudioUpgrade({ engine, stateRoot, port, version, shutdown 
     active = true
     const path = join(directory, idea.id + '.json')
     const record = { ideaId: idea.id, productId: idea.productId, version: release.version,
-      previousVersion: version, revision: release.revision, startedAt: Date.now(), status: 'installing' }
+      previousVersion: version, prototypeDigest: idea.prototype?.digest, revision: release.revision, startedAt: Date.now(), status: 'installing' }
     try {
       await mkdir(directory, { recursive: true, mode: 0o700 })
       const entries = await readdir(directory)
@@ -111,7 +111,7 @@ async function restart(path, previous, next, port, parent) {
 
   async function ready(child, expected, checkWorkspace) {
     const origin = 'http://127.0.0.1:' + port
-    for (let attempt = 0; attempt < 45; attempt++) {
+    for (let attempt = 0; attempt < (checkWorkspace ? 5 : 45); attempt++) {
       if (!child.pid || child.exitCode !== null || child.signalCode) break
       try {
         const page = await fetch(origin + '/', { signal: AbortSignal.timeout(1000) })
@@ -123,7 +123,7 @@ async function restart(path, previous, next, port, parent) {
         const asset = await fetch(origin + entry, { signal: AbortSignal.timeout(3000) })
         await asset.body.cancel()
         if (!asset.ok) throw new Error()
-        const response = await fetch(origin + '/api/v1/studio', { signal: AbortSignal.timeout(5000) })
+        const response = await fetch(origin + '/api/v1/studio', { signal: AbortSignal.timeout(60000) })
         if (!response.ok) throw new Error()
         const state = await response.json()
         if (state.products.some(item => item.id === record.productId) &&

@@ -31,7 +31,7 @@ export async function postgresStudioStore({ engine, namespace, url, initialize =
       // Mutations are synchronous and only change the supplied state. Retry on a competing write.
       for (let attempt = 0; attempt < 8; attempt++) {
         const { revision, state } = await snapshot()
-        const result = mutation(state)
+        const result = await mutation(state)
         if (await query('save', JSON.stringify({ revision, state })) === 't') return result
       }
       throw new Error('Studio state changed repeatedly. Retry this action.')

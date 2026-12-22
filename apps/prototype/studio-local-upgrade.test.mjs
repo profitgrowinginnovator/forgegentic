@@ -1,5 +1,6 @@
+import { localStudioUpgrade } from './studio-local-upgrade.mjs'
 import { spawn } from 'node:child_process'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:net'
@@ -63,3 +64,24 @@ test.runIf(process.platform !== 'win32').each([true, false])(
     }
   }, 15000,
 )
+
+test.each([40, 64, 41, 63, 65])('checks the full release revision (%i characters) before matching an installation', async length => {
+  const root = await mkdtemp(join(tmpdir(), 'forgegentic-release-'))
+  const repository = 'https://github.com/profitgrowinginnovator/forgegentic'
+  const idea = { id: '00000000-0000-4000-8000-000000000001', productId: 'workspace' }
+  const revision = 'a'.repeat(length)
+  const installed = { revision, status: 'implemented' }
+  try {
+    const directory = root
+    await mkdir(join(directory, 'local-upgrades'))
+    await writeFile(join(directory, 'local-upgrades', idea.id + '.json'), JSON.stringify(installed))
+    const upgrade = localStudioUpgrade({ stateRoot: directory, version: '0.3.7' })
+    const result = await upgrade.consider(repository, idea, {
+      status: 'released', trigger: 'git_tag', version: '0.3.7', revision,
+      evidence: repository + '/releases/tag/v0.3.7',
+    })
+    expect(result).toEqual([40, 64].includes(length) ? installed : undefined)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

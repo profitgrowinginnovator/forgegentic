@@ -102,3 +102,29 @@ it.each(['rework', 'publish'])('loads review details on demand before %s', async
       action.feedback === 'Cover restart after completion.' && action.path === document.path
   })).toBe(true)
 })
+
+it('recovers a failed verification in Work without a reviewable commit', async () => {
+  const workspace = { id: 'test', name: 'Test workspace', repository: 'https://github.com/example/project' }
+  const idea = { id: 'idea', productId: workspace.id, title: 'Attachments', description: 'Support ZIP files.',
+    prototype: { digest: 'preview', decision: { status: 'approved' } }, candidateFingerprint: 'fingerprint' }
+  const data = { repositories: [workspace.repository], products: [workspace], ideas: [idea], docker: true, candidateBuild: true }
+  const starts: unknown[] = []
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, options?: RequestInit) => {
+    const action = options?.body && JSON.parse(String(options.body))
+    if (action?.action === 'candidate-start') starts.push(action)
+    const candidate = starts.length ? { status: 'running', phase: 'developing' }
+      : { status: 'failed', phase: 'verifying', attempt: 2, failure: 'spawnSync zip ENOENT' }
+    return new Response(JSON.stringify({ ...data, candidate: action ? candidate : undefined }))
+  }))
+  render(<ProductStudio workspace={workspace.id} globalSettings={false} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Work' }))
+  fireEvent.click(await screen.findByRole('button', { name: idea.title }))
+  const rebuild = await screen.findByRole('button', { name: 'Fix and rebuild' })
+  expect(screen.getByRole('button', { name: 'Verify' }).getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getByText('spawnSync zip ENOENT')).toBeTruthy()
+  fireEvent.click(rebuild)
+  expect(await screen.findByText('Developing candidate')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Build' }).getAttribute('aria-pressed')).toBe('true')
+  expect(screen.queryByRole('button', { name: 'Fix and rebuild' })).toBeNull()
+  expect(starts).toEqual([{ action: 'candidate-start', ideaId: idea.id, prototypeFingerprint: 'fingerprint' }])
+})

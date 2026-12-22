@@ -40,3 +40,7 @@ Revision 7 of the installed workspace prototype was approved by the workspace op
 Revision 8 was approved on 2026-12-17. It introduces workspace verifier profiles, with explicit profile and scope approval before automatic candidate builds. Publishing still requires a separate exact-commit approval.
 
 The operator approved revision 1 of the repository instructions and self-development release loop pilot on 2026-12-20. Its scope is limited to this file and `deploy/local/README.md`.
+
+On 2026-12-22 the operator approved recovery preview 1 on condition that Fix and rebuild appears inside Studio. The Verify stage offers a fresh build with failure context, verification settings and idea rework. Earlier attempts remain available on disk.
+
+The operator approved the interactive lifecycle and backlog preview on 2026-12-22 for implementation and release. Prototype walkthroughs are optional. Approval of the current revision and approval of the exact verified release remain separate decisions.

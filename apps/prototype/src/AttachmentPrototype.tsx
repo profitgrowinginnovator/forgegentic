@@ -7,7 +7,7 @@ type SampleIdea = { title: string; brief: string; files: Attachment[] }
 
 export function isAttachmentPrototype(draft?: Prototype) {
   if (!draft || draft.artifact?.kind === 'html') return false
-  const brief = [draft.title, ...draft.steps].join(' ')
+  const brief = [draft.title, ...(draft.steps ?? [])].join(' ')
   return /\b(attachments?|files?)\b/i.test(brief) &&
     /\b(attach\w*|uploads?|select|added|add)\b/i.test(brief) &&
     /\b(new idea|submitted idea|submit\w* (?:an |the )?idea|idea form)\b/i.test(brief)

@@ -45,8 +45,8 @@ export function plannedRuns(root, engine, run) {
   async function handle(action, product, idea, checkout, input) {
     const preview = idea.prototype
     validateDraft(idea.id, preview)
-    if (!preview.artifact || preview.decision?.status !== 'approved' || preview.test?.digest !== preview.digest ||
-        idea.lifecycle === 'stopped') throw new Error('Approve the tested preview before starting work.')
+    if (!preview.artifact || preview.decision?.status !== 'approved' || (preview.test && preview.test.digest !== preview.digest) ||
+        idea.lifecycle === 'stopped') throw new Error('Approve the current preview before starting work.')
     const dir = directory(product, idea)
     const evidence = join(dir, 'run')
     const file = join(dir, 'projection.json')

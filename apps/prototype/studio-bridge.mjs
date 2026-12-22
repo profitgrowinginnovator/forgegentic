@@ -1,3 +1,5 @@
+import { schedules } from './studio-schedule.mjs'
+import { dequeue, implemented, planningFields, planIdea } from './studio-backlog.mjs'
 import { reassessment, proposalFiles, approveFiles, saveFiles, discoveryFiles } from './studio-files.mjs'
 import { validateDraft } from './studio-generated-preview.mjs'
 import { execFile } from 'node:child_process'
@@ -51,7 +53,8 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
   }
   async function onPublished(target, plan) {
     if (localUpgrade && plan.status === 'released' && await releaseActive(target)) {
-      await localUpgrade.consider(target.repository, { id: target.ideaId, productId: target.productId }, plan)
+      const idea = (await read()).ideas.find(item => item.productId === target.productId && item.id === target.ideaId)
+      if (idea) await localUpgrade.consider(target.repository, idea, plan)
     }
   }
   const versionReleases = managed && studioVersionReleases(stateRoot, engine, releaseHandoff, releaseActive, { onPublished })
@@ -69,6 +72,66 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
       return false
     }
   }
+  async function discover(activeStore,id,allowed,localCheckout,scheduled) {
+    const runId = randomUUID()
+    const input = await activeStore.change(async state => {
+      const idea = state.ideas.find(item => item.id === id)
+      const product = state.products.find(item => item.id === idea?.productId && allowed.includes(item.repository))
+      if (!product) throw new Error('Unknown managed idea.')
+      workspace(state, product.id)
+      if (idea.pendingFiles) throw Error('Approve pending files before resuming discovery.')
+      if (idea.lifecycle === 'stopped') throw new Error('Send this idea for rework before starting discovery.')
+      if (state.ideas.some(item => item.discovery?.status === 'running')) throw new Error('A discovery run is already active.')
+      if (scheduled && (idea.discovery || idea.lifecycle || scheduler.pin(idea)!==scheduled.pin ||
+        !(await scheduler.read(product,idea))?.waiting)) throw Error('Scheduled idea changed.')
+      if (idea.afterId) {
+        const prerequisite=state.ideas.find(t=>t.id===idea.afterId&&t.productId===product.id)
+        if (!implemented(product, prerequisite, await localUpgrade?.receipt(idea.afterId))) throw Error('Waiting for the prerequisite to be implemented.')
+      }
+      dequeue(product,idea.id)
+      const input = { ...idea }
+      if (idea.prototype) {
+        idea.prototypeHistory ??= []
+        idea.prototypeHistory.push(idea.prototype)
+        delete idea.prototype
+      }
+      if (idea.discovery) {
+        idea.history ??= []
+        idea.history.push({ discovery: idea.discovery, answers: idea.answers ?? [] })
+      }
+      delete idea.answers
+      delete idea.lifecycle
+      idea.discovery = { status: 'running', runId, deadline: Date.now() + 330000 }
+      return { idea: input, product }
+    })
+    let files
+    try {
+      files = await discoveryFiles(stateRoot,input.idea,input.product)
+      await startDiscovery({ engine, stateRoot, runId, ...input, files,
+        product: { ...input.product, repository: await localCheckout(input.product.repository) ?? input.product.repository } })
+    } catch (error) {
+      await activeStore.change(state => {
+        const idea = state.ideas.find(item => item.id === id)
+        if (idea?.discovery?.runId === runId) idea.discovery = { ...idea.discovery, status: 'failed', error: files ? 'Forgegentic could not start discovery.' : error.message }
+      })
+    }
+  }
+
+  const scheduler = !hosted && stateRoot ? schedules(stateRoot, async entry => {
+    const state=await read()
+    const product=state.products.find(p=>p.id===entry.productId&&!p.archivedAt)
+    const idea=state.ideas.find(t=>t.id===entry.ideaId&&t.productId===entry.productId)
+    if (!product || !idea || idea.lifecycle || !await scheduler.read(product,idea)) return
+    if(entry.weekly) return scheduler.check(product,idea,true)
+    if (idea.discovery || idea.pendingFiles || state.ideas.some(t=>t.discovery?.status==='running')) return
+    const dependency=state.ideas.find(t=>t.productId===product.id&&t.id===idea.afterId)
+    if(!implemented(product,dependency,await localUpgrade?.receipt(idea.afterId))) return
+    const binding=state.bindings?.find(b=>b.repository===product.repository)
+    if(!binding&&!repositories.includes(product.repository))return
+    if(binding&&await realpath(binding.checkout)!==binding.checkout)throw Error('Managed checkout changed.')
+    await discover(await scope(state,product.id),idea.id,[product.repository],async()=>binding?.checkout??checkout,entry)
+    await scheduler.remove(product,idea)
+  }) : undefined
   async function load() {
     const state = await read()
     if (hosted) return { repositories, docker, ...state }
@@ -106,7 +169,9 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
       const product = history.products.find(item => item.id === idea.productId)
       delete idea.localDeployment
       const deployment = await localUpgrade?.receipt(idea.id)
-      if (deployment?.productId === idea.productId && idea.lifecycle !== 'stopped') idea.localDeployment = deployment
+      if(product && scheduler) idea.schedule=await scheduler.read(product,idea)
+      if (deployment?.productId === idea.productId && idea.lifecycle !== 'stopped' && idea.prototype?.decision?.status==='approved' &&
+          (!deployment.prototypeDigest || deployment.prototypeDigest===idea.prototype.digest)) idea.localDeployment = deployment
       if (idea.prototype?.artifact || idea.prototype?.test?.digest) {
         try { validateDraft(idea.id, idea.prototype) }
         catch {
@@ -140,6 +205,13 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
     return { repositories, docker, ...history, localUpgrade: Boolean(localUpgrade), ...await managed?.authentication(), verifierProfiles, candidateBuild: Boolean(candidates?.enabled) }
   }
 
+  // Polling and the restart health check can overlap on a slow workspace.
+  let refresh
+  function refreshWorkspace() {
+    if (!refresh) refresh = load().finally(() => { refresh = undefined })
+    return refresh
+  }
+
   function install(server) {
     server.middlewares.use('/api/v1/studio', async (request, response) => {
       const send = (status, payload) => {
@@ -152,7 +224,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
       const uploading = !hosted && request.headers['x-idea-files'] === '1' && request.method === 'POST'
       if (!['/', ''].includes(request.url)) return send(404, {})
       try {
-        if (request.method === 'GET') return send(200, await load())
+        if (request.method === 'GET') return send(200, await refreshWorkspace())
         if (request.method !== 'POST') return send(405, {})
         if (request.headers.origin !== `${hosted ? 'https' : 'http'}://${request.headers.host}` ||
             request.headers['content-type'] !== 'application/json') return send(403, {})
@@ -167,8 +239,8 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
         }
         let data
         try { data = JSON.parse(body) } catch { return send(400, { error: 'Invalid studio request.' }) }
-        if (uploading && !['submit-idea','rework'].includes(data?.action)) return send(400, {})
-        if (!data || !['connect-account', 'github-workspace', 'register', 'submit-idea', 'discover', 'answer', 'stop', 'rework', 'approve-files', ...candidateActions, ...verifierActions, ...lifecycleActions, ...releaseActions, ...releaseHandoffActions, 'release-handoff-version-approve', 'candidate-deploy-approve'].includes(data.action)) {
+        if (uploading && !['submit-idea','rework','decide-release'].includes(data?.action)) return send(400, {})
+        if (!data || !['plan-idea','source-check','connect-account', 'github-workspace', 'register', 'submit-idea', 'discover', 'answer', 'stop', 'rework', 'approve-files', ...candidateActions, ...verifierActions, ...lifecycleActions, ...releaseActions, ...releaseHandoffActions, 'release-handoff-version-approve', 'candidate-deploy-approve'].includes(data.action)) {
           return send(400, { error: 'Unknown studio action.' })
         }
         if (hosted && ['discover', 'stop', 'rework','approve-files'].includes(data.action)) {
@@ -278,6 +350,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
           if (await realpath(binding.checkout) !== binding.checkout) throw new Error('The managed checkout path changed.')
           return binding.checkout
         }
+        let submittedId
         let selectedProductId
         let candidate
         let candidateError
@@ -320,7 +393,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
               return send(409, { error: 'The verified candidate changed. Review the current commit.' })
             }
           }
-          await runReleaseAction({ store: activeStore, data, repositories: allowed, engine, releasePolicies,
+          await runReleaseAction({ store: activeStore, stateRoot, data, repositories: allowed, engine, releasePolicies,
             checkout: await localCheckout(snapshot?.products.find(item => item.id === productId)?.repository) })
         } else if (data.action === 'register') {
           const repo = data.repository ?? (repositories.length === 1 ? repositories[0] : undefined)
@@ -340,9 +413,20 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
             state.products.push({ id, name, repository: repo, createdAt: new Date().toISOString() })
             return id
           })
+        } else if(data.action==='plan-idea'){
+          await activeStore.change(state=>planIdea(state,data))
+        } else if(data.action==='source-check'){
+          if(!scheduler) throw Error('Source checks require local Studio.')
+          const current=await activeStore.read()
+          const product=workspace(current,data.productId)
+          const idea=current.ideas.find(t=>t.id===data.ideaId&&t.productId===product.id)
+          if(!idea || idea.lifecycle || !idea.files?.length || !allowed.includes(product.repository)) throw Error('No available sources.')
+          await scheduler.check(product,idea,data.weekly===true)
         } else if (data.action === 'submit-idea') {
           if (!text(data.title, 160) || !text(data.description, 4000)) return send(400, { error: 'Enter a title and description.' })
           const draft = { id: randomUUID() }
+          submittedId=draft.id
+          if(data.schedule && (!scheduler||!data.afterId)) throw Error('Select a prerequisite in local Studio.')
           if (data.files !== undefined) {
             if (hosted) throw new Error('Use local Studio to attach files.')
             const owner = workspace(snapshot ?? await read(), data.productId)
@@ -353,9 +437,14 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
             const product = workspace(state, data.productId)
             if (!allowed.includes(product.repository)) throw new Error('Unknown managed product.')
             if (data.featureId && !product.features?.some(feature => feature.id === data.featureId && !feature.retiredAt)) throw new Error('Choose an active feature in this workspace.')
-            state.ideas.push({ featureId: data.featureId || undefined, ...draft, productId: data.productId, title: data.title.trim(),
+            state.ideas.push({ ...planningFields(state,data), featureId: data.featureId || undefined, ...draft, productId: data.productId, title: data.title.trim(),
               description: data.description.trim(), createdAt: new Date().toISOString() })
           })
+          if(data.schedule){
+            const current=await activeStore.read()
+            const idea=current.ideas.find(t=>t.id===draft.id)
+            await scheduler.save(workspace(current,idea.productId),idea,{waiting:true})
+          }
         } else if (data.action === 'approve-files') {
           const current = snapshot ?? await read()
           const proposed = structuredClone(current.ideas.find(item => item.id === data.ideaId))
@@ -371,41 +460,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
           })
         } else if (data.action === 'discover') {
           await load()
-          const runId = randomUUID()
-          const input = await activeStore.change(state => {
-            const idea = state.ideas.find(item => item.id === data.ideaId)
-            const product = state.products.find(item => item.id === idea?.productId && allowed.includes(item.repository))
-            if (!product) throw new Error('Unknown managed idea.')
-            workspace(state, product.id)
-            if (idea.pendingFiles) throw Error('Approve pending files before resuming discovery.')
-            if (idea.lifecycle === 'stopped') throw new Error('Send this idea for rework before starting discovery.')
-            if (state.ideas.some(item => item.discovery?.status === 'running')) throw new Error('A discovery run is already active.')
-            const input = { ...idea }
-            if (idea.prototype) {
-              idea.prototypeHistory ??= []
-              idea.prototypeHistory.push(idea.prototype)
-              delete idea.prototype
-            }
-            if (idea.discovery) {
-              idea.history ??= []
-              idea.history.push({ discovery: idea.discovery, answers: idea.answers ?? [] })
-            }
-            delete idea.answers
-            delete idea.lifecycle
-            idea.discovery = { status: 'running', runId, deadline: Date.now() + 330000 }
-            return { idea: input, product }
-          })
-          let files
-          try {
-            files = await discoveryFiles(stateRoot,input.idea,input.product)
-            await startDiscovery({ engine, stateRoot, runId, ...input, files,
-              product: { ...input.product, repository: await localCheckout(input.product.repository) ?? input.product.repository } })
-          } catch (error) {
-            await activeStore.change(state => {
-              const idea = state.ideas.find(item => item.id === data.ideaId)
-              if (idea?.discovery?.runId === runId) idea.discovery = { ...idea.discovery, status: 'failed', error: files ? 'Forgegentic could not start discovery.' : error.message }
-            })
-          }
+          await discover(activeStore, data.ideaId, allowed, localCheckout)
         } else if (data.action === 'stop' || data.action === 'rework') {
           if (!text(data.reason, 500)) return send(400, { error: 'Describe why the idea needs to change.' })
           if (data.action === 'rework' && !text(data.description, 4000)) return send(400, { error: 'Enter a revised brief.' })
@@ -427,7 +482,8 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
           await activeStore.change(state => {
             const idea = state.ideas.find(item => item.id === data.ideaId)
             if (!idea) throw new Error('Unknown managed idea.')
-            workspace(state, idea.productId)
+            dequeue(workspace(state, idea.productId),idea.id)
+            if(data.digest && idea.prototype?.digest!==data.digest) throw Error('Refresh the current revision.')
             if (draft) {
               if (idea.pendingFiles || JSON.stringify(idea.sources) !== JSON.stringify(draft.sources)) throw Error('Review current files first.')
               idea.pendingFiles = draft.pendingFiles
@@ -470,7 +526,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
             generateInitialPrototype(state, idea)
           })
         }
-        return send(200, { ...await load(), selectedProductId, candidate, candidateError })
+        return send(200, { ...await load(), submittedId, selectedProductId, candidate, candidateError })
       } catch (error) {
         return send(409, { error: error.message || 'The studio could not complete this action.' })
       }

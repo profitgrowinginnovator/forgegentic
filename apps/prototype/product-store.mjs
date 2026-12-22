@@ -49,7 +49,7 @@ export async function changeStudio(root, mutation) {
   const previous = pendingMutations.get(directory) ?? Promise.resolve();
   const change = previous.then(async () => {
     const state = await readStudio(directory);
-    const result = mutation(state);
+    const result = await mutation(state);
     await saveStudio(directory, state);
     return result;
   });
