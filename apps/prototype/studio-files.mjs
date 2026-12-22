@@ -1,5 +1,6 @@
+import { unpack, limit as limitValue } from './studio-archive.mjs'
 import { mkdir, writeFile, readFile, rm, stat } from 'node:fs/promises'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 
 function directory(root, idea, product) {
@@ -10,8 +11,10 @@ function directory(root, idea, product) {
 export async function saveFiles(root, idea, product, files, limit = Number(process.env.FORGEGENTIC_FILE_BYTES)) {
   if (!Array.isArray(files)) throw new Error('Choose files again.')
   if (!files.length) return
-  const dir = directory(root, idea, product)
-  await mkdir(join(root, 'idea-files'), { recursive: true, mode: 0o700 })
+  const submission = randomUUID()
+  const dir = join(directory(root, idea, product), submission)
+  const records = []
+  await mkdir(directory(root, idea, product), { recursive: true, mode: 0o700 })
   await mkdir(dir, { mode: 0o700 })
   const names = []
   try {
@@ -23,19 +26,55 @@ export async function saveFiles(root, idea, product, files, limit = Number(proce
       if (!bytes || bytes.toString('base64') !== data) throw new Error(name + ' could not be read. Select it again.')
       if (limit > 0 && bytes.length > limit) throw new Error(name + ' exceeds ' + limit + ' bytes. Remove it or choose a smaller file.')
       await writeFile(join(dir, String(names.length)), bytes, { flag: 'wx', mode: 0o600 })
+      if (names.includes(name)) throw Error(name + ': duplicate filename')
+      const previous = idea.sources?.find(item => item.name === name)
+      const record = { ideaId: idea.id, name, submission, index: names.length, version: (previous?.version ?? 0)+1, ...identity(bytes) }
+      if (/\.zip$/i.test(name)) {
+        try {
+          if (bytes.length > limitValue('ZIP_BYTES',50000000)) throw Error('ZIP upload limit exceeded')
+          record.documents = []
+          for (const doc of unpack(bytes)) {
+            const slot = record.index + '-' + record.documents.length
+            await writeFile(join(dir,slot),doc.data,{flag:'wx',mode:0o600})
+            record.documents.push({name:doc.name, slot, ...identity(doc.data)})
+          }
+        } catch (error) { throw Error(name + ': ' + error.message) }
+      } else if (!/\.(md|markdown|txt|json|ya?ml|csv|xml|pdf|docx|xlsx|rs|png|jpe?g)$/i.test(name)) throw Error(name + ': unsupported format')
       names.push(name)
+      records.push(record)
     }
     await writeFile(join(dir, 'names.json'), JSON.stringify(names), { mode: 0o600 })
-    idea.files = names
+    idea.pendingFiles = records
+    if (!idea.productId) approveFiles(idea, submission)
   } catch (error) {
     await rm(dir, { recursive: true, force: true })
     throw error
   }
 }
 
-export async function discoveryFiles(root, idea, product) {
+// Legacy stores have no digest or approval receipt. Import the original bytes
+// as proposals so an owner can explicitly approve the combined submission.
+export async function proposalFiles(root, idea, product, additions) {
+  if (idea.sources || !idea.files?.length) return additions
+  const dir = directory(root,idea,product)
+  const names = JSON.parse(await readFile(join(dir,'names.json'),'utf8'))
+  if (JSON.stringify(names) !== JSON.stringify(idea.files)) throw Error('Local idea files do not match.')
+  const files = []
+  for (const [index,name] of names.entries()) {
+    if (additions.some(file => file.name === name)) continue
+    try { files.push({name,data:(await readFile(join(dir,String(index)))).toString('base64')}) }
+    catch (error) { throw Error(name + ': ' + error.message) }
+  }
+  return [...files,...additions]
+}
+
+export async function discoveryFiles(root, idea, product, forceManifest = false) {
+  for (const [,name] of (idea.description ?? '').matchAll(/^Required file:\s*(.+)$/gmi)) {
+    if (!idea.files?.includes(name.trim())) throw Error(name.trim() + ': required file missing')
+  }
   if (!idea.files?.length) return []
   const dir = directory(root, idea, product)
+  if (idea.sources) return manifestFor(dir, idea, forceManifest)
   const names = JSON.parse(await readFile(join(dir, 'names.json'), 'utf8'))
   if (JSON.stringify(names) !== JSON.stringify(idea.files)) throw new Error('Local idea files do not match.')
   const inputs = []
@@ -51,4 +90,71 @@ export async function discoveryFiles(root, idea, product) {
   // Keep large collections out of the scheduler's command-line argument.
   if (Buffer.byteLength(JSON.stringify(inputs)) > 32000) return { manifest: join(dir, 'names.json'), directory: dir }
   return inputs
+}
+
+export function sourcePin(idea) {
+  return idea.sources && identity(Buffer.from(JSON.stringify(idea.sources))).sha256
+}
+
+function identity(bytes) {
+  return {size:bytes.length, sha256:createHash('sha256').update(bytes).digest('hex')}
+}
+
+export function approveFiles(idea, submission) {
+  if (!submission || idea.pendingFiles?.[0]?.submission !== submission) throw Error('Review current files first.')
+  const approvedAt = new Date().toISOString()
+  const updates = idea.pendingFiles.map(item => ({...item, approvedAt}))
+  idea.sourceHistory = [...(idea.sourceHistory ?? []), ...updates]
+  idea.sources = [...(idea.sources ?? []).filter(old => !updates.some(next => old.name === next.name)), ...updates]
+  idea.files = idea.sources.map(item => item.name)
+  delete idea.pendingFiles
+}
+
+async function manifestFor(dir, idea, forceManifest) {
+  const inputs = []
+  let large = false
+  for (const source of idea.sources) {
+    if (!/^[a-f0-9-]{36}$/.test(source.submission) || !Number.isSafeInteger(source.index) || source.ideaId !== idea.id || !source.approvedAt) throw Error(source.name + ': invalid approval')
+    const folder = join(dir,source.submission)
+    async function checked(item,slot) {
+      if (!/^\d+(-\d+)?$/.test(String(slot))) throw Error('Invalid file slot')
+      const path = join(folder,String(slot))
+      try {
+        const bytes = await readFile(path)
+        if (identity(bytes).sha256 !== item.sha256 || bytes.length !== item.size) throw Error('digest mismatch')
+        return {path,bytes}
+      } catch (error) { throw Error(item.name + ': ' + error.message) }
+    }
+    const {path,bytes} = await checked(source,source.index)
+    const documents = []
+    for (const item of source.documents ?? []) documents.push({...item,path:(await checked(item,item.slot)).path})
+    const text = bytes.length <= 32000 && !bytes.includes(0) ? bytes.toString() : undefined
+    inputs.push({...source,path,documents,text})
+    large ||= documents.length > 0 || bytes.length > 32000
+  }
+  const data = JSON.stringify(inputs.map(({text,...source}) => source))
+  const manifest = join(dir,identity(Buffer.from(data)).sha256+'.json')
+  try { await writeFile(manifest,data,{flag:'wx',mode:0o600}) }
+  catch (error) {
+    if (error.code !== 'EEXIST' || await readFile(manifest,'utf8') !== data) throw Error('Invalid file manifest')
+  }
+  return forceManifest || large || Buffer.byteLength(JSON.stringify(inputs)) > 32000 ? {manifest,sha256:identity(Buffer.from(data)).sha256} : inputs
+}
+
+// Unspecified dependencies conservatively consume the entire input set.
+export function reassessment(tasks, previous, changes) {
+  const names = changes.filter(item => !previous.some(old =>
+    old.name === item.name && old.sha256 === item.sha256)).map(item => item.name)
+  const affected = new Set()
+  if (names.length) {
+    let count
+    do {
+      count = affected.size
+      for (const task of tasks) {
+        if (!task.inputs || names.some(name => task.inputs.includes(name)) ||
+            task.depends_on.some(id => affected.has(id))) affected.add(task.id)
+      }
+    } while (count !== affected.size)
+  }
+  return { changed: names, reassess: [...affected], unchanged: tasks.filter(task => !affected.has(task.id)).map(task => task.id) }
 }

@@ -1,4 +1,4 @@
-import { saveFiles, discoveryFiles } from './studio-files.mjs'
+import { reassessment, proposalFiles, approveFiles, saveFiles, discoveryFiles } from './studio-files.mjs'
 import { validateDraft } from './studio-generated-preview.mjs'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -160,18 +160,18 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
         request.setEncoding('utf8')
         for await (const chunk of request.iterator({ destroyOnReturn: false })) {
           body += chunk
-          if (!uploading && Buffer.byteLength(body) > 16384) {
+          if (body.length > (uploading ? 140000000 : 16384) || (!uploading && Buffer.byteLength(body) > 16384)) {
             request.resume()
             return send(413, {})
           }
         }
         let data
         try { data = JSON.parse(body) } catch { return send(400, { error: 'Invalid studio request.' }) }
-        if (uploading && data?.action !== 'submit-idea') return send(400, {})
-        if (!data || !['connect-account', 'github-workspace', 'register', 'submit-idea', 'discover', 'answer', 'stop', 'rework', ...candidateActions, ...verifierActions, ...lifecycleActions, ...releaseActions, ...releaseHandoffActions, 'release-handoff-version-approve', 'candidate-deploy-approve'].includes(data.action)) {
+        if (uploading && !['submit-idea','rework'].includes(data?.action)) return send(400, {})
+        if (!data || !['connect-account', 'github-workspace', 'register', 'submit-idea', 'discover', 'answer', 'stop', 'rework', 'approve-files', ...candidateActions, ...verifierActions, ...lifecycleActions, ...releaseActions, ...releaseHandoffActions, 'release-handoff-version-approve', 'candidate-deploy-approve'].includes(data.action)) {
           return send(400, { error: 'Unknown studio action.' })
         }
-        if (hosted && ['discover', 'stop', 'rework'].includes(data.action)) {
+        if (hosted && ['discover', 'stop', 'rework','approve-files'].includes(data.action)) {
           return send(403, { error: 'Run or manage local discovery from the development Studio.' })
         }
         if (data.action === 'connect-account') {
@@ -282,6 +282,11 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
         let candidate
         let candidateError
         if (lifecycleActions.includes(data.action)) {
+          if (data.action === 'decide-prototype' && data.decision === 'approve') {
+            const current = snapshot ?? await read()
+            const idea = current.ideas.find(item => item.id === data.ideaId)
+            if (idea?.sources) await discoveryFiles(stateRoot,idea,workspace(current,idea.productId),true)
+          }
           const approved = await activeStore.change(state => {
             lifecycleMutation(state, data)
             if (data.action !== 'decide-prototype' || data.decision !== 'approve') return undefined
@@ -351,6 +356,19 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
             state.ideas.push({ featureId: data.featureId || undefined, ...draft, productId: data.productId, title: data.title.trim(),
               description: data.description.trim(), createdAt: new Date().toISOString() })
           })
+        } else if (data.action === 'approve-files') {
+          const current = snapshot ?? await read()
+          const proposed = structuredClone(current.ideas.find(item => item.id === data.ideaId))
+          if (!proposed) throw Error('Unknown idea')
+          approveFiles(proposed,data.submission)
+          await discoveryFiles(stateRoot,proposed,workspace(current,proposed.productId),true)
+          await activeStore.change(state => {
+            const idea = state.ideas.find(item => item.id === data.ideaId)
+            if (!idea || !allowed.includes(workspace(state,idea.productId).repository)) throw Error('Unknown idea')
+            approveFiles(idea,data.submission)
+            delete idea.discovery
+            delete idea.answers
+          })
         } else if (data.action === 'discover') {
           await load()
           const runId = randomUUID()
@@ -359,6 +377,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
             const product = state.products.find(item => item.id === idea?.productId && allowed.includes(item.repository))
             if (!product) throw new Error('Unknown managed idea.')
             workspace(state, product.id)
+            if (idea.pendingFiles) throw Error('Approve pending files before resuming discovery.')
             if (idea.lifecycle === 'stopped') throw new Error('Send this idea for rework before starting discovery.')
             if (state.ideas.some(item => item.discovery?.status === 'running')) throw new Error('A discovery run is already active.')
             const input = { ...idea }
@@ -376,24 +395,46 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
             idea.discovery = { status: 'running', runId, deadline: Date.now() + 330000 }
             return { idea: input, product }
           })
+          let files
           try {
-            await startDiscovery({ engine, stateRoot, runId, ...input, files: await discoveryFiles(stateRoot, input.idea, input.product),
+            files = await discoveryFiles(stateRoot,input.idea,input.product)
+            await startDiscovery({ engine, stateRoot, runId, ...input, files,
               product: { ...input.product, repository: await localCheckout(input.product.repository) ?? input.product.repository } })
-          } catch {
+          } catch (error) {
             await activeStore.change(state => {
               const idea = state.ideas.find(item => item.id === data.ideaId)
-              if (idea?.discovery?.runId === runId) idea.discovery = { ...idea.discovery, status: 'failed', error: 'Forgegentic could not start discovery.' }
+              if (idea?.discovery?.runId === runId) idea.discovery = { ...idea.discovery, status: 'failed', error: files ? 'Forgegentic could not start discovery.' : error.message }
             })
           }
         } else if (data.action === 'stop' || data.action === 'rework') {
           if (!text(data.reason, 500)) return send(400, { error: 'Describe why the idea needs to change.' })
           if (data.action === 'rework' && !text(data.description, 4000)) return send(400, { error: 'Enter a revised brief.' })
+          let draft
+          if (data.action === 'rework' && data.files?.length) {
+            const current = snapshot ?? await read()
+            draft = current.ideas.find(item => item.id === data.ideaId)
+            if (!draft || !allowed.includes(workspace(current,draft.productId).repository)) throw Error('Unknown idea')
+            draft = structuredClone(draft)
+            const owner = workspace(current,draft.productId)
+            if (draft.prototype?.decision?.status === 'approved' && await candidates?.planned(owner,draft)) {
+              const prior = await candidates.handle('candidate-status',owner,draft,{})
+              draft.tasks = prior.run?.tasks.map(task => ({id:task.id, inputs:task.inputs, depends_on:task.dependsOn}))
+            }
+            if (draft.pendingFiles) throw Error('Review pending files first.')
+            const additions = await proposalFiles(stateRoot,draft,owner,data.files)
+            await saveFiles(stateRoot,draft,owner,additions)
+          }
           await activeStore.change(state => {
             const idea = state.ideas.find(item => item.id === data.ideaId)
             if (!idea) throw new Error('Unknown managed idea.')
             workspace(state, idea.productId)
+            if (draft) {
+              if (idea.pendingFiles || JSON.stringify(idea.sources) !== JSON.stringify(draft.sources)) throw Error('Review current files first.')
+              idea.pendingFiles = draft.pendingFiles
+              idea.inputImpact = reassessment(draft.tasks ?? [{id:'implement',depends_on:[]}],idea.sources ?? [],draft.pendingFiles)
+            }
             idea.history ??= []
-            idea.history.push({ lifecycle: idea.lifecycle, description: idea.description, discovery: idea.discovery,
+            idea.history.push({ submission: draft?.pendingFiles[0].submission, impact: draft && idea.inputImpact, sources: idea.sources, lifecycle: idea.lifecycle, description: idea.description, discovery: idea.discovery,
               answers: idea.answers ?? [], reason: data.reason.trim(), recordedAt: new Date().toISOString() })
             if (idea.discovery?.status === 'running') {
               idea.cancellation = idea.discovery.runId

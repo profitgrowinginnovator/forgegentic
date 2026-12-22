@@ -1,3 +1,4 @@
+import { discoveryFiles } from './studio-files.mjs'
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { mkdir, open, readFile, realpath, writeFile } from 'node:fs/promises'
@@ -10,9 +11,9 @@ export function projectRun(plan, status) {
     paused: status.paused, state: status.state, mode: status.mode, baseline: status.baseline,
     candidate: status.candidate?.commit, integrated: status.integrated?.commit,
     budget: { workers, workerSeconds },
-    tasks: plan.tasks.map(({ id, role, depends_on }) => {
+    tasks: plan.tasks.map(({ id, role, depends_on, inputs }) => {
       const observed = status.tasks?.find(task => task.id === id)
-      return { id, role, dependsOn: depends_on ?? [], status: observed?.status ?? 'pending',
+      return { id, role, inputs, dependsOn: depends_on ?? [], status: observed?.status ?? 'pending',
         attempt: observed?.attempt ?? 0, commit: observed?.candidate?.snapshot?.commit,
         integrated: observed?.integrated, failure: observed?.integration_failure?.category,
         checks: [...(observed?.acceptance_log ?? '').matchAll(/^Forgegentic check: (code|functional|security|performance) (running|passed|failed)$/gm)]
@@ -68,7 +69,7 @@ export function plannedRuns(root, engine, run) {
       const native = await run('plan', 'compile', config.request, config.policy)
       if (sha256(JSON.stringify(native)) !== receipt.plan_sha256) throw new Error('The approved plan changed.')
       const tasks = native.tasks.map(({ id, depends_on }) => ({
-        id, depends_on, role: request.tasks.find(item => item.id === id).role,
+        id, depends_on, inputs: config.taskSources?.[id], role: request.tasks.find(item => item.id === id).role,
       }))
       await mkdir(dir, { recursive: true, mode: 0o700 })
       await writeFile(file, JSON.stringify({ tasks, branch: receipt.branch, baseline: receipt.baseline,
@@ -77,6 +78,11 @@ export function plannedRuns(root, engine, run) {
       try {
         const env = { ...process.env }
         for (const key of Object.keys(env)) if (/TOKEN|SECRET|FORGEGENTIC_|SSH_AUTH_SOCK/.test(key)) delete env[key]
+        if (idea.sources) {
+          const files = await discoveryFiles(root,idea,product,true)
+          env.FORGEGENTIC_MANIFEST = files.manifest
+          env.FORGEGENTIC_MANIFEST_SHA256 = files.sha256
+        }
         const child = spawn(engine, ['plan', 'start', config.request, config.policy, evidence, config.receipt, config.digest],
           { detached: true, stdio: ['ignore', log.fd, log.fd], env })
         child.once('error', () => void writeFile(join(dir, 'exit'), 'launch failed', options).catch(() => {}))

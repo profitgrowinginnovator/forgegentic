@@ -17,6 +17,8 @@ type DiscoveryResult = {
 type Idea = {
   localDeployment?: { status: 'installing' | 'restarting' | 'checking' | 'implemented' | 'rolling-back' | 'rolled-back' | 'failed'; version: string; error?: string }
   files?: string[]
+  inputImpact?: {reassess:string[], unchanged:string[]}
+  pendingFiles?: {name:string, version:number, submission:string, sha256:string}[]
   planned?: boolean
   latest?: Candidate
   id: string; productId: string; title: string; description: string; createdAt: string
@@ -34,6 +36,29 @@ const endpoint = '/api/v1/studio'
 const stages = ['Idea', 'Discover', 'Prototype', 'Build', 'Verify', 'Review', 'Deploy', 'Operate', 'Maintain', 'Evolve'] as const
 type Mutation = (action: Action, signal?: AbortSignal) => Promise<Studio | undefined>
 type Stage = typeof stages[number]
+
+function encodeFile(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result).split(',').at(-1)!)
+    reader.onerror = reader.onabort = () => reject()
+    reader.readAsDataURL(file)
+  })
+}
+
+function FilePicker({files,setFiles,busy}: {files: File[], setFiles: (files: File[]) => void, busy: boolean}) {
+  return <>
+          <label>Idea files<input type="file" multiple disabled={busy} onChange={event => {
+            const added = Array.from(event.target.files ?? [])
+            setFiles([...files, ...added])
+            event.target.value = ''
+          }} /></label>
+          <small>Originals stay in local Studio storage. Use a separate line like “Required file: mission.zip” in the brief to block discovery until a file is present. Names may appear in workspace history.</small>
+          {files.map((file, index) => <div key={index}>{file.name} <button type="button" className="button" disabled={busy}
+            aria-label={'Remove ' + file.name} onClick={() => setFiles(files.filter((_, i) => i !== index))}>Remove</button></div>)}
+
+  </>
+}
 
 function ideaStatus(idea: Idea) {
   if (idea.localDeployment?.status === 'implemented') return 'Implemented'
@@ -119,11 +144,18 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
     if (revision) location.assign(prototypeUrl(revision.digest))
   }
 
+  const [added,setAdded] = useState<File[]>([])
+  const [fileError,setFileError] = useState('')
   async function saveChange(event: FormEvent) {
     event.preventDefault()
     if (!change || !reason.trim()) return
+    const files = []
+    if (change === 'rework') for (const file of added) {
+      try { files.push({name:file.name,data:await encodeFile(file)}) }
+      catch { setFileError(file.name + ' could not be read.'); return }
+    }
     const action: Action = change === 'stop' ? { action: 'stop', ideaId: idea.id, reason }
-      : { action: 'rework', ideaId: idea.id, reason, description: brief }
+      : { action: 'rework', ideaId: idea.id, reason, description: brief, files: files.length ? files : undefined }
     if (await mutate(action)) {
       setChange(undefined)
       setSelection(change === 'rework' ? 'Idea' : undefined)
@@ -135,7 +167,7 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
     <div className="panel-heading studio-delivery-heading"><div>
       <h2>{idea.title}</h2><p>{ideaStatus(idea)}</p>
     </div><div className="actions">
-      <button className="button" disabled={busy} onClick={() => { setChange('rework'); setBrief(idea.description); setReason('') }}><RotateCcw size={15} /> Rework idea</button>
+      <button className="button" disabled={busy} onClick={() => { setAdded([]); setFileError(''); setChange('rework'); setBrief(idea.description); setReason('') }}><RotateCcw size={15} /> Rework idea</button>
       {!stopped && <button className="button studio-stop" disabled={busy} onClick={() => { setChange('stop'); setReason('') }}><Square size={14} /> Stop idea</button>}
     </div></div>
     <div className="stages studio-stages" aria-label="Delivery stages">
@@ -154,6 +186,11 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
     </div>
     <div className="studio-stage-body">
       {change && <form className="studio-form studio-decision" onSubmit={saveChange}>
+        {change === 'rework' && <>
+          <p>Existing files · {idea.files?.join(', ') || 'None'}. Matching names propose replacements. Other files supplement the idea.</p>
+          <FilePicker files={added} setFiles={setAdded} busy={busy} />
+          {fileError && <p role="alert">{fileError}</p>}
+        </>}
         <h3>{change === 'stop' ? 'Stop this idea' : 'Send this idea for rework'}</h3>
         <p>{change === 'stop' ? 'Stop active work and keep its history. You can rework the idea later.' : 'Keep the previous work in history and return the revised brief to Idea.'}</p>
         <label>Reason<textarea required maxLength={500} rows={2} value={reason} onChange={e => setReason(e.target.value)} /></label>
@@ -163,11 +200,16 @@ function StagePanel({ idea, product, busy, mutate, candidateBuild, verifier, ope
           <button className="button primary" disabled={busy || !reason.trim() || (change === 'rework' && !brief.trim())}>{change === 'stop' ? 'Confirm stop' : 'Save rework'}</button>
         </div>
       </form>}
+      {idea.pendingFiles && <section><h3>Pending documents</h3>
+        {idea.inputImpact && <p>Reassess after approval · {idea.inputImpact.reassess.join(', ') || 'No task inputs changed'}</p>}
+        {idea.pendingFiles.map(f => <p key={f.name}>{f.name} v{f.version} · {f.sha256}</p>)}
+        <button className="button" disabled={busy} onClick={() => mutate({action:'approve-files',ideaId:idea.id,submission:idea.pendingFiles?.[0].submission})}>Approve files</button>
+      </section>}
       {idea.reason && <p className="studio-note"><strong>{stopped ? 'Stopped' : 'Rework notes'}</strong> · {idea.reason}</p>}
       {stage === 'Idea' && <div className="studio-stage-section">
         <h3>Idea brief</h3><p>{idea.description}</p>
         {idea.files && <ul aria-label="Idea files">{idea.files.map((name, i) => <li key={i}>{name}</li>)}</ul>}
-        {!stopped && !discovery && <button className="button primary" disabled={busy} onClick={() => {
+        {!stopped && !idea.pendingFiles && !discovery && <button className="button primary" disabled={busy} onClick={() => {
           setSelection('Discover')
           void mutate({ action: 'discover', ideaId: idea.id })
         }}>Start discovery <ArrowRight size={15} /></button>}
@@ -538,12 +580,7 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
           const attachments = []
           try {
             for (const file of files) {
-              const data = await new Promise<string>((resolve, reject) => {
-                const reader = new FileReader()
-                reader.onload = () => resolve(String(reader.result).split(',').at(-1)!)
-                reader.onerror = reader.onabort = () => reject()
-                reader.readAsDataURL(file)
-              })
+              const data = await encodeFile(file)
               attachments.push({ name: file.name, data })
             }
           } catch {
@@ -558,14 +595,7 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
         }}>
           <label>Idea title<input required maxLength={160} value={title} onChange={e => setTitle(e.target.value)} /></label>
           <label>Idea brief<textarea required maxLength={4000} rows={4} value={description} onChange={e => setDescription(e.target.value)} /></label>
-          <label>Idea files<input type="file" multiple disabled={busy || reading} onChange={event => {
-            const added = Array.from(event.target.files ?? [])
-            setFiles(current => [...current, ...added])
-            event.target.value = ''
-          }} /></label>
-          <small>Originals stay in local Studio storage. Discovery can read them. Names may appear in workspace history.</small>
-          {files.map((file, index) => <div key={index}>{file.name} <button type="button" className="button" disabled={busy || reading}
-            aria-label={'Remove ' + file.name} onClick={() => setFiles(files.filter((_, i) => i !== index))}>Remove</button></div>)}
+          <FilePicker files={files} setFiles={setFiles} busy={busy || reading} />
           <label>Related feature<select name="featureId"><option value="">None</option>{features.filter(item => !item.retiredAt).map(item =>
             <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           <div className="actions"><button className="button" type="button" disabled={busy || reading} onClick={() => { setFiles([]); setNewIdea(false) }}>Cancel</button>

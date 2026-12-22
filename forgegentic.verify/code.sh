@@ -6,3 +6,5 @@ cargo clippy --manifest-path engine/Cargo.toml --all-targets --locked --offline 
 cargo test --manifest-path engine/Cargo.toml --lib --bin forgegentic --locked --offline
 node --check apps/prototype/studio-files.mjs
 apps/prototype/node_modules/.bin/tsc --noEmit -p apps/prototype
+node --check apps/prototype/studio-archive.mjs
+node --check apps/prototype/studio-source-check.mjs
