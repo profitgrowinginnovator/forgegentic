@@ -1,7 +1,7 @@
 import { limits, validate, guidance, contextJSON } from './studio-answers.mjs'
 import { schedules } from './studio-schedule.mjs'
 import { dequeue, implemented, planningFields, planIdea } from './studio-backlog.mjs'
-import { reassessment, proposalFiles, approveFiles, saveFiles, discoveryFiles } from './studio-files.mjs'
+import { reassessment, proposalFiles, validateSubmission, approveFiles, saveFiles, discoveryFiles } from './studio-files.mjs'
 import { validateDraft } from './studio-generated-preview.mjs'
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
@@ -456,7 +456,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
           const proposed = structuredClone(current.ideas.find(item => item.id === data.ideaId))
           if (!proposed) throw Error('Unknown idea')
           approveFiles(proposed,data.submission)
-          await discoveryFiles(stateRoot,proposed,workspace(current,proposed.productId),true)
+          await validateSubmission(stateRoot,proposed,workspace(current,proposed.productId))
           await activeStore.change(state => {
             const idea = state.ideas.find(item => item.id === data.ideaId)
             if (!idea || !allowed.includes(workspace(state,idea.productId).repository)) throw Error('Unknown idea')

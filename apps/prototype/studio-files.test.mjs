@@ -116,7 +116,14 @@ test('submit, correct a rejection, reload and discover only retained files', asy
     }
     vi.unstubAllEnvs()
     const target = ideas.find(item => item.title === 'Other')
-    await store.change(state => { state.ideas.find(item => item.id === target.id).description = 'Required file: mission.zip' })
+    const description = 'Required file: scope.txt\nRequired file: mission.zip'
+    await post({action:'rework',ideaId:target.id,description,reason:'Supply scope first',
+      files:[{name:'scope.txt',data:Buffer.from('scope marker').toString('base64')}]})
+    const partial = (await fileStudioStore(root).read()).ideas.find(item => item.id === target.id)
+    await post({action:'approve-files',ideaId:target.id,submission:partial.pendingFiles[0].submission})
+    const blocked = (await store.read()).ideas.find(item => item.id === target.id)
+    expect(blocked.files).toEqual(['scope.txt'])
+    await expect(discoveryFiles(root,blocked,(await store.read()).products[0])).rejects.toThrow('mission.zip: required file missing')
     await post({action:'discover',ideaId:target.id})
     expect((await store.read()).ideas.find(item => item.id === target.id).discovery.error).toContain('mission.zip')
     const document = 'x'.repeat(90000) + 'REQ-821 maps to blue'
@@ -132,6 +139,8 @@ test('submit, correct a rejection, reload and discover only retained files', asy
     cleanup()
     const reload = async () => (await fileStudioStore(root).read()).ideas.find(item => item.id === target.id)
     const pending = await reload()
+    expect(pending.sources).toEqual(blocked.sources)
+    await expect(discoveryFiles(root,pending,(await store.read()).products[0])).rejects.toThrow('mission.zip: required file missing')
     expect(pending.history.at(-1).impact.changed).toEqual(['mission.zip'])
     expect(pending.history.at(-1).submission).toBe(pending.pendingFiles[0].submission)
     expect(pending.pendingFiles?.[0].sha256).toBe(digest)
@@ -144,7 +153,11 @@ test('submit, correct a rejection, reload and discover only retained files', asy
     const plan = JSON.parse(await readFile(join(root, 'discovery', resumed.discovery.runId, 'plan.json')))
     const { manifest,sha256 } = await discoveryFiles(root, resumed, (await store.read()).products[0])
     expect(plan.tasks[0].prompt).toContain(manifest)
-    const [source] = JSON.parse(await readFile(manifest))
+    const [scope,source] = JSON.parse(await readFile(manifest))
+    expect(await readFile(scope.path,"utf8")).toBe("scope marker")
+    expect(resumed.sourceHistory[0]).toEqual(blocked.sources[0])
+    expect(source.documents[0].size).toBe(Buffer.byteLength(document))
+    expect(source.documents[0].sha256).toBe(createHash('sha256').update(document).digest('hex'))
     expect(source.sha256).toBe(digest)
     expect(await readFile(source.documents[0].path, 'utf8')).toBe(document)
     const verify = () => execFileSync(process.execPath,[join(import.meta.dirname,'studio-source-check.mjs'),manifest,sha256],{encoding:'utf8',stdio:'pipe'})
@@ -184,7 +197,7 @@ test('ZIP safety and approved revision history', async () => {
     await saveFiles(root,idea,product,[upload(revised),{name:'note.md',data:'YQ=='}])
     expect(idea.sources).toEqual(original.sources)
     expect(idea.pendingFiles.map(item => item.version)).toEqual([2,1])
-    const {approveFiles} = await import('./studio-files.mjs')
+    const {approveFiles,validateSubmission} = await import('./studio-files.mjs')
     approveFiles(idea,idea.pendingFiles[0].submission)
     expect(reassessment([
       {id:'mapping',inputs:['pack.zip'],depends_on:[]},
@@ -196,9 +209,13 @@ test('ZIP safety and approved revision history', async () => {
     expect(idea.sourceHistory[0]).toEqual(original.sources[0])
     expect(idea.sources[0].sha256).not.toBe(original.sources[0].sha256)
     expect(idea.sources[0].submission).toBe(idea.sources[1].submission)
+    await validateSubmission(root,idea,product)
     await expect(discoveryFiles(root,{...idea,id:'other'},product)).rejects.toThrow(/approval/)
     const prior = await discoveryFiles(root,original,product)
     const [source] = JSON.parse(await readFile(prior.manifest))
     expect(await readFile(source.documents[0].path,'utf8')).toBe('initial')
+    const current = JSON.parse(await readFile((await discoveryFiles(root,idea,product,true)).manifest))
+    await writeFile(current[1].path,'modified')
+    await expect(validateSubmission(root,idea,product)).rejects.toThrow('note.md: digest mismatch')
   } finally { vi.unstubAllEnvs(); await rm(root,{recursive:true}) }
 })
