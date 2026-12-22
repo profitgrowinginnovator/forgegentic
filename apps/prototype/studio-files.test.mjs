@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { crc32, deflateRawSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
-import { writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 // @vitest-environment jsdom
 import { expect, test, vi } from 'vitest'
 import { createElement } from 'react'
@@ -52,6 +52,7 @@ test('local file permissions and invalid inputs', async () => {
     const idea = { id: 'test' }
     for (const file of [{ name: '../bad', data: '' }, { name: 'bad', data: '%' }])
       await expect(saveFiles(root, idea, product, [file])).rejects.toThrow(/Rename|select it again/i)
+    await expect(saveFiles(root,idea,product,[{name:'invalid.exe',data:'YQ=='}])).rejects.toThrow('invalid.exe: unsupported')
     const bytes = Buffer.from([0, 255, 42])
     await saveFiles(root, idea, product, [{ name: 'doc.pdf', data: bytes.toString('base64') }])
     const [file] = await discoveryFiles(root, idea, product)
@@ -139,6 +140,7 @@ test('submit, correct a rejection, reload and discover only retained files', asy
     cleanup()
     const reload = async () => (await fileStudioStore(root).read()).ideas.find(item => item.id === target.id)
     const pending = await reload()
+    expect(pending.discovery.error).toContain('mission.zip')
     expect(pending.sources).toEqual(blocked.sources)
     await expect(discoveryFiles(root,pending,(await store.read()).products[0])).rejects.toThrow('mission.zip: required file missing')
     expect(pending.history.at(-1).impact.changed).toEqual(['mission.zip'])
@@ -162,8 +164,33 @@ test('submit, correct a rejection, reload and discover only retained files', asy
     expect(await readFile(source.documents[0].path, 'utf8')).toBe(document)
     const verify = () => execFileSync(process.execPath,[join(import.meta.dirname,'studio-source-check.mjs'),manifest,sha256],{encoding:'utf8',stdio:'pipe'})
     expect(verify()).toContain(digest)
+    await expect(discoveryFiles(root,{...resumed,description:'Required file: mission.md'},(await store.read()).products[0])).resolves.toEqual({manifest,sha256})
+    await store.change(state => {
+      const saved = state.ideas.find(item => item.id === target.id)
+      saved.discovery = {runId:resumed.discovery.runId,status:'passed',
+        result:{questions:['Mapping?'],requirements:['Read final mapping'],acceptance:['REQ-821 maps to blue'],assumptions:[]}}
+    })
+    await post({action:'answer',ideaId:target.id,runId:resumed.discovery.runId,answers:['blue']})
+    const planned = await reload()
+    expect(planned.prototype.sourcePin).toBeTruthy()
+    expect(planned.inputAudit.filter(e => e.phase === 'planning' && e.outcome === 'full').map(e=>e.received.sha256))
+      .toEqual([scope.sha256,source.sha256,source.documents[0].sha256])
+    await post({action:'rework',ideaId:target.id,description:'replacement',reason:'updated scope',
+      files:[{name:'scope.txt',data:Buffer.from('new scope').toString('base64')}]})
+    const waiting = await reload()
+    expect(waiting.prototype).toEqual(planned.prototype)
+    expect(waiting.description).toEqual(planned.description)
+    await post({action:'approve-files',ideaId:target.id,submission:waiting.pendingFiles[0].submission})
+    const changed = await reload()
+    expect(changed.prototypeHistory.at(-1)).toEqual(planned.prototype)
+    expect(changed.inputAudit).toEqual(planned.inputAudit)
+    expect(changed.sources.find(s=>s.name==='scope.txt').version).toBe(2)
     await writeFile(source.documents[0].path,'stale')
     expect(verify).toThrow(/digest mismatch/)
+    await rm(source.documents[0].path)
+    expect(verify).toThrow(/mission.md: ENOENT/)
+    await mkdir(source.documents[0].path)
+    expect(verify).toThrow(/mission.md: unreadable document/)
   } finally {
     cleanup()
     vi.unstubAllGlobals()

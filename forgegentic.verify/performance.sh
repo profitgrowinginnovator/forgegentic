@@ -32,7 +32,7 @@ JS
 node --input-type=module <<'JS'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { saveFiles, discoveryFiles } from './apps/prototype/studio-files.mjs'
+import { openInputs, saveFiles, discoveryFiles } from './apps/prototype/studio-files.mjs'
 const root = await mkdtemp('/tmp/idea-perf-')
 try {
   const start = performance.now()
@@ -43,7 +43,11 @@ try {
     await saveFiles(root, idea, product, text.map((value, i) => ({
       name: i + '.md', data: Buffer.from(value).toString('base64')
     })))
-    assert.deepEqual((await discoveryFiles(root, idea, product)).map(file => file.text), text)
+    const pin = await discoveryFiles(root, idea, product,true)
+    const events = []
+    const docs = await openInputs(pin,{phase:'discovery',worker:'benchmark',attempt:id+1},e=>events.push(e))
+    assert.deepEqual(await Promise.all(docs.map(async doc => (await doc.read()).toString())), text)
+    assert.equal(events.filter(e=>e.outcome==='full').length,2)
   }
   const elapsed = performance.now() - start
   console.log('50 two-file submissions and discovery reads in', elapsed.toFixed(0), 'ms (limit 5000 ms)')

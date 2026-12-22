@@ -51,6 +51,11 @@ try {
   const member = Buffer.from('ordinary text\n'.repeat(6000) + 'REQUIREMENT-END-7341')
   const archive = zipFixture('long.md', member)
   const expected = [standalone, archive, member].map(b => [b.length,digest(b)])
+  assert.deepEqual(expected,[
+    [40,'c092d240438ce65280d1b98e0df98ea54dbdf6cd93218eebc98bbfed727c4ce7'],
+    [84132,'eb8dda64e37875431f51db4035b96bd50efa158de55346056839960209899fb5'],
+    [84020,'e2146f5a4c0d75c7eace4e08375a04f517892ddc6cc374383f44701faa68435d'],
+  ])
   console.log('Expected two sources and one member, all readable at revision 1', expected)
   const upload = (name,b) => ({name,data:b.toString('base64')})
   await saveFiles(root,idea,product,[upload('scope.md',standalone),upload('pack.zip',archive)])
@@ -83,6 +88,30 @@ try {
     assert.deepEqual(result,[pin.sha256,expected.map(row => [1,...row])])
   }
   replay('Verifier child')
+  const worker = `
+    import assert from 'node:assert/strict'
+    import { openInputs } from './apps/prototype/studio-files.mjs'
+    import { createHash } from 'node:crypto'
+    const [phase,manifest,sha256] = process.argv.slice(1)
+    const audit = []
+    const docs = await openInputs({manifest,sha256},{phase,worker:process.pid,attempt:1}, e => audit.push(e))
+    assert.deepEqual(audit.map(e=>e.outcome),['available','available','available'])
+    await docs[2].read(4)
+    assert.throws(()=>docs[2].cite('final'),/full read/)
+    const last = await docs[2].read()
+    assert.equal(last.toString().split('\\n').at(-1),'REQUIREMENT-END-7341')
+    assert.deepEqual(audit.slice(3).map(e=>e.outcome),['partial','full'])
+    docs[2].cite('final')
+    assert.equal(audit.at(-1).outcome,'cited')
+    const received = [await docs[0].read(),await docs[1].read(),last]
+    assert.ok(audit.every(e=>e.phase===phase && e.version===1 && e.attempt===1 && e.worker===process.pid))
+    console.log(JSON.stringify(received.map(b=>[b.length,createHash('sha256').update(b).digest('hex')])))
+  `
+  for (const phase of ['discovery','planning','implementation','verification']) {
+    const observed = JSON.parse(execFileSync(process.execPath,['--input-type=module','-e',worker,phase,pin.manifest,pin.sha256]))
+    assert.deepEqual(observed,expected)
+    console.log(phase,'full reads, partial and citation passed',observed)
+  }
   assert.deepEqual(idea,approved)
   await saveFiles(root,idea,product,[upload('scope.md',Buffer.from('replacement'))])
   assert.deepEqual(await discoveryFiles(root,idea,product,true),pin)

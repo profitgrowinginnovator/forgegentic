@@ -1,7 +1,7 @@
 import { limits, validate, guidance, contextJSON } from './studio-answers.mjs'
 import { schedules } from './studio-schedule.mjs'
 import { dequeue, implemented, planningFields, planIdea } from './studio-backlog.mjs'
-import { reassessment, proposalFiles, validateSubmission, approveFiles, saveFiles, discoveryFiles } from './studio-files.mjs'
+import { openInputs, reassessment, proposalFiles, validateSubmission, approveFiles, saveFiles, discoveryFiles } from './studio-files.mjs'
 import { validateDraft } from './studio-generated-preview.mjs'
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
@@ -109,6 +109,10 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
     let files
     try {
       files = await discoveryFiles(stateRoot,input.idea,input.product)
+      if (Array.isArray(files) && files.length && input.idea.sources) {
+        const pin = await discoveryFiles(stateRoot,input.idea,input.product,true)
+        files = { ...pin, inline:files }
+      }
       await startDiscovery({ engine, stateRoot, runId, ...input, files,
         product: { ...input.product, repository: await localCheckout(input.product.repository) ?? input.product.repository } })
     } catch (error) {
@@ -134,6 +138,26 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
     await discover(await scope(state,product.id),idea.id,[product.repository],async()=>binding?.checkout??checkout,entry)
     await scheduler.remove(product,idea)
   }) : undefined
+  async function planningInputs(state, idea) {
+    if (hosted || !idea) return
+    const files = await discoveryFiles(stateRoot,idea,workspace(state,idea.productId),true)
+    if (!files.sha256) return
+    const context = {phase:'planning', worker:'studio-planner', attempt:randomUUID()}
+    const entries = await openInputs(files,context,event => (idea.inputAudit ??= []).push(event))
+    for (const input of entries) await input.read()
+  }
+
+  async function initialPlan(state, idea) {
+    if (!needsInitialPrototype(idea) || idea.pendingFiles) return
+    try {
+      await planningInputs(state,idea)
+    } catch (error) {
+      idea.discovery = {...idea.discovery,status:'failed',error:error.message}
+      return
+    }
+    generateInitialPrototype(state,idea)
+  }
+
   async function load() {
     const state = await read()
     if (hosted) return { repositories, docker, ...state }
@@ -152,15 +176,15 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
         if (!await ownDiscovery(state, idea, discovery.runId)) continue
         const current = await discoveryStatus(stateRoot, discovery)
         if (current.status === 'running') continue
-        await (await scope(state, idea.productId)).change(data => {
+        await (await scope(state, idea.productId)).change(async data => {
           const saved = data.ideas.find(item => item.id === idea.id)
           if (saved?.discovery?.runId !== current.runId || saved.discovery.status !== 'running') return
           saved.discovery = current
-          generateInitialPrototype(data, saved)
+          await initialPlan(data, saved)
         })
       } else if (needsInitialPrototype(idea)) {
-        await (await scope(state, idea.productId)).change(data => {
-          generateInitialPrototype(data, data.ideas.find(item => item.id === idea.id))
+        await (await scope(state, idea.productId)).change(async data => {
+          await initialPlan(data, data.ideas.find(item => item.id === idea.id))
         })
       }
     }
@@ -362,12 +386,11 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
         let candidate
         let candidateError
         if (lifecycleActions.includes(data.action)) {
-          if (data.action === 'decide-prototype' && data.decision === 'approve') {
-            const current = snapshot ?? await read()
-            const idea = current.ideas.find(item => item.id === data.ideaId)
-            if (idea?.sources) await discoveryFiles(stateRoot,idea,workspace(current,idea.productId),true)
-          }
-          const approved = await activeStore.change(state => {
+          const approved = await activeStore.change(async state => {
+            const target = state.ideas.find(item => item.id === data.ideaId)
+            if (data.action === 'generate-prototype') await planningInputs(state,target)
+            if (!hosted && target && data.action === 'decide-prototype' && data.decision === 'approve')
+              await discoveryFiles(stateRoot,target,workspace(state,target.productId),true)
             lifecycleMutation(state, data)
             if (data.action !== 'decide-prototype' || data.decision !== 'approve') return undefined
             const idea = state.ideas.find(item => item.id === data.ideaId)
@@ -462,6 +485,17 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
             const idea = state.ideas.find(item => item.id === data.ideaId)
             if (!idea || !allowed.includes(workspace(state,idea.productId).repository)) throw Error('Unknown idea')
             approveFiles(idea,data.submission)
+            if (idea.pendingRework) {
+              idea.description = idea.pendingRework.description
+              idea.reason = idea.pendingRework.reason
+              delete idea.pendingRework
+              idea.lifecycle = 'rework'
+              if (idea.prototype) {
+                idea.prototypeHistory ??= []
+                idea.prototypeHistory.push(idea.prototype)
+                delete idea.prototype
+              }
+            }
             delete idea.discovery
             delete idea.answers
           })
@@ -503,6 +537,10 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
               idea.cancellation = idea.discovery.runId
               idea.discovery = { ...idea.discovery, status: 'cancelled' }
             }
+            if (draft) {
+              idea.pendingRework = {description:data.description.trim(), reason:data.reason.trim()}
+              return
+            }
             idea.lifecycle = data.action === 'stop' ? 'stopped' : 'rework'
             idea.reason = data.reason.trim()
             if (data.action === 'rework') {
@@ -517,7 +555,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
             }
           })
         } else {
-          await activeStore.change(state => {
+          await activeStore.change(async state => {
             const idea = state.ideas.find(item => item.id === data.ideaId)
             workspace(state, idea?.productId)
             const questions = idea?.discovery?.result?.questions
@@ -534,7 +572,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
             contextJSON(guidance({ ...idea, answers: data.answers, additionalInstructions: instructions }))
             idea.answers = data.answers
             idea.additionalInstructions = instructions
-            generateInitialPrototype(state, idea)
+            await initialPlan(state, idea)
           })
         }
         return send(200, { ...await load(), submittedId, selectedProductId, candidate, candidateError })

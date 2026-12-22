@@ -1,5 +1,6 @@
 import { unpack, limit as limitValue } from './studio-archive.mjs'
-import { mkdir, writeFile, readFile, rm, stat } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { open, mkdir, writeFile, readFile, rm, stat } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 
@@ -69,10 +70,14 @@ export async function proposalFiles(root, idea, product, additions) {
 }
 
 export async function discoveryFiles(root, idea, product, forceManifest = false) {
+  const approved = idea.sources ?? idea.files?.map(name => ({name})) ?? []
   for (const [,name] of (idea.description ?? '').matchAll(/^Required file:\s*(.+)$/gmi)) {
-    if (!idea.files?.includes(name.trim())) throw Error(name.trim() + ': required file missing')
+    const required = name.trim()
+    const matches = approved.filter(file => file.name === required || file.documents?.some(doc => doc.name === required))
+    if (!matches.length) throw Error(required + ': required file missing')
+    if (matches.length > 1) throw Error(required + ': ambiguous required file')
   }
-  if (!idea.files?.length) return []
+  if (!idea.files?.length && !idea.sources?.length) return []
   const dir = directory(root, idea, product)
   if (idea.sources) return manifestFor(dir, idea, forceManifest)
   const names = JSON.parse(await readFile(join(dir, 'names.json'), 'utf8'))
@@ -116,6 +121,18 @@ export async function validateSubmission(root, idea, product) {
   await manifestFor(directory(root, idea, product), idea, true)
 }
 
+async function readApproved(path, item) {
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  try {
+    const stat = await file.stat()
+    if (!stat.isFile()) throw Error('unreadable document')
+    if (stat.size !== item.size) throw Error('digest mismatch')
+    const bytes = await file.readFile()
+    if (bytes.length !== item.size || identity(bytes).sha256 !== item.sha256) throw Error('digest mismatch')
+    return bytes
+  } finally { await file.close() }
+}
+
 async function manifestFor(dir, idea, forceManifest) {
   const inputs = []
   let large = false
@@ -126,9 +143,7 @@ async function manifestFor(dir, idea, forceManifest) {
       if (!/^\d+(-\d+)?$/.test(String(slot))) throw Error('Invalid file slot')
       const path = join(folder,String(slot))
       try {
-        const bytes = await readFile(path)
-        if (identity(bytes).sha256 !== item.sha256 || bytes.length !== item.size) throw Error('digest mismatch')
-        return {path,bytes}
+        return {path,bytes:await readApproved(path,item)}
       } catch (error) { throw Error(item.name + ': ' + error.message) }
     }
     const {path,bytes} = await checked(source,source.index)
@@ -163,4 +178,54 @@ export function reassessment(tasks, previous, changes) {
     } while (count !== affected.size)
   }
   return { changed: names, reassess: [...affected], unchanged: tasks.filter(task => !affected.has(task.id)).map(task => task.id) }
+}
+
+// Import inside the receiving worker. Keep receipts in its attempt log.
+// A manifest check alone never produces a retrieval receipt.
+export async function openInputs({manifest, sha256}, {phase, worker, attempt}, record = event => console.error(JSON.stringify(event))) {
+  if (!['discovery','planning','implementation','verification'].includes(phase) ||
+      !worker || !attempt) throw Error('Missing input audit context')
+  const bytes = await readFile(manifest)
+  if (identity(bytes).sha256 !== sha256) throw Error('Approved manifest changed')
+  const entries = []
+  for (const source of JSON.parse(bytes)) {
+    if (!source.approvedAt) throw Error(source.name + ': missing approval')
+    for (const item of [source,...source.documents]) {
+      const key = source.submission + ':' + source.index + ':' + (item === source ? 'source' : item.slot)
+      const metadata = {manifest:sha256, phase, worker, attempt, ideaId:source.ideaId,
+        source:source.name, submission:source.submission, version:source.version,
+        key, name:item.name, size:item.size, sha256:item.sha256}
+      const emit = (outcome, detail = {}) => record({...metadata, outcome, ...detail, at:new Date().toISOString()})
+      emit('available')
+      let complete = false
+      entries.push({...metadata,
+        async read(limit = item.size) {
+          if (!Number.isSafeInteger(limit) || limit < 0) throw Error('Invalid read limit')
+          let data
+          try {
+            data = await readApproved(item.path,item)
+          } catch (error) {
+            emit('failed', {reason:error.message})
+            throw Error(item.name + ': ' + error.message)
+          }
+          const received = limit >= data.length ? data : Buffer.from(data.subarray(0,limit))
+          const full = received.length === item.size
+          emit(full ? 'full' : 'partial', {received:identity(received)})
+          complete ||= full
+          return received
+        },
+        cite(reference) {
+          if (!complete || typeof reference !== 'string' || !reference.trim()) throw Error(item.name + ': citation requires full read and reference')
+          emit('cited', {reference})
+        },
+      })
+    }
+  }
+  if (!entries.length) throw Error('Empty manifest')
+  return entries
+}
+
+export function readerHint(files, phase) {
+  return files.sha256 ? 'In the worker import openInputs from ' + JSON.stringify(import.meta.url) +
+    '. Call await openInputs(files, {phase:"' + phase + '", worker, attempt}) with your worker and attempt identifiers. Await entry.read() for each required document, retain stderr receipts and call entry.cite(reference) for material used.' : ''
 }
