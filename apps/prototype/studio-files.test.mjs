@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process'
+import { crc32, deflateRawSync } from 'node:zlib'
+import { createHash } from 'node:crypto'
+import { writeFile } from 'node:fs/promises'
 // @vitest-environment jsdom
 import { expect, test, vi } from 'vitest'
 import { createElement } from 'react'
@@ -9,7 +13,37 @@ import { Readable } from 'node:stream'
 import ProductStudio from './src/ProductStudio'
 import { fileStudioStore } from './product-store.mjs'
 import { studioBridge } from './studio-bridge.mjs'
-import { saveFiles, discoveryFiles } from './studio-files.mjs'
+import { reassessment, saveFiles, discoveryFiles } from './studio-files.mjs'
+
+// One regular Unix file, with a fixed timestamp and no optional ZIP fields.
+function zipFixture(filename, text, deflate = false) {
+  const name = Buffer.from(filename)
+  const data = Buffer.from(text)
+  const payload = deflate ? deflateRawSync(data) : data
+  const local = Buffer.alloc(30)
+  local.writeUInt32LE(0x04034b50)
+  local.writeUInt16LE(20, 4)
+  local.writeUInt16LE(deflate ? 8 : 0, 8)
+  local.writeUInt16LE(33, 12) // 1980-01-01
+  local.writeUInt32LE(crc32(data), 14)
+  local.writeUInt32LE(payload.length, 18)
+  local.writeUInt32LE(data.length, 22)
+  local.writeUInt16LE(name.length, 26)
+
+  const central = Buffer.alloc(46)
+  central.writeUInt32LE(0x02014b50)
+  central.writeUInt16LE(0x0314, 4)
+  local.copy(central, 6, 4)
+  central.writeUInt16LE(0o100644, 40)
+
+  const end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50)
+  end.writeUInt16LE(1, 8)
+  end.writeUInt16LE(1, 10)
+  end.writeUInt32LE(central.length + name.length, 12)
+  end.writeUInt32LE(local.length + name.length + payload.length, 16)
+  return Buffer.concat([local, name, payload, central, name, end])
+}
 
 test('local file permissions and invalid inputs', async () => {
   const root = await mkdtemp(join(tmpdir(), 'files-'))
@@ -65,7 +99,7 @@ test('submit, correct a rejection, reload and discover only retained files', asy
     expect((await screen.findByLabelText('Idea files')).textContent).toBe('a.mdb.rs')
     cleanup()
     const post = async data => {
-      const response = await fetch('/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+      const response = await fetch('/', { method: 'POST', headers: { ...(data.files ? {'X-Idea-Files':'1'} : {}), 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
       expect(response.status).toBe(200)
     }
     await post({ action: 'submit-idea', productId: 'test', title: 'Other', description: 'Separate' })
@@ -80,10 +114,91 @@ test('submit, correct a rejection, reload and discover only retained files', asy
       for (const marker of ['marker-one', 'marker-two']) expect(prompt.includes(marker)).toBe(Boolean(idea.files))
       await store.change(state => { delete state.ideas.find(item => item.id === idea.id).discovery })
     }
+    vi.unstubAllEnvs()
+    const target = ideas.find(item => item.title === 'Other')
+    await store.change(state => { state.ideas.find(item => item.id === target.id).description = 'Required file: mission.zip' })
+    await post({action:'discover',ideaId:target.id})
+    expect((await store.read()).ideas.find(item => item.id === target.id).discovery.error).toContain('mission.zip')
+    const document = 'x'.repeat(90000) + 'REQ-821 maps to blue'
+    const archive = zipFixture('mission.md', document, true)
+    const digest = createHash('sha256').update(archive).digest('hex')
+    window.history.replaceState({}, '', '?workspace=test&view=Work&idea=' + target.id)
+    open()
+    fireEvent.click(await screen.findByText('Rework idea'))
+    fireEvent.change(screen.getByLabelText('Reason'),{target:{value:'Missing mission.zip'}})
+    fireEvent.change(screen.getByLabelText('Idea files'),{target:{files:[new File([archive],'mission.zip')]}})
+    fireEvent.click(screen.getByText('Save rework'))
+    await screen.findByText('Approve files')
+    cleanup()
+    const reload = async () => (await fileStudioStore(root).read()).ideas.find(item => item.id === target.id)
+    const pending = await reload()
+    expect(pending.history.at(-1).impact.changed).toEqual(['mission.zip'])
+    expect(pending.history.at(-1).submission).toBe(pending.pendingFiles[0].submission)
+    expect(pending.pendingFiles?.[0].sha256).toBe(digest)
+    open()
+    fireEvent.click(await screen.findByText('Approve files'))
+    await screen.findByText('mission.zip')
+    cleanup()
+    await post({ action: 'discover', ideaId: target.id })
+    const resumed = await reload()
+    const plan = JSON.parse(await readFile(join(root, 'discovery', resumed.discovery.runId, 'plan.json')))
+    const { manifest,sha256 } = await discoveryFiles(root, resumed, (await store.read()).products[0])
+    expect(plan.tasks[0].prompt).toContain(manifest)
+    const [source] = JSON.parse(await readFile(manifest))
+    expect(source.sha256).toBe(digest)
+    expect(await readFile(source.documents[0].path, 'utf8')).toBe(document)
+    const verify = () => execFileSync(process.execPath,[join(import.meta.dirname,'studio-source-check.mjs'),manifest,sha256],{encoding:'utf8',stdio:'pipe'})
+    expect(verify()).toContain(digest)
+    await writeFile(source.documents[0].path,'stale')
+    expect(verify).toThrow(/digest mismatch/)
   } finally {
     cleanup()
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
     await rm(root, { recursive: true })
   }
+})
+
+test('ZIP safety and approved revision history', async () => {
+  const root = await mkdtemp(join(tmpdir(),'packs-'))
+  try {
+    const product = {repository:'/repo',id:'p'}
+    const idea = {id:'one'}
+    const archive = zipFixture('file.md', 'initial')
+    const upload = bytes => ({name:'pack.zip',data:bytes.toString('base64')})
+    const unsafe = Buffer.from(archive.toString('latin1').replaceAll('file.md','../a.md'),'latin1')
+    const link = Buffer.from(archive)
+    link.writeUInt16LE(0xa1ff,link.indexOf(Buffer.from('504b0102','hex'))+40)
+    for (const rework of [false,true]) {
+      const draft = rework ? {...idea,productId:'p'} : idea
+      for (const bytes of [unsafe,link])
+        await expect(saveFiles(root,draft,product,[upload(bytes)])).rejects.toThrow(/unsafe/)
+      vi.stubEnv('FORGEGENTIC_ZIP_MEMBER_BYTES','3')
+      await expect(saveFiles(root,draft,product,[upload(archive)])).rejects.toThrow(/limit/)
+      vi.unstubAllEnvs()
+      if (!rework) await saveFiles(root,idea,product,[upload(archive)])
+    }
+    idea.productId = 'p'
+    const original = structuredClone(idea)
+    const revised = zipFixture('file.md', 'revision')
+    await saveFiles(root,idea,product,[upload(revised),{name:'note.md',data:'YQ=='}])
+    expect(idea.sources).toEqual(original.sources)
+    expect(idea.pendingFiles.map(item => item.version)).toEqual([2,1])
+    const {approveFiles} = await import('./studio-files.mjs')
+    approveFiles(idea,idea.pendingFiles[0].submission)
+    expect(reassessment([
+      {id:'mapping',inputs:['pack.zip'],depends_on:[]},
+      {id:'review',inputs:[],depends_on:['mapping']},
+      {id:'independent',inputs:['other.txt'],depends_on:[]},
+    ],original.sources,idea.sources)).toEqual({
+      changed:['pack.zip','note.md'], reassess:['mapping','review'], unchanged:['independent']
+    })
+    expect(idea.sourceHistory[0]).toEqual(original.sources[0])
+    expect(idea.sources[0].sha256).not.toBe(original.sources[0].sha256)
+    expect(idea.sources[0].submission).toBe(idea.sources[1].submission)
+    await expect(discoveryFiles(root,{...idea,id:'other'},product)).rejects.toThrow(/approval/)
+    const prior = await discoveryFiles(root,original,product)
+    const [source] = JSON.parse(await readFile(prior.manifest))
+    expect(await readFile(source.documents[0].path,'utf8')).toBe('initial')
+  } finally { vi.unstubAllEnvs(); await rm(root,{recursive:true}) }
 })

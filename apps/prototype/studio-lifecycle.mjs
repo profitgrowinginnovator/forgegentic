@@ -1,3 +1,4 @@
+import { sourcePin } from './studio-files.mjs'
 import { generatePreview, validateDraft, validateShipments } from './studio-generated-preview.mjs'
 import { randomUUID } from 'node:crypto'
 
@@ -93,7 +94,7 @@ export function lifecycleMutation(state, data) {
     const revision = Math.max(prior?.revision ?? 0, ...(idea.prototypeHistory ?? []).map(item => item.revision)) + 1
     const draft = {
       id: randomUUID(), revision, source: idea.discovery.runId,
-      title: idea.title, brief: idea.description,
+      title: idea.title, brief: idea.description, sourcePin: sourcePin(idea),
       steps,
       acceptance: idea.discovery.result.acceptance,
       clarifications: idea.discovery.result.questions.map((question, index) => ({
