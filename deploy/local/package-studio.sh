@@ -16,7 +16,7 @@ trap 'rm -rf "$package"' EXIT HUP INT TERM
 
 mkdir "$package/frontend"
 cp -R "$app/src" "$app/public" "$package/frontend/"
-cp "$app/package.json" "$app/package-lock.json" "$app/tsconfig.json" "$app/index.html" "$app/"*.mjs "$package/frontend/"
+cp "$app/package.json" "$app/package-lock.json" "$app/tsconfig.json" "$app/index.html" "$app/"*.mjs "$app/"*.d.mts "$package/frontend/"
 (cd "$package/frontend" && npm ci && npm run build)
 mkdir -p "$package/archive/forgegentic-studio"
 runtime=$package/archive/forgegentic-studio
