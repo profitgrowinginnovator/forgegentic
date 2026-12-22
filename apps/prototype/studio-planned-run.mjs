@@ -80,6 +80,7 @@ export function plannedRuns(root, engine, run) {
         for (const key of Object.keys(env)) if (/TOKEN|SECRET|FORGEGENTIC_|SSH_AUTH_SOCK/.test(key)) delete env[key]
         if (idea.sources) {
           const files = await discoveryFiles(root,idea,product,true)
+          env.FORGEGENTIC_READER = new URL('./studio-files.mjs',import.meta.url).href
           env.FORGEGENTIC_MANIFEST = files.manifest
           env.FORGEGENTIC_MANIFEST_SHA256 = files.sha256
         }
