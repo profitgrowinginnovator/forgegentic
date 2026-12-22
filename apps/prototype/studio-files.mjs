@@ -110,6 +110,12 @@ export function approveFiles(idea, submission) {
   delete idea.pendingFiles
 }
 
+// Validate every submitted byte before approval. Completeness of the brief
+// gates discovery and downstream work, so supplements can arrive in batches.
+export async function validateSubmission(root, idea, product) {
+  await manifestFor(directory(root, idea, product), idea, true)
+}
+
 async function manifestFor(dir, idea, forceManifest) {
   const inputs = []
   let large = false
