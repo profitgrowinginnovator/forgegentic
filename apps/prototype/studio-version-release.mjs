@@ -137,7 +137,7 @@ export function studioVersionReleases(root, engine, handoff, remainsActive, depe
   const merges = dependencies.merges ?? studioDeployApprovals(directory, undefined, async target => {
     const operation = await read(target.operationKey)
     return operation?.target?.commit === target.commit && !published.has(operation.status) && await remainsActive(operation)
-  })
+  }, dependencies.updates)
   const prepare = dependencies.prepare ?? (operation => prepareVersionPullRequest(engine, directory, operation))
   const verifyBase = dependencies.verifyBase ?? (async (operation, revision) => {
     const slug = operation.repository.slice('https://github.com/'.length)
@@ -153,7 +153,7 @@ export function studioVersionReleases(root, engine, handoff, remainsActive, depe
   }
 
   async function advance(key) {
-    if (active.has(key)) return
+    if (dependencies.updates?.paused || active.has(key)) return
     active.add(key)
     try {
       const operation = await read(key)
@@ -241,6 +241,7 @@ export function studioVersionReleases(root, engine, handoff, remainsActive, depe
       return projection(await read(key))
     },
     reconcile,
+    get busy() { return active.size > 0 || merges.busy },
     close() { clearInterval(timer); merges.close?.() },
   }
 }

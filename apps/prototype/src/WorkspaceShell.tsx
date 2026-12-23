@@ -1,3 +1,4 @@
+import StudioUpdates from './StudioUpdates'
 import './workspace-setup.css'
 import { Box, ChevronRight, ClipboardCheck, FolderGit2, Plus, Settings2 } from 'lucide-react'
 import { useContext } from 'react'
@@ -30,7 +31,7 @@ export default function WorkspaceShell({ children, review = false }: { children:
       <header className="topbar studio-brand-header">
         <img className="studio-wordmark" src="/forgegentic-logo.png" alt="Forgegentic Studio" width={2172} height={724} />
         <div className="breadcrumb"><span>Workspace</span><ChevronRight size={14} /><strong>{review ? 'Candidate review' : currentWorkspace?.name ?? 'Workspaces'}</strong></div>
-        <span className="mode"><Box size={14} />{review ? 'Run evidence' : 'Product studio'}</span>
+        {review ? <span className="mode"><Box size={14} />Run evidence</span> : <StudioUpdates />}
       </header>
       {children}
     </div>

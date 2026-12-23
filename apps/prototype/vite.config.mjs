@@ -118,6 +118,15 @@ export default defineConfig(async () => {
       docker: setting('STUDIO_DOCKER') === '1' })
   }
   return { plugins: [
+    {
+      name: 'studio-development-version',
+      configureServer(server) {
+        server.middlewares.use('/api/v1/studio-update', (_, response) => {
+          response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+          response.end(JSON.stringify({ mode: 'Source checkout', blocked: 'Source checkout. Update the checkout separately and restart the development server.' }))
+        })
+      },
+    },
     ...(executable ? [evaluatorBridge(executable)] : []),
     ...(studioPlugin ? [studioPlugin] : []),
     ...(integrationRun ? [integrationBridge(executable, integrationRun)] : []),

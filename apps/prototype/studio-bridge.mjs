@@ -1,7 +1,7 @@
 import { limits, validate, guidance, contextJSON } from './studio-answers.mjs'
 import { schedules } from './studio-schedule.mjs'
 import { dequeue, implemented, planningFields, planIdea } from './studio-backlog.mjs'
-import { openInputs, reassessment, proposalFiles, validateSubmission, approveFiles, saveFiles, discoveryFiles } from './studio-files.mjs'
+import { verifyStudioFiles, openInputs, reassessment, proposalFiles, validateSubmission, approveFiles, saveFiles, discoveryFiles } from './studio-files.mjs'
 import { validateDraft } from './studio-generated-preview.mjs'
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
@@ -28,7 +28,7 @@ const lifecycleActions = ['archive-workspace', 'restore-workspace', 'delete-work
 const candidateActions = ['candidate-exception', 'candidate-pause', 'candidate-resume', 'candidate-cancel', 'candidate-start', 'candidate-refresh', 'candidate-status', 'candidate-review', 'candidate-content', 'candidate-rework', 'candidate-publish']
 const verifierActions = ['verifier-suggest', 'verifier-approve', 'verifier-auto', 'verifier-status']
 
-export function studioBridge({ repositories, stateRoot, engine, localUpgrade, docker, store, hosted = false, checkout, enableGitHubSetup = false, releasePolicies = JSON.parse(process.env.FORGEGENTIC_RELEASE_POLICIES ?? "{}") }) {
+export function studioBridge({ repositories, stateRoot, engine, localUpgrade, updates, docker, store, hosted = false, checkout, enableGitHubSetup = false, releasePolicies = JSON.parse(process.env.FORGEGENTIC_RELEASE_POLICIES ?? "{}") }) {
   const draftOwner = createHash('sha256').update(JSON.stringify([process.getuid?.(), stateRoot])).digest('hex')
   const managed = !hosted && enableGitHubSetup ? managedWorkspaces({ root: stateRoot, engine, local: store }) : undefined
   const verifiers = managed && studioVerifiers(stateRoot, engine)
@@ -43,7 +43,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
         !state.bindings?.some(binding => binding.repository === target.repository)) return false
     const candidate = await candidates.handle('candidate-status', product, idea, {})
     return candidate.status === 'passed' && candidate.commit === target.commit && candidate.pr === target.pr
-  })
+  }, updates)
   const releaseActive = async operation => {
     const state = await read()
     const product = state.products.find(item => item.id === operation.productId && item.repository === operation.repository && !item.archivedAt)
@@ -60,9 +60,9 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
       if (idea) await localUpgrade.consider(target.repository, idea, plan)
     }
   }
-  const versionReleases = managed && studioVersionReleases(stateRoot, engine, releaseHandoff, releaseActive, { onPublished })
+  const versionReleases = managed && studioVersionReleases(stateRoot, engine, releaseHandoff, releaseActive, { onPublished, updates })
   const approvedReleases = managed && studioApprovedReleases(stateRoot, releaseHandoff, deployApprovals, versionReleases,
-    record => releaseActive(record.target), undefined, onPublished)
+    record => releaseActive(record.target), undefined, onPublished, updates)
   const scope = (state, productId) => managed ? managed.scope(state, productId) : store
   async function ownDiscovery(state, idea, runId) {
     const repository = state.products.find(product => product.id === idea.productId)?.repository
@@ -138,7 +138,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
     if(binding&&await realpath(binding.checkout)!==binding.checkout)throw Error('Managed checkout changed.')
     await discover(await scope(state,product.id),idea.id,[product.repository],async()=>binding?.checkout??checkout,entry)
     await scheduler.remove(product,idea)
-  }) : undefined
+  }, updates) : undefined
   async function planningInputs(state, idea) {
     if (hosted || !idea) return
     const files = await discoveryFiles(stateRoot,idea,workspace(state,idea.productId),true)
@@ -582,5 +582,24 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
       }
     })
   }
-  return { name: 'forgegentic-studio', configureServer: install, configurePreviewServer: install }
+  // Avoid load() here. Dashboard refresh can advance discovery and planning.
+  async function inspectWork(verifyFiles = false) {
+    const state = await read()
+    const jobs = []
+    for (const idea of state.ideas) {
+      const product = state.products.find(p => p.id === idea.productId)
+      if (verifyFiles) await verifyStudioFiles(stateRoot, idea, product)
+      if (idea.discovery?.status === 'running') jobs.push('Discovery · ' + idea.title)
+      if (product && idea.prototype?.decision?.status === 'approved' &&
+          state.bindings?.some(b => b.repository === product.repository)) {
+        const result = await candidates.handle('candidate-status', product, idea, {})
+        if (['pending','running','verifying','queued'].includes(result.status)) jobs.push('Mission · ' + idea.title)
+      }
+    }
+    if ([deployApprovals, approvedReleases, versionReleases].some(service => service?.busy)) jobs.push('Release in progress')
+    const digest = createHash('sha256').update(JSON.stringify(state))
+    if (verifyFiles && managed) digest.update(JSON.stringify(await store.read()))
+    return { jobs, fingerprint: digest.digest('hex') }
+  }
+  return { inspectWork, name: 'forgegentic-studio', configureServer: install, configurePreviewServer: install }
 }

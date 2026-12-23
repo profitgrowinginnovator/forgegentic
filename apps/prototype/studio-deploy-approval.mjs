@@ -61,7 +61,7 @@ function checkState(pr) {
   if (pr.mergeStateStatus !== 'CLEAN') return 'github-blocked'
 }
 
-export function studioDeployApprovals(root, provider = githubDeployApproval(), remainsApproved = async () => true) {
+export function studioDeployApprovals(root, provider = githubDeployApproval(), remainsApproved = async () => true, updates) {
   const directory = join(root, 'deploy-approvals')
   const active = new Set()
   const path = key => join(directory, key + '.json')
@@ -78,7 +78,7 @@ export function studioDeployApprovals(root, provider = githubDeployApproval(), r
   }
 
   async function advance(key) {
-    if (active.has(key)) return
+    if (updates?.paused || active.has(key)) return
     active.add(key)
     try {
       const target = await read(key)
@@ -146,6 +146,7 @@ export function studioDeployApprovals(root, provider = githubDeployApproval(), r
       return saved && { status: saved.status }
     },
     reconcile: tick,
+    get busy() { return active.size > 0 },
     close: () => clearInterval(timer),
   }
 }

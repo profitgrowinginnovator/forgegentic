@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { isAbsolute, sep } from 'node:path'
 import { fileStudioStore } from './product-store.mjs'
 import { localStudioUpgrade } from './studio-local-upgrade.mjs'
+import { studioUpdates } from './studio-updates.mjs'
 import { studioBridge } from './studio-bridge.mjs'
 
 const { FORGEGENTIC_STUDIO_ENGINE: engine, FORGEGENTIC_STUDIO_ROOT: stateRoot } = process.env
@@ -23,20 +24,23 @@ const contentTypes = new Map([
 ])
 
 const version = (await readFile(new URL('./version.txt', import.meta.url), 'utf8')).trim()
-const localUpgrade = localStudioUpgrade({ engine, stateRoot, port, version, shutdown: () => {
+const localUpgrade = localStudioUpgrade({ stateRoot, version })
+const updates = await studioUpdates({ engine, stateRoot, port, version, inspect: verify => bridge.inspectWork(verify), shutdown: () => {
   server.close(() => process.exit(0))
   server.closeAllConnections()
 } })
+const restartToken = process.env.FORGEGENTIC_LOCAL_RESTART_TOKEN
+delete process.env.FORGEGENTIC_LOCAL_RESTART_TOKEN
+delete process.env.FORGEGENTIC_UPDATE_TRANSACTION
 let studio
-studioBridge({ repositories: [], stateRoot, engine, localUpgrade, docker: process.env.FORGEGENTIC_STUDIO_DOCKER === '1', store: fileStudioStore(stateRoot), enableGitHubSetup: true })
-  .configureServer({ middlewares: { use: (_, handler) => { studio = handler } } })
+const bridge = studioBridge({ updates, repositories: [], stateRoot, engine, localUpgrade, docker: process.env.FORGEGENTIC_STUDIO_DOCKER === '1', store: fileStudioStore(stateRoot), enableGitHubSetup: true })
+bridge.configureServer({ middlewares: { use: (_, handler) => { studio = handler } } })
 
 const server = createServer((request, response) => {
   if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(request.headers.host)) {
     return response.writeHead(403).end()
   }
   const path = request.url?.split('?', 1)[0]
-  const restartToken = process.env.FORGEGENTIC_LOCAL_RESTART_TOKEN
   if (path === '/api/v1/local-restart' && request.method === 'POST' && restartToken &&
       request.headers.authorization === 'Bearer ' + restartToken) {
     response.writeHead(204).end(() => {
@@ -45,9 +49,14 @@ const server = createServer((request, response) => {
     })
     return
   }
+  if (path === '/api/v1/studio-update') {
+    void updates.handle(request, response).catch(() => response.destroy())
+    return
+  }
   if (path === '/api/v1/studio' || path === '/api/v1/studio/') {
+    if (updates.paused) return response.writeHead(503, { 'Retry-After': '2' }).end()
     request.url = '/'
-    void studio(request, response).catch(() => response.destroy())
+    void updates.run(() => studio(request, response)).catch(() => response.destroy())
     return
   }
   if (request.method !== 'GET' && request.method !== 'HEAD') return response.writeHead(405).end()

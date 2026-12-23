@@ -133,7 +133,11 @@ async function readApproved(path, item) {
   } finally { await file.close() }
 }
 
-async function manifestFor(dir, idea, forceManifest) {
+export async function verifyStudioFiles(root, idea, product) {
+  if (idea.sources?.length) await manifestFor(directory(root, idea, product), idea, false, true)
+}
+
+async function manifestFor(dir, idea, forceManifest, verifyOnly = false) {
   const inputs = []
   let large = false
   for (const source of idea.sources) {
@@ -153,6 +157,7 @@ async function manifestFor(dir, idea, forceManifest) {
     inputs.push({...source,path,documents,text})
     large ||= documents.length > 0 || bytes.length > 32000
   }
+  if (verifyOnly) return
   const data = JSON.stringify(inputs.map(({text,...source}) => source))
   const manifest = join(dir,identity(Buffer.from(data)).sha256+'.json')
   try { await writeFile(manifest,data,{flag:'wx',mode:0o600}) }

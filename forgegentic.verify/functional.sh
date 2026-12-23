@@ -4,6 +4,7 @@
 cargo test --manifest-path engine/Cargo.toml --test wire --locked --offline
 cargo test --manifest-path engine/Cargo.toml --test orchestration --locked --offline
 npm --prefix apps/prototype run build
+timeout 300 node apps/prototype/update-smoke.mjs
 npm --prefix apps/prototype test -- studio-readiness.test.mjs --reporter=verbose
 npm --prefix apps/prototype test
 # Check the Studio approval and verifier subprocess boundary independently of model access.

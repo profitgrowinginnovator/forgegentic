@@ -18,7 +18,7 @@ async function mergeHasApprovedBase(record, revision) {
   return JSON.parse(stdout).parents?.[0]?.sha === record.target.baseCommit
 }
 
-export function studioApprovedReleases(root, handoff, merges, versions, remainsActive, verifyBase = mergeHasApprovedBase, onPublished) {
+export function studioApprovedReleases(root, handoff, merges, versions, remainsActive, verifyBase = mergeHasApprovedBase, onPublished, updates) {
   const directory = join(root, 'approved-releases')
   const running = new Set()
   const file = key => join(directory, key + '.json')
@@ -41,7 +41,7 @@ export function studioApprovedReleases(root, handoff, merges, versions, remainsA
   }
 
   async function advance(key) {
-    if (running.has(key)) return
+    if (updates?.paused || running.has(key)) return
     running.add(key)
     try {
       const record = await read(key)
@@ -131,6 +131,7 @@ export function studioApprovedReleases(root, handoff, merges, versions, remainsA
       return saved && summary(saved)
     },
     reconcile,
+    get busy() { return running.size > 0 },
     close() { clearInterval(timer) },
   }
 }

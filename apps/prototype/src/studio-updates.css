@@ -1,0 +1,11 @@
+.studio-updates > button { display:flex; gap:8px; align-items:center; white-space:nowrap; background:var(--surface); color:inherit; border:1px solid var(--line); border-radius:8px; padding:7px 10px }
+.studio-updates dialog { width:min(480px,92vw); max-height:85vh; border:1px solid var(--line); border-radius:14px; padding:24px; background:var(--surface); color:inherit; overflow-wrap:anywhere; text-align:left; white-space:normal }
+.studio-updates dialog::backdrop { background:#10203966 }
+.studio-updates h2 { margin:0; font-size:20px }
+.studio-updates dl div { display:grid; grid-template-columns:38% 1fr; padding:8px 0; border-top:1px solid var(--line) }
+.studio-updates dt { color:var(--muted) }
+.studio-updates dd { margin:0 }
+.studio-updates pre { white-space:pre-wrap; font:inherit }
+.studio-updates footer { display:flex; gap:10px; justify-content:flex-end; margin-top:22px }
+.studio-updates footer button { padding:9px 14px; border:1px solid var(--line); border-radius:8px }
+.studio-updates footer button + button { background:#194eaa; color:white }
