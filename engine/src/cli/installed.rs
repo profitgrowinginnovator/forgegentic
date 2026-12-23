@@ -119,6 +119,16 @@ pub(super) fn run(port: u16) -> Result<()> {
     let mut command = Command::new("node");
     command
         .arg(runtime.join("installed-studio.mjs"))
+        .env("FORGEGENTIC_ENGINE_VERSION", env!("CARGO_PKG_VERSION"))
+        .env("FORGEGENTIC_ENGINE_TARGET", env!("STUDIO_TARGET"))
+        .env(
+            "FORGEGENTIC_ENGINE_BUNDLED",
+            if has_bundle() && env::var_os("FORGEGENTIC_STUDIO_RUNTIME").is_none() {
+                "1"
+            } else {
+                "0"
+            },
+        )
         .env("FORGEGENTIC_STUDIO_ENGINE", engine)
         .env("FORGEGENTIC_STUDIO_ROOT", state)
         .env("FORGEGENTIC_STUDIO_PORT", port.to_string());

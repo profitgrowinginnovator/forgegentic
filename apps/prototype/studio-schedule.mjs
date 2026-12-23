@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { discoveryFiles, sourcePin } from './studio-files.mjs'
 
 // Scheduling authority stays local, even when workspace history is shared.
-export function schedules(root, run) {
+export function schedules(root, run, updates) {
   const dir = join(root, 'idea-schedules')
   const digest = (data) => createHash('sha256').update(JSON.stringify(data)).digest('hex')
   const path = (product, idea) => join(dir, digest([product.repository, product.id, idea.id]) + '.json')
@@ -57,7 +57,7 @@ export function schedules(root, run) {
         try {
           const entry = JSON.parse(await readFile(join(dir, name), 'utf8'))
           if (entry.waiting || (entry.weekly && Date.now() - entry.checkedAt >= 7 * 86400000))
-            await run(entry)
+            await (updates ? updates.run(() => run(entry)) : run(entry))
         } catch (error) {
           console.warn('Scheduled idea check:', error.message)
         }

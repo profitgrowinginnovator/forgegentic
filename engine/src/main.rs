@@ -13,6 +13,20 @@ use std::{
 
 fn main() -> ExitCode {
     let mut args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.len() == 1 && args[0] == "--studio-update-info" {
+        // Bump the storage generation before introducing incompatible writes.
+        println!(
+            "{}",
+            concat!(
+                "forgegentic-studio-v1/",
+                env!("CARGO_PKG_VERSION"),
+                "/",
+                env!("STUDIO_TARGET"),
+                "/storage-1/end"
+            )
+        );
+        return ExitCode::SUCCESS;
+    }
     if args.is_empty() && io::stdin().is_terminal() && cli::has_installed_studio() {
         args.push("studio".into());
     }

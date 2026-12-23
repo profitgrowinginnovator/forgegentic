@@ -10,3 +10,6 @@ node --check apps/prototype/studio-archive.mjs
 node --check apps/prototype/studio-source-check.mjs
 node --check apps/prototype/studio-answers.mjs
 npm --prefix apps/prototype test -- studio-lifecycle.test.mjs studio-readiness.test.mjs discovery-form.test.tsx
+node --check apps/prototype/installed-studio.mjs
+node --check apps/prototype/studio-local-upgrade.mjs
+npm --prefix apps/prototype test -- studio-updates.test.mjs StudioUpdates.test.tsx --reporter=verbose

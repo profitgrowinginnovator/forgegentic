@@ -80,3 +80,19 @@ const elapsed = performance.now()-start
 console.log('10000 readiness checks',elapsed,'ms, limit 3000')
 assert.ok(elapsed < 3000)
 JS
+node --input-type=module <<'JS'
+import assert from 'node:assert/strict'
+import { repository, selectRelease } from './apps/prototype/studio-update-release.mjs'
+const platform = 'x86_64-unknown-linux-gnu'
+const rows = Array.from({length: 250}, (_, i) => ({ num:'1.0.'+i, yanked:i % 2 === 1 }))
+const releases = rows.map(({num}) => {
+  const name = 'forgegentic-v'+num+'-'+platform+'.tar.gz'
+  return { tag_name:'v'+num, assets:[{ name, digest:'sha256:'+'a'.repeat(64),
+    browser_download_url:repository+'/releases/download/v'+num+'/'+name }] }
+})
+const start = performance.now()
+for (let i=0; i<200; i++) assert.equal(selectRelease(rows,releases,platform,'1.0.0').version,'1.0.248')
+const ms = performance.now()-start
+console.log('FG3 200 stable selections over 250 releases',ms,'ms, limit 3000')
+assert.ok(ms < 3000)
+JS
