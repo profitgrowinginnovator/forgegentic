@@ -105,7 +105,7 @@ export function candidateFingerprint(product, idea) {
   ])).digest('hex')
 }
 
-export function studioCandidates(root, engine, configuration, profiles) {
+export function studioCandidates(root, engine, configuration, profiles, ensureChecks) {
   const active = new Set()
   const verifiers = JSON.parse(configuration)
   if (!verifiers || Array.isArray(verifiers) || typeof verifiers !== 'object') {
@@ -368,6 +368,7 @@ ${tauriHint}
           const source = JSON.parse(await readFile(join(entry.dir, 'refresh-from.json'), 'utf8'))
           return await replayVerified(source.number, source.commit, recovery)
         }
+        await ensureChecks?.(product.repository)
         return await start(attempt(directory, number + 1), product, idea, data.scope, approved, undefined, recovery)
       }
       if (!number && action === 'candidate-status') return { status: 'idle' }

@@ -101,3 +101,30 @@ test('observe and external profiles do not start GitHub publication', async () =
   assert.equal((await inspect()).status, 'recorded')
   assert.deepEqual(state.mutations, [])
 })
+
+test('accepts a verified setup-only child but rejects additional changes', async () => {
+  const { releaseProfile, releasePath, releaseWorkflow } = await import('./studio-github-checks.mjs')
+  const files = [releasePath, '.forgegentic/release.json'].map(filename => ({ filename, status: 'added' }))
+  const api = async path => {
+    const endpoint = path.replace(/^repos\/example\/project\/?/, '')
+    if (!endpoint) return { default_branch: 'main' }
+    if (endpoint === 'pulls/9') return { merged: true, merge_commit_sha: revision, base: { ref: 'main' } }
+    if (endpoint.startsWith('commits?')) return [{ sha: policyRevision, parents: [{ sha: revision }] }]
+    if (endpoint.startsWith('commits/')) return { sha: policyRevision, files }
+    if (endpoint.startsWith('contents/')) {
+      const value = endpoint.includes(releasePath) ? releaseWorkflow : releaseProfile
+      return { type: 'file', encoding: 'base64', size: value.length, content: Buffer.from(value).toString('base64') }
+    }
+    if (endpoint.includes('/runs?')) return { workflow_runs: [{ id: 42, head_sha: policyRevision,
+      head_branch: 'main', event: 'push', conclusion: 'success' }] }
+    if (endpoint.endsWith('/artifacts')) return { artifacts: [{ name: 'verified-source', expired: false }] }
+    throw Error(path)
+  }
+  const resolve = studioReleaseHandoff('.', api)
+  const result = await resolve(repository, prUrl, status)
+  assert.equal(result.status, 'released')
+  assert.equal(result.artifactRevision, policyRevision)
+  assert.equal(result.revision, revision)
+  files.push({ filename: 'app.js', status: 'modified' })
+  assert.equal((await resolve(repository, prUrl, status)).status, 'waiting-run')
+})

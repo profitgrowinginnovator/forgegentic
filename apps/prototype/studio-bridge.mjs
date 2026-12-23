@@ -9,6 +9,7 @@ import { readFile, realpath } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 import { managedWorkspaces } from './managed-workspaces.mjs'
+import { ensureChecks } from './studio-github-checks.mjs'
 import { candidateFingerprint, studioCandidates } from './studio-candidate.mjs'
 import { studioVerifiers } from './studio-verifiers.mjs'
 import { generateInitialPrototype, lifecycleMutation, needsInitialPrototype, workspace } from './studio-lifecycle.mjs'
@@ -32,7 +33,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
   const managed = !hosted && enableGitHubSetup ? managedWorkspaces({ root: stateRoot, engine, local: store }) : undefined
   const verifiers = managed && studioVerifiers(stateRoot, engine)
   const releaseHandoff = managed && studioReleaseHandoff(stateRoot)
-  const candidates = managed && studioCandidates(stateRoot, engine, process.env.FORGEGENTIC_WORKSPACE_VERIFIERS ?? '{}', verifiers)
+  const candidates = managed && studioCandidates(stateRoot, engine, process.env.FORGEGENTIC_WORKSPACE_VERIFIERS ?? '{}', verifiers, ensureChecks)
   const read = () => managed ? managed.read() : store.read()
   const deployApprovals = managed && studioDeployApprovals(stateRoot, undefined, async target => {
     const state = await read()

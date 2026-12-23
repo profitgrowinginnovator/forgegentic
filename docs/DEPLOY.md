@@ -40,3 +40,35 @@ Confirm the version, then stop the old Studio with Ctrl+C in its terminal or thr
 Open the printed URL and confirm your workspaces and history are available. Keep the same `FORGEGENTIC_HOME` or `XDG_STATE_HOME` settings if you configured them. The separate installation directory preserves the previous executable for rollback.
 
 See the [local installation guide](../deploy/local/README.md) for isolated installation and workspace state across upgrades.
+
+### First GitHub build in local Studio
+
+Starting an approved candidate installs missing pull request verification in a
+repository with no workflow files. If there is no release profile or workflow
+named for release, deployment or publishing, Studio also installs a default
+branch workflow and an observe-only profile. The setup commit checks the
+branch tip and preserves existing files. GitHub Actions must be enabled and
+the connected account must be able to write workflow files to that branch.
+
+The default release runs the Forgegentic verification suite on the pushed
+commit. Download the verified-source artifact from the workflow run for the
+source archive, revision and SHA-256 checksum. GitHub artifact retention
+applies. Configure a project profile for registry publication or live deployment.
+
+### Apple Silicon runner shortage
+
+On a trusted Apple Silicon Mac with the packaging prerequisites and GitHub CLI,
+review and fetch the exact workflow commit. Pull request workflows use the
+GitHub merge commit. From the repository root run
+
+```sh
+bash deploy/local/stage-macos-arm64.sh OWNER/REPO FULL_REVIEWED_COMMIT
+```
+
+This builds and smoke-tests the archived checkout and stages a Git blob.
+The account needs repository contents and Actions variable write access.
+Only stage reviewed code. The repository variable FORGEGENTIC_MAC_ARM64
+binds the source revision, blob and archive checksum. A new matching job
+uses Linux to validate and forward the Mac archive. Already queued jobs
+keep their original runner. Retry failed jobs after staging. Remove the
+variable after publication to resume native builds for that commit.

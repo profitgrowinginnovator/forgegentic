@@ -1,3 +1,4 @@
+import { releasePath, releaseWorkflow, releaseProfile } from './studio-github-checks.mjs'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
@@ -208,10 +209,28 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
     }
 
     const expectedEvent = profile.trigger === 'github_workflow' ? 'workflow_dispatch' : 'push'
-    const query = new URLSearchParams({ head_sha: revision, event: expectedEvent, per_page: '30' })
-    const lookup = await optional(() => request('actions/workflows/' + part(profile.workflow) + '/runs?' + query))
-    const run = lookup?.workflow_runs?.find(item => item.head_sha === revision && item.event === expectedEvent &&
-      item.head_branch === (tag ?? pr.base.ref) && Number.isSafeInteger(item.id))
+    async function matchingRun(sha) {
+      const query = new URLSearchParams({ head_sha: sha, event: expectedEvent, per_page: '30' })
+      const lookup = await optional(() => request('actions/workflows/' + part(profile.workflow) + '/runs?' + query))
+      return lookup?.workflow_runs?.find(item => item.head_sha === sha && item.event === expectedEvent &&
+        item.head_branch === (tag ?? pr.base.ref) && Number.isSafeInteger(item.id))
+    }
+    let run = await matchingRun(revision)
+    // A first merge may predate setup. Only accept its direct child adding
+    // exactly our two files. Keep the PR revision distinct from artifact provenance.
+    if (!run && raw === releaseProfile && profileRevision !== revision && pr.base.ref === result.releaseBase) {
+      const history = await request('commits?sha=' + profileRevision + '&path=' + part(profilePath) + '&per_page=1')
+      const setup = history[0]
+      if (setup?.parents?.length === 1 && setup.parents[0].sha === revision && oid.test(setup.sha)) {
+        const commit = await request('commits/' + setup.sha)
+        if (commit.sha === setup.sha && commit.files?.length === 2 &&
+            [profilePath, releasePath].every(path => commit.files.some(f => f.status === 'added' && f.filename === path)) &&
+            await readAt(profilePath, setup.sha) === releaseProfile && await readAt(releasePath, setup.sha) === releaseWorkflow) {
+          result.artifactRevision = setup.sha
+          run = await matchingRun(setup.sha)
+        }
+      }
+    }
     if (run) result.runUrl = repository + '/actions/runs/' + run.id
 
     if (tag) {
