@@ -1,3 +1,4 @@
+import { wantsPreview, discoveryBytes } from './studio-screen-model.mjs'
 import { limits, validate, guidance, contextJSON } from './studio-answers.mjs'
 import { schedules } from './studio-schedule.mjs'
 import { dequeue, implemented, planningFields, planIdea } from './studio-backlog.mjs'
@@ -104,7 +105,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
       }
       delete idea.answers
       delete idea.lifecycle
-      idea.discovery = { status: 'running', runId, deadline: Date.now() + 330000 }
+      idea.discovery = { status: 'running', runId, deadline: Date.now() + 750000 }
       return { idea: input, product }
     })
     let files
@@ -177,7 +178,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
       const discovery = idea.discovery
       if (discovery?.status === 'running') {
         if (!await ownDiscovery(state, idea, discovery.runId)) continue
-        const current = await discoveryStatus(stateRoot, discovery)
+        const current = await discoveryStatus(stateRoot, discovery, wantsPreview(idea))
         if (current.status === 'running') continue
         await (await scope(state, idea.productId)).change(async data => {
           const saved = data.ideas.find(item => item.id === idea.id)
@@ -259,7 +260,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
         if (request.headers.origin !== `${hosted ? 'https' : 'http'}://${request.headers.host}` ||
             request.headers['content-type'] !== 'application/json') return send(403, {})
         const answering = request.headers['x-discovery-answers'] === '1'
-        const maxBody = uploading ? 140000000 : answering ? limits.total * 6 + 16384 : 16384
+        const maxBody = uploading ? 140000000 : answering ? limits.total * 6 + 16384 : discoveryBytes + 16384
         let body = ''
         request.setEncoding('utf8')
         for await (const chunk of request.iterator({ destroyOnReturn: false })) {
@@ -271,6 +272,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
         }
         let data
         try { data = JSON.parse(body) } catch { return send(400, { error: 'Invalid studio request.' }) }
+        if (!uploading && !answering && data?.action !== 'generate-prototype' && Buffer.byteLength(body) > 16384) return send(413, {})
         if (answering && data?.action !== 'answer') return send(400, {})
         if (uploading && !['submit-idea','rework','decide-release'].includes(data?.action)) return send(400, {})
         if (!data || !['plan-idea','source-check','connect-account', 'github-workspace', 'register', 'submit-idea', 'discover', 'answer', 'stop', 'rework', 'approve-files', ...candidateActions, ...verifierActions, ...lifecycleActions, ...releaseActions, ...releaseHandoffActions, 'release-handoff-version-approve', 'candidate-deploy-approve'].includes(data.action)) {

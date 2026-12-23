@@ -1,3 +1,4 @@
+import { maxItems, requirePreview } from './studio-screen-model.mjs'
 import { guidance } from './studio-answers.mjs'
 import { sourcePin } from './studio-files.mjs'
 import { generatePreview, validateDraft, validateShipments } from './studio-generated-preview.mjs'
@@ -86,8 +87,8 @@ export function lifecycleMutation(state, data) {
     const prior = idea.prototype
     let steps = idea.discovery.result.requirements
     if (prior && !damaged) {
-      if (!Array.isArray(data.steps) || !data.steps.length || data.steps.length > 12) {
-        throw new Error('Enter one to twelve revised walkthrough steps.')
+      if (!Array.isArray(data.steps) || !data.steps.length || data.steps.length > maxItems) {
+        throw new Error('Enter 1–' + maxItems + ' revised walkthrough steps.')
       }
       steps = data.steps.map(step => required(step, 500, 'Each walkthrough step needs text.'))
       if (JSON.stringify(steps) === JSON.stringify(prior.steps)) throw new Error('Revise the walkthrough steps before requesting a new review.')
@@ -98,7 +99,7 @@ export function lifecycleMutation(state, data) {
       title: idea.title, brief: idea.description, sourcePin: sourcePin(idea),
       steps,
       acceptance: idea.discovery.result.acceptance,
-      ...(!prior && idea.discovery.result.screens ? { screens: idea.discovery.result.screens } : {}),
+      ...(idea.discovery.result.screens ? { screens: idea.discovery.result.screens } : {}),
       additionalInstructions: idea.additionalInstructions ?? '',
       priorRounds: guidance(idea).rounds.filter(round => round.runId !== idea.discovery.runId),
       clarifications: idea.discovery.result.questions.map((question, index) => ({
@@ -127,6 +128,7 @@ export function lifecycleMutation(state, data) {
     prototype.test = { digest: prototype.digest, at: stamp(), note: typeof data.note === 'string' ? data.note.trim().slice(0, 500) : '' }
   } else if (data.action === 'decide-prototype') {
     if (prototype.decision) throw new Error('A decision already exists for this revision.')
+    if (data.decision === 'approve') requirePreview(idea)
     if (data.decision === 'approve' && !idea.pendingFiles && (!prototype.test || !prototype.artifact || prototype.test.digest === prototype.digest)) prototype.decision = { status: 'approved', at: stamp() }
     else if (data.decision === 'request-changes') {
       prototype.decision = { status: 'changes-requested', at: stamp(), feedback: required(data.feedback, 1000, 'Describe the required changes.') }

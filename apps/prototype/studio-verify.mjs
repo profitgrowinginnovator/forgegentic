@@ -1,4 +1,4 @@
-import { checkScreens } from './studio-screen-model.mjs'
+import { checkScreens, discoveryBytes, maxItems } from './studio-screen-model.mjs'
 import { execFile } from 'node:child_process'
 import { open } from 'node:fs/promises'
 import { constants } from 'node:fs'
@@ -9,7 +9,30 @@ import { promisify } from 'node:util'
 const exec = promisify(execFile)
 const fields = ['acceptance', 'assumptions', 'questions', 'requirements']
 
-export async function inspectDiscovery(root, name) {
+function invalid(check, message) {
+  throw Object.assign(Error(message), { check: 'discovery-' + check })
+}
+
+export function validateDiscovery(result, preview = false) {
+  if (!result || Object.keys(result).filter(key => key !== 'screens').sort().join() !== fields.join())
+    invalid('fields', 'Expected requirements, assumptions, questions, acceptance and optional screens.')
+  for (const field of fields) {
+    const entries = result[field]
+    if (!Array.isArray(entries) || (!entries.length && field !== 'assumptions'))
+      invalid(field, 'Missing discovery list or required entries in ' + field + '.')
+    if (entries.length > maxItems)
+      invalid(field + '-limit', 'Discovery returned ' + entries.length + ' ' + field + '. The limit is ' + maxItems + '.')
+    if (entries.some(value => typeof value !== 'string' || !value.trim() || value.length > 500))
+      invalid(field + '-text', 'Each entry in ' + field + ' needs 1–500 characters.')
+  }
+  if (preview && result.screens === undefined)
+    invalid('screens-required', 'The requested interactive prototype is missing. Discovery must include connected screens.')
+  if (result.screens !== undefined) {
+    try { checkScreens(result.screens) } catch (error) { invalid('screens', error.message) }
+  }
+}
+
+export async function inspectDiscovery(root, name, preview = false) {
   if (name !== 'forgegentic-discovery.json') throw new Error('Unexpected output path')
   const { stdout } = await exec('git', [
     '--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain=v1', '--untracked-files=all', '-z',
@@ -18,19 +41,13 @@ export async function inspectDiscovery(root, name) {
   const file = await open(resolve(root, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const metadata = await file.stat()
-    if (!metadata.isFile() || metadata.size > 16 * 1024) throw new Error('Invalid discovery output file')
-    const bytes = Buffer.alloc(16 * 1024 + 1)
+    if (!metadata.isFile()) throw new Error('Invalid discovery output file')
+    if (metadata.size > discoveryBytes) invalid('size', 'Discovery output exceeds 64 KiB.')
+    const bytes = Buffer.alloc(discoveryBytes + 1)
     const { bytesRead } = await file.read(bytes, 0, bytes.length, 0)
-    if (bytesRead > 16 * 1024) throw new Error('Discovery output exceeds its size limit')
+    if (bytesRead > discoveryBytes) throw new Error('Discovery output exceeds its size limit')
     const result = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, bytesRead)))
-    if (!result || Object.keys(result).filter(key => key !== 'screens').sort().join() !== fields.join() || fields.some(field =>
-      !Array.isArray(result[field]) || result[field].length > 12 || result[field].some(value =>
-        typeof value !== 'string' || !value.trim() || value.length > 500
-      )
-    ) || ['acceptance', 'questions', 'requirements'].some(field => result[field].length === 0)) {
-      throw new Error('Invalid discovery result schema')
-    }
-    if (result.screens !== undefined) checkScreens(result.screens)
+    validateDiscovery(result, preview)
     return result
   } finally {
     await file.close()
@@ -39,9 +56,10 @@ export async function inspectDiscovery(root, name) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    await inspectDiscovery(process.cwd(), process.argv[2])
+    await inspectDiscovery(process.cwd(), process.argv[2], process.argv[3] === 'preview')
     console.log('Discovery output and changed-file scope passed independent checks.')
   } catch (error) {
+    console.log('Forgegentic check: ' + (error.check ?? 'discovery-output') + ' failed')
     console.error(error.message)
     process.exitCode = 1
   }

@@ -1,3 +1,4 @@
+import { requirePreview } from './studio-screen-model.mjs'
 import { projectContext, saveContext, contextGuidance } from './studio-project-context.mjs'
 import { contextJSON } from './studio-answers.mjs'
 import { readerHint, discoveryFiles, sourcePin } from './studio-files.mjs'
@@ -348,6 +349,10 @@ ${tauriHint}
     if (idea?.sources && ['candidate-start','candidate-review','candidate-resume','candidate-refresh','candidate-publish','candidate-rework'].includes(action)) {
       if (idea.prototype?.sourcePin !== sourcePin(idea)) throw Error('Approved sources changed. Repeat discovery and approval.')
       await discoveryFiles(root,idea,product,true)
+    }
+    if (['candidate-start', 'candidate-resume', 'candidate-refresh', 'candidate-rework'].includes(action)) {
+      if (idea?.prototype?.decision?.status !== 'approved') throw Error('Approve the current prototype before building.')
+      requirePreview(idea)
     }
     if (idea?.prototype && await planned.configured(product, idea)) {
       if (action === 'candidate-content') throw new Error('This output is available for single-candidate reviews.')

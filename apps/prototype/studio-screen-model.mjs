@@ -15,3 +15,21 @@ export function checkScreens(screens) {
   if (reachable.size !== screens.length) throw Error('Unreachable prototype screen.')
   return screens
 }
+
+export const maxItems = 48
+export const discoveryBytes = 64 * 1024
+
+// A requested walkthrough must not silently become a requirements report.
+export function wantsPreview(idea) {
+  return [idea.title, idea.description, idea.additionalInstructions, idea.reason, ...(idea.answers ?? [])]
+    .some(text => typeof text === 'string' && /\b(prototype|mock[- ]?up|(?:see|show|review|test|interactive|visual|want|need) (?:me )?(?:a |the )?preview)\b/i.test(text) &&
+      !/\b(no|without|skip|do not need|don't need) (?:an? |the )?(?:interactive |visual )?(prototype|mock[- ]?up|preview)\b/i.test(text))
+}
+
+export function requirePreview(idea) {
+  if (!wantsPreview(idea)) return
+  const draft = idea.prototype
+  if (draft?.artifact?.html) return
+  if (!draft?.screens) throw Error('An interactive prototype was requested. Repeat discovery to generate it before approving this build.')
+  checkScreens(draft.screens)
+}
