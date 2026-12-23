@@ -9,7 +9,12 @@ repo=$1
 rev=$2
 [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]] || { echo 'Use an Apple Silicon Mac.' >&2; exit 1; }
 [[ $(git rev-parse --verify "$rev^{commit}") == "$rev" ]]
-[[ $(gh api "repos/$repo/commits/$rev" --jq .sha) == "$rev" ]]
+# Permit staging a reviewed local commit before its main and tag pushes.
+remote=$(git remote get-url origin)
+case "${remote%.git}" in
+  "https://github.com/$repo"|"git@github.com:$repo") ;;
+  *) echo "Repository does not match origin." >&2; exit 1 ;;
+esac
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
 git archive "$rev" | tar -x -C "$temp"

@@ -74,3 +74,22 @@ it('adds only source delivery alongside existing checks', async () => {
   expect(releaseWorkflow).toContain('verifier-suite-run')
   expect(JSON.parse(releaseProfile).policy).toBe('observe')
 })
+
+it('uses refs plus exact revision checks for SHA-256 repositories', async () => {
+  const revision = 'c'.repeat(64)
+  const api = fixture()
+  const result = await ensureChecks(repository, async ([endpoint], input) => {
+    if (endpoint.endsWith('/commits/release')) return { sha: revision }
+    if (endpoint === 'graphql') {
+      expect(input.expectedHeadOid).toBe(revision)
+      for (const item of input.fileChanges.additions.filter(entry => entry.path.endsWith('.yml'))) {
+        const yaml = Buffer.from(item.contents, 'base64').toString()
+        expect(yaml).toContain('|| github.ref }}')
+        expect(yaml).toContain('test "$(git rev-parse HEAD)" = "$REVISION"')
+      }
+      return { data: { createCommitOnBranch: { commit: { oid: 'd'.repeat(64) } } } }
+    }
+    return api([endpoint.replace(revision, sha)])
+  })
+  expect(result).toBe('installed')
+})

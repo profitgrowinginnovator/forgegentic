@@ -84,8 +84,11 @@ jobs:
         env:
           GIT_DEFAULT_HASH: sha256
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.ref }}
           persist-credentials: false
+      - name: Confirm checked out revision
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: actions/setup-node@v5
         if: env.STAGED_MAC != 'true'
         with:

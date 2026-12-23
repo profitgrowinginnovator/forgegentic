@@ -111,6 +111,11 @@ export async function ensureChecks(repository, api = github, expectedHead) {
     const config = await directory(root, '.forgegentic')
     const additions = []
     function add(path, text) {
+      // Checkout v5 treats SHA-256 IDs as branch names. Fetch by ref
+      // and keep the exact revision assertion before verification.
+      if (sha.length === 64 && path.endsWith('.yml')) {
+        text = text.replace(/          ref: .*/, "          ref: ${{ github.event.pull_request.number && format('refs/pull/{0}/head', github.event.pull_request.number) || github.ref }}")
+      }
       additions.push({ path, contents: Buffer.from(text).toString('base64') })
     }
     if (!files.some(item => /\.ya?ml$/i.test(item.path))) add(path, workflow)
