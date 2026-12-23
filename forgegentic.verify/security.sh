@@ -11,3 +11,4 @@ done
 npm --prefix apps/prototype test -- studio-files.test.mjs -t 'local file permissions and invalid inputs'
 npm --prefix apps/prototype test -- studio-files.test.mjs -t 'ZIP safety and approved revision history'
 npm --prefix apps/prototype test -- studio-backlog.test.mjs -t 'discovery submission survives|discovery accepts legacy'
+npm --prefix apps/prototype test -- studio-readiness.test.mjs -t 'defensive draft'
