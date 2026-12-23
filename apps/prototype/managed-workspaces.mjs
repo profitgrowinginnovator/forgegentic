@@ -28,11 +28,23 @@ export function managedWorkspaces({ root, engine, local }) {
     return pending
   }
 
-  async function read() {
+  async function read({ partial = false } = {}) {
     const [base, registry] = await Promise.all([local.read(), catalog.read()])
+    const unavailableRepositories = []
     const states = await Promise.all(registry.products.filter(entry => entry.storage === 'github').map(async entry => {
-      const store = await githubStore(entry)
-      const saved = await store.read()
+      let saved
+      try {
+        saved = await (await githubStore(entry)).read()
+      } catch (error) {
+        if (!partial) throw error
+        // Retry reads only. Never replay a mutation or substitute local storage.
+        try {
+          saved = await (await githubStore(entry)).read()
+        } catch {
+          unavailableRepositories.push(entry.repository)
+          return { products: [], ideas: [] }
+        }
+      }
       if (!saved.products.every(product => product.repository === entry.repository)) {
         throw new Error('GitHub history contains a different workspace repository.')
       }
@@ -42,11 +54,15 @@ export function managedWorkspaces({ root, engine, local }) {
       products: base.products.concat(...states.map(saved => saved.products)),
       ideas: base.ideas.concat(...states.map(saved => saved.ideas)),
       bindings: registry.products,
+      ...(unavailableRepositories.length ? { unavailableRepositories } : {}),
     }
   }
 
   function scope(snapshot, productId) {
     const repository = snapshot.products.find(item => item.id === productId)?.repository
+    if (!repository && snapshot.unavailableRepositories?.length) {
+      throw Error("GitHub history is unavailable for this workspace. Retry when the repository is accessible.")
+    }
     const binding = snapshot.bindings.find(entry => entry.repository === repository)
     return binding?.storage === 'github' ? githubStore(binding) : local
   }

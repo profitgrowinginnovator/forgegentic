@@ -34,7 +34,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
   const verifiers = managed && studioVerifiers(stateRoot, engine)
   const releaseHandoff = managed && studioReleaseHandoff(stateRoot)
   const candidates = managed && studioCandidates(stateRoot, engine, process.env.FORGEGENTIC_WORKSPACE_VERIFIERS ?? '{}', verifiers, ensureChecks)
-  const read = () => managed ? managed.read() : store.read()
+  const read = options => managed ? managed.read(options) : store.read()
   const deployApprovals = managed && studioDeployApprovals(stateRoot, undefined, async target => {
     const state = await read()
     const product = state.products.find(item => item.id === target.productId && item.repository === target.repository && !item.archivedAt)
@@ -160,7 +160,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
   }
 
   async function load() {
-    const state = await read()
+    const state = await read({ partial: true })
     if (hosted) return { repositories, docker, ...state }
     for (const idea of state.ideas.filter(item => item.cancellation)) {
       if (!await ownDiscovery(state, idea, idea.cancellation)) continue
@@ -189,7 +189,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
         })
       }
     }
-    const history = await read()
+    const history = await read({ partial: true })
     const bindings = history.bindings ?? []
     delete history.bindings
     for (const idea of history.ideas) {
@@ -287,7 +287,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, do
           const selectedProductId = await managed.add(data)
           return send(200, { ...await load(), selectedProductId })
         }
-        const snapshot = managed ? await managed.read() : undefined
+        const snapshot = managed ? await managed.read({ partial: true }) : undefined
         const productId = data.productId ?? snapshot?.ideas.find(idea => idea.id === data.ideaId)?.productId
         const activeStore = await scope(snapshot, productId)
         const bindings = snapshot?.bindings ?? []
