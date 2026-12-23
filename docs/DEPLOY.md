@@ -68,7 +68,10 @@ bash deploy/local/stage-macos-arm64.sh OWNER/REPO FULL_REVIEWED_COMMIT
 This builds and smoke-tests the archived checkout and stages a Git blob.
 The account needs repository contents and Actions variable write access.
 Only stage reviewed code. The repository variable FORGEGENTIC_MAC_ARM64
-binds the source revision, blob and archive checksum. A new matching job
-uses Linux to validate and forward the Mac archive. Already queued jobs
+binds the source revision, blob and archive checksum. A matching main or tag push
+requests a native build first. After 30 seconds without a runner, Linux
+checks the staged archive and forwards it for packaging. A native build
+failure still fails the release. Matching pull requests use the staged
+archive directly to avoid granting workflow dispatch access to PR code. Already queued jobs
 keep their original runner. Retry failed jobs after staging. Remove the
 variable after publication to resume native builds for that commit.

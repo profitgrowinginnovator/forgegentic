@@ -1,0 +1,39 @@
+name: Native Studio archive
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - uses: cargo-bins/cargo-binstall@8b5ca91bb09b5a75a8a5053350c3eb534b14df2c
+      - name: Build and smoke-test the requested revision
+        env:
+          REVISION: ${{ inputs.revision }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' engine/Cargo.toml)
+          mkdir -p dist
+          archive="dist/forgegentic-v$version-aarch64-apple-darwin.tar.gz"
+          sh deploy/local/package-studio.sh "$archive"
+          node deploy/local/smoke-binstall.mjs "$archive"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-mac
+          path: dist/*.tar.gz
+          if-no-files-found: error

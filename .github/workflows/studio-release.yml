@@ -21,7 +21,47 @@ permissions:
   contents: read
 
 jobs:
+  # Dispatch from trusted refs only. The coordinating job never checks out code.
+  mac-runner:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: read
+    outputs:
+      native: ${{ steps.allocate.outputs.native }}
+    steps:
+      - id: allocate
+        if: github.event_name == 'push' && startsWith(vars.FORGEGENTIC_MAC_ARM64, format('{0}:', github.sha))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions"
+          id=$(gh api "$api/workflows/studio-native-mac.yml/dispatches" \
+            -H 'X-GitHub-Api-Version: 2026-03-10' -f ref="$GITHUB_REF_NAME" \
+            -f "inputs[revision]=$GITHUB_SHA" --jq .workflow_run_id)
+          [[ "$id" =~ ^[0-9]+$ ]] || exit 1
+          echo "Native request $id"
+          deadline=$((SECONDS + 30))
+          while true; do
+            state=$(gh api "$api/runs/$id/jobs" --jq '.jobs[0] | if .runner_id != null and .runner_id > 0 then "assigned" else (.status // "queued") end')
+            case "$state" in
+              assigned|in_progress|completed)
+                echo "native=$id" >> "$GITHUB_OUTPUT"
+                exit 0 ;;
+              queued|waiting|pending|requested) ;;
+              *) exit 1 ;;
+            esac
+            if (( SECONDS >= deadline )); then break; fi
+            sleep 2
+          done
+          gh api -X POST "$api/runs/$id/cancel"
+          echo "No Apple Silicon runner after 30 seconds. Using the staged archive."
+
   package:
+    needs: mac-runner
+    permissions:
+      actions: read
+      contents: read
     name: Install Studio (${{ matrix.target }})
     runs-on: ${{ matrix.target == 'aarch64-apple-darwin' && startsWith(vars.FORGEGENTIC_MAC_ARM64, format('{0}:', github.sha)) && 'ubuntu-24.04' || matrix.runner }}
     strategy:
@@ -94,8 +134,23 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/registry/src
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+      - name: Collect native Apple Silicon archive
+        if: env.STAGED_MAC == 'true' && needs.mac-runner.outputs.native != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ needs.mac-runner.outputs.native }}
+        run: |
+          while true; do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '.conclusion // "waiting"')
+            case "$result" in
+              success) break ;;
+              waiting) sleep 10 ;;
+              *) echo "Native build ended with $result"; exit 1 ;;
+            esac
+          done
+          gh run download "$RUN_ID" -n native-mac -D dist
       - name: Verify locally smoke-tested Apple Silicon archive
-        if: env.STAGED_MAC == 'true'
+        if: env.STAGED_MAC == 'true' && needs.mac-runner.outputs.native == ''
         env:
           MAC_INPUT: ${{ vars.FORGEGENTIC_MAC_ARM64 }}
           GH_TOKEN: ${{ github.token }}
