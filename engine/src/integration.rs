@@ -174,6 +174,9 @@ pub(crate) fn freeze(tree: &Path, base: &str, scope: &[String], task: &str) -> R
     git(git_at(tree).args(["add", "-A", "--", "."]))?;
     let hash = git(git_at(tree).args(["write-tree"]))?;
     let files = changed(tree, base, &hash)?;
+    if files.is_empty() {
+        return Err("candidate produced no changes".into());
+    }
     ensure_scope(&files, scope)?;
     let id = commit(
         tree,

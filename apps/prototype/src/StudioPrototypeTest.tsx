@@ -1,3 +1,4 @@
+import ScreenPrototype, { prototypeScreens } from './ScreenPrototype'
 import { useEffect, useRef, useState } from 'react'
 import type { Prototype } from './studio-types'
 import { workspaceUrl } from './studio-navigation'
@@ -28,8 +29,9 @@ export default function StudioPrototypeTest({ productId, ideaId }: { productId: 
     if (units > remaining) rejected = true
     else remaining -= units
   }
-  const attachments = isAttachmentPrototype(draft)
-  const checklist = !attachments && !html && draft?.acceptance.some(item => /\bchecklist\b/i.test(item)) &&
+  const screens = prototypeScreens(draft)
+  const attachments = !screens && isAttachmentPrototype(draft)
+  const checklist = !screens && !attachments && !html && draft?.acceptance.some(item => /\bchecklist\b/i.test(item)) &&
     draft.acceptance.some(item => /\b(add|complete)\b/i.test(item))
   const back = workspaceUrl(productId ?? 'products') + '&view=Work&idea=' + encodeURIComponent(ideaId)
   useEffect(() => {
@@ -66,12 +68,13 @@ export default function StudioPrototypeTest({ productId, ideaId }: { productId: 
   }
 
   return <div className="wp-test-shell">
-    <header className="wp-top"><strong>{checklist || attachments ? 'Interactive prototype' : 'Prototype walkthrough'}</strong>{draft && <span>Revision {draft.revision}</span>}</header>
+    <header className="wp-top"><strong>{screens || checklist || attachments ? 'Interactive prototype' : 'Prototype walkthrough'}</strong>{draft && <span>Revision {draft.revision}</span>}</header>
     <main className="wp-main">
       <a className="wp-link wp-back-test" href={back}>← Back to prototype review</a>
       <h1>{draft?.title ?? 'Prototype walkthrough'}</h1>
       {error && <p role="alert" className="error">{error}</p>}
-      {html && <>
+      {screens && draft && <ScreenPrototype key={draft.digest} screens={screens} />}
+      {html && !screens && <>
         <p>Use synthetic data to try a valid quantity and one above the remaining capacity.</p>
         <iframe ref={frame} title="Generated preview" sandbox="allow-scripts" referrerPolicy="no-referrer"
           srcDoc={html} width="100%" height="210" />

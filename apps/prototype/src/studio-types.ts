@@ -6,7 +6,9 @@ export type ReleaseIntent = {
   workflow?: string
 }
 
+export type Screen = { title: string; detail: string; fields?: string[]; actions: { label: string; next: number }[] }
 export type Prototype = {
+  screens?: Screen[]
   invalid?: boolean
   artifact?: { kind: 'html' | 'requirements'; html?: string; specSha256: string; digest: string }
   id: string; digest: string; revision: number; title: string; brief: string; steps: string[]; acceptance: string[]

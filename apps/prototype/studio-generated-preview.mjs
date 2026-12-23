@@ -1,3 +1,4 @@
+import { checkScreens } from './studio-screen-model.mjs'
 import { createHash } from 'node:crypto'
 
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -22,6 +23,10 @@ export function verifyPreview(artifact, identity) {
 
 export function generatePreview(ideaId, draft) {
   const specSha256 = hash(draft)
+  if (draft.screens !== undefined) {
+    checkScreens(draft.screens)
+    return freezePreview({ ideaId, revision: draft.revision, specSha256 })
+  }
   const brief = draft.title + ' ' + draft.brief
   if (/\b(API[- ]only|backend[- ]only)\b/i.test(brief))
     return freezePreview({ ideaId, revision: draft.revision, specSha256 })

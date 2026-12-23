@@ -133,14 +133,13 @@ impl Store {
     }
 
     fn finish(&self, position: usize, attempt: u32, outcome: &str, task: &Task) -> Result<()> {
-        if outcome != "passed" {
-            repair::record(self.0.parent().unwrap(), position, attempt, outcome, task)?;
-        }
+        let retry = outcome != "passed"
+            && repair::record(self.0.parent().unwrap(), position, attempt, outcome, task)?;
         let status = if outcome == "passed" {
             "passed"
         } else if outcome == "cancelled" {
             "cancelled"
-        } else if attempt < task.attempts && outcome != "policy_failed" {
+        } else if retry {
             "pending"
         } else {
             "failed"
@@ -550,6 +549,7 @@ fn read_outcome(dir: &Path, fallback: &'static str) -> &'static str {
         Ok("passed") => "passed",
         Ok("launch_failed") => "launch_failed",
         Ok("supervisor_failed") => "supervisor_failed",
+        Ok("no_changes") => "no_changes",
         Ok("policy_failed") => "policy_failed",
         Ok("worker_failed") => "worker_failed",
         Ok("acceptance_failed") => "acceptance_failed",
@@ -655,7 +655,9 @@ fn supervise(dir: &Path, freeze: Option<(&str, u32)>) -> Result<bool> {
             match snapshot {
                 Err(error) => {
                     eprintln!("{error}");
-                    if run.authority.is_some() {
+                    if error.to_string() == "candidate produced no changes" {
+                        "no_changes"
+                    } else if run.authority.is_some() {
                         "policy_failed"
                     } else {
                         "acceptance_failed"

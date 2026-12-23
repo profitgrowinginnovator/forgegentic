@@ -61,3 +61,24 @@ test('imports only into empty state and refuses public repositories by default',
   expect(await store.read()).toEqual(state)
   await expect(store.import(state)).rejects.toThrow('without studio.json')
 })
+
+test('rate-limited reads validate repository and ref and never fall back to blind writes', async () => {
+  let ref = 'refs/heads/forgegentic-state'
+  const sha = 'e'.repeat(40)
+  const api = vi.fn(async url => {
+    if (url.endsWith('/access_tokens')) return Response.json({token:'mock', expires_at:'2099-01-01'})
+    if (url.endsWith('/graphql')) return Response.json({errors:[{type:'RATE_LIMIT'}]})
+    if (url.endsWith('/repos/example/history')) return Response.json({full_name:repository, visibility:'private', default_branch:'main'})
+    if (url.endsWith('/git/ref/heads/forgegentic-state')) return Response.json({ref, node_id:'node', object:{type:'commit',sha}})
+    expect(url.endsWith('/contents/studio.json?ref=' + sha)).toBe(true)
+    return Response.json({version:1,state:{products:[],ideas:[{title:'Existing'}]}})
+  })
+  vi.stubGlobal('fetch', api)
+  const store = await githubStudioStore({repository, credentials})
+  expect((await store.read()).ideas[0].title).toBe('Existing')
+  const mutate = vi.fn()
+  await expect(store.change(mutate)).rejects.toThrow('rate limiting')
+  expect(mutate).not.toHaveBeenCalled()
+  ref = 'refs/heads/main'
+  await expect(store.read()).rejects.toThrow('Invalid GitHub state reference')
+})

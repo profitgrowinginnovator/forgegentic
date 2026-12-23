@@ -114,7 +114,9 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
         const pin = await discoveryFiles(stateRoot,input.idea,input.product,true)
         files = { ...pin, inline:files }
       }
-      await startDiscovery({ engine, stateRoot, runId, ...input, files,
+      const records = candidates && input.product.repository.startsWith('https://github.com/')
+        ? await candidates.priorRecords(input.product, input.idea, (await activeStore.read()).ideas) : []
+      await startDiscovery({ engine, stateRoot, runId, ...input, files, records, remote: input.product.repository,
         product: { ...input.product, repository: await localCheckout(input.product.repository) ?? input.product.repository } })
     } catch (error) {
       await activeStore.change(state => {
@@ -311,7 +313,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
           const intent = await releaseIntent(product.repository, candidate)
           if (data.releaseToken !== intent.token) return send(409, { error: 'The deploy plan changed. Review the candidate again.' })
           if (!candidate.pr) {
-            candidate = await candidates.handle('candidate-publish', product, idea, { commit: data.commit, approvalKey: data.approvalKey })
+            candidate = await candidates.handle('candidate-publish', product, idea, { commit: data.commit, approvalKey: data.approvalKey }, undefined, snapshot.ideas)
           }
           if (candidate.updatingBase) return send(200, { ...await load(), candidate })
           const target = { ...await deployApprovals.target(product.repository, candidate), ideaId: idea.id, productId: product.id }
@@ -368,7 +370,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
           }
           const candidate = await candidates.handle(data.action, product, idea,
             data.action === 'candidate-start' ? { prototypeFingerprint: data.prototypeFingerprint, scope: ['./'] } : data,
-            bindings.find(item => item.repository === product.repository)?.checkout)
+            bindings.find(item => item.repository === product.repository)?.checkout, snapshot.ideas)
           if (data.action === 'candidate-content') return send(200, candidate)
           if (data.action === 'candidate-review' && candidate.approvalKey && candidate.baseCommit && candidate.commit) {
             candidate.releasePlan = await releaseIntent(product.repository, candidate)
@@ -408,7 +410,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
               }
               candidate = await candidates.handle('candidate-start', approved.product, approved.idea, {
                 prototypeFingerprint: candidateFingerprint(approved.product, approved.idea), scope: buildScope,
-              }, await localCheckout(approved.product.repository))
+              }, await localCheckout(approved.product.repository), snapshot.ideas)
             } catch (error) {
               candidateError = error.message
             }

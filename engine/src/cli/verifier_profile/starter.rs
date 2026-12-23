@@ -30,6 +30,80 @@ fn tracked_file(repo: &Path, commit: &str, file: &str) -> Result<Vec<u8>> {
     Ok(output.stdout)
 }
 
+const TEMP_IMAGE: &str = "io.forgegentic.temporary-suite=true";
+
+// Use a unique tag so parallel suites and persistent verifier images keep
+// their own references. Remove only this invocation's tag, even on test failure.
+struct SuiteImage(Command);
+
+impl Drop for SuiteImage {
+    fn drop(&mut self) {
+        let _ = self.0.output();
+    }
+}
+
+fn build_suite(config: &Path, context: &Path, id: &Path) -> Result<SuiteImage> {
+    let tag = format!(
+        "forgegentic-suite:{}",
+        id.parent()
+            .unwrap()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .to_ascii_lowercase()
+    );
+    let mut cleanup = docker(config)?;
+    cleanup.args(["image", "rm", "--no-prune", &tag]);
+    let guard = SuiteImage(cleanup);
+    for attempt in 0..2 {
+        let mut log = tempfile::tempfile()?;
+        let status = docker(config)?
+            .args(["build", "--label", TEMP_IMAGE, "--tag", &tag, "--iidfile"])
+            .arg(id)
+            .arg(context)
+            .stderr(log.try_clone()?)
+            .status()?;
+        if status.success() {
+            return Ok(guard);
+        }
+        use std::io::{Read, Seek, SeekFrom};
+        let size = log.metadata()?.len();
+        log.seek(SeekFrom::Start(size.saturating_sub(65536)))?;
+        let mut tail = Vec::new();
+        log.take(65536).read_to_end(&mut tail)?;
+        let message = String::from_utf8_lossy(&tail);
+        eprintln!("{message}");
+        if message.contains("Cannot connect to the Docker daemon")
+            || (message.contains("docker.sock") && message.contains("_ping"))
+        {
+            if attempt == 0 {
+                eprintln!("Docker unavailable. Retrying the same image build in five seconds.");
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                continue;
+            }
+            anyhow::bail!("Docker daemon unavailable after retry.");
+        }
+        ensure!(
+            attempt == 0
+                && (message.contains("no space left on device") || message.contains("ENOSPC")),
+            "Docker image build failed ({status})."
+        );
+        eprintln!(
+            "Storage full. Reclaiming only old, unused Forgegentic suite images and retrying once."
+        );
+        checked(docker(config)?.args([
+            "image",
+            "prune",
+            "--force",
+            "--filter",
+            "label=io.forgegentic.temporary-suite=true",
+            "--filter",
+            "until=24h",
+        ]))?;
+    }
+    unreachable!()
+}
+
 pub(super) fn verify(suite: bool) -> Result<()> {
     let repo = env::current_dir()?;
     let commit = stdout(git(&repo).args(["rev-parse", "HEAD"]))?;
@@ -93,12 +167,7 @@ pub(super) fn verify(suite: bool) -> Result<()> {
             .arg(&commit),
     )?;
     println!("Preparing the project's test environment.");
-    checked(
-        docker(client.path())?
-            .args(["build", "--iidfile"])
-            .arg(&image_file)
-            .arg(context.path()),
-    )?;
+    let _suite_image = build_suite(client.path(), context.path(), &image_file)?;
     let image = fs::read_to_string(image_file)?;
     let image = image.trim();
     ensure!(

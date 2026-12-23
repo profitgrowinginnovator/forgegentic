@@ -83,10 +83,35 @@ export async function githubStudioStore({ repository, branch = 'forgegentic-stat
   const [owner, name] = repository.split('/')
   const token = credentials ? githubAppAuth(credentials, name) : localToken
   const refName = `refs/heads/${branch}`
+  let retryGraphAt = 0
   async function graphql(query, variables) {
+    if (Date.now() < retryGraphAt) return { limited: true }
     const response = await request('/graphql', await token(), { method: 'POST', body: { query, variables } })
     if (!response.ok) throw new Error(`GitHub Studio request failed (HTTP ${response.status}).`)
-    return response.json()
+    const result = await response.json()
+    if (result.errors?.some(error => error.type === 'RATE_LIMIT')) {
+      retryGraphAt = Math.max(Date.now() + 60000, Number(response.headers.get('x-ratelimit-reset') || 0) * 1000)
+      return { limited: true }
+    }
+    return result
+  }
+
+  // Keep reads pinned when the GraphQL quota is exhausted. Writes still
+  // require the normal compare-and-swap mutation and never use stale data.
+  async function restHead() {
+    const slug = owner + '/' + name
+    const auth = await token()
+    const repo = await request('/repos/' + slug, auth)
+    if (!repo.ok) throw Error('GitHub could not read the repository during rate limiting.')
+    const meta = await repo.json()
+    if (meta.full_name?.toLowerCase() !== slug.toLowerCase() || !meta.default_branch)
+      throw Error('Could not confirm the GitHub repository identity.')
+    const ref = await request('/repos/' + slug + '/git/ref/heads/' + branch.split('/').map(encodeURIComponent).join('/'), auth)
+    if (!ref.ok) throw Error('GitHub could not read the state branch during rate limiting.')
+    const data = await ref.json()
+    if (data.ref !== refName || data.object?.type !== 'commit') throw Error('Invalid GitHub state reference.')
+    return { visibility: meta.visibility?.toUpperCase(), defaultBranchRef: { name: meta.default_branch },
+      ref: { id: data.node_id, target: { oid: data.object.sha } } }
   }
   async function head() {
     const result = await graphql(`query ($owner: String!, $name: String!, $ref: String!) {
@@ -94,7 +119,7 @@ export async function githubStudioStore({ repository, branch = 'forgegentic-stat
         visibility defaultBranchRef { name } ref(qualifiedName: $ref) { id target { oid } }
       }
     }`, { owner, name, ref: refName })
-    const repo = result.data?.repository
+    const repo = result.limited ? await restHead() : result.data?.repository
     if (result.errors?.length || !repo) throw new Error('GitHub Studio could not read the state repository.')
     if (repo.visibility !== 'PRIVATE' && !allowPublic) {
       throw new Error('GitHub Studio requires a private state repository unless public history is explicitly enabled.')
@@ -131,6 +156,7 @@ export async function githubStudioStore({ repository, branch = 'forgegentic-stat
       message: { headline: 'Update Forgegentic Studio history' },
       fileChanges: { additions: [{ path: 'studio.json', contents: Buffer.from(json).toString('base64') }] },
     } })
+    if (result.limited) throw Error('GitHub is rate limiting history updates. Retry after ' + new Date(retryGraphAt).toISOString() + '.')
     if (result.data?.createCommitOnBranch?.commit?.oid) return true
     if ((await head()).revision !== revision) return false
     throw new Error('GitHub rejected the Studio history commit. Check repository permissions and branch rules.')
@@ -140,6 +166,7 @@ export async function githubStudioStore({ repository, branch = 'forgegentic-stat
     async read() { return (await snapshot()).state },
     async change(mutation) {
       for (let attempt = 0; attempt < 5; attempt++) {
+        if (Date.now() < retryGraphAt) throw Error("GitHub is rate limiting history updates. Retry after " + new Date(retryGraphAt).toISOString() + ".")
         const current = await snapshot()
         const { state } = current
         const result = await mutation(state)

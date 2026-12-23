@@ -33,7 +33,7 @@ pub(super) fn record(
     attempt: u32,
     outcome: &str,
     task: &Task,
-) -> Result<()> {
+) -> Result<bool> {
     let dir = attempt_dir(root, position, attempt);
     fs::create_dir_all(&dir)?;
     // Preserve the same fallback if recovery occurs between evidence and SQL commit.
@@ -58,15 +58,49 @@ pub(super) fn record(
             }
         }
     }
+    let unavailable = outcome == "acceptance_failed" && logs["stderr"].is_string() && {
+        let mut tail = File::open(dir.join("acceptance.stderr"))?;
+        use std::io::{Read, Seek, SeekFrom};
+        tail.seek(SeekFrom::Start(tail.metadata()?.len().saturating_sub(512)))?;
+        let mut bytes = Vec::new();
+        tail.take(512).read_to_end(&mut bytes)?;
+        String::from_utf8_lossy(&bytes)
+            .trim_end()
+            .ends_with("forgegentic: Docker daemon unavailable after retry.")
+    };
     let category = match outcome {
+        _ if unavailable => "infrastructure",
         "acceptance_failed" => "verification",
+        "no_changes" => "development",
         "policy_failed" => "policy",
         "cancelled" => "cancelled",
         _ => "infrastructure",
     };
-    let retry = attempt < task.attempts && !matches!(outcome, "policy_failed" | "cancelled");
+    let previous = if attempt > 1 && outcome == "acceptance_failed" && logs["stdout"].is_string() {
+        integration::read::<Value>(
+            &attempt_dir(root, position, attempt - 1).join("diagnostic.json"),
+        )?
+    } else {
+        None
+    };
+    let repeated = previous.is_some_and(|old| {
+        old["outcome"] == outcome
+            && old["log_sha256"] == logs
+            && old["candidate"]["tree"] == json!(snapshot)["tree"]
+    });
+    let retry = attempt < task.attempts
+        && !unavailable
+        && !repeated
+        && !matches!(outcome, "policy_failed" | "cancelled" | "no_changes");
     let action = if retry { "retry" } else { "stop" };
-    let reason = if retry {
+    let reason = if unavailable {
+        "Docker is unavailable. Restore Docker before retrying verification.".to_owned()
+    } else if outcome == "no_changes" {
+        "Development returned no changes. Check the worker report for missing prerequisites."
+            .to_owned()
+    } else if repeated {
+        "The same candidate and verification output failed twice.".to_owned()
+    } else if retry {
         format!("{outcome}: retry within approved scope")
     } else if attempt >= task.attempts && outcome != "cancelled" {
         format!(
@@ -94,7 +128,7 @@ pub(super) fn record(
     if !retry {
         eprintln!("{}: {reason} {ids:?}", task.id)
     }
-    Ok(())
+    Ok(retry)
 }
 
 pub(super) fn feedback(previous: &Path) -> Result<String> {
@@ -131,7 +165,7 @@ fn repeated_failure_is_bounded_and_replayable() -> Result<()> {
         model: None,
         depends_on: vec![],
         timeout_secs: 10,
-        attempts: 2,
+        attempts: 4,
     };
     for attempt in 1..=2 {
         let dir = attempt_dir(root.path(), 0, attempt);
@@ -161,5 +195,12 @@ fn repeated_failure_is_bounded_and_replayable() -> Result<()> {
             if attempt == 1 { "retry" } else { "stop" }
         );
     }
+    let dir = attempt_dir(root.path(), 0, 3);
+    fs::create_dir(&dir)?;
+    fs::write(
+        dir.join("acceptance.stderr"),
+        "forgegentic: Docker daemon unavailable after retry.\n",
+    )?;
+    assert!(!record(root.path(), 0, 3, "acceptance_failed", &task)?);
     Ok(())
 }

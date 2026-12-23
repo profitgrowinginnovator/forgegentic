@@ -1,3 +1,4 @@
+import { checkScreens } from './studio-screen-model.mjs'
 import { execFile } from 'node:child_process'
 import { open } from 'node:fs/promises'
 import { constants } from 'node:fs'
@@ -22,13 +23,14 @@ export async function inspectDiscovery(root, name) {
     const { bytesRead } = await file.read(bytes, 0, bytes.length, 0)
     if (bytesRead > 16 * 1024) throw new Error('Discovery output exceeds its size limit')
     const result = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, bytesRead)))
-    if (!result || Object.keys(result).sort().join() !== fields.join() || fields.some(field =>
+    if (!result || Object.keys(result).filter(key => key !== 'screens').sort().join() !== fields.join() || fields.some(field =>
       !Array.isArray(result[field]) || result[field].length > 12 || result[field].some(value =>
         typeof value !== 'string' || !value.trim() || value.length > 500
       )
     ) || ['acceptance', 'questions', 'requirements'].some(field => result[field].length === 0)) {
       throw new Error('Invalid discovery result schema')
     }
+    if (result.screens !== undefined) checkScreens(result.screens)
     return result
   } finally {
     await file.close()

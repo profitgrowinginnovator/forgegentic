@@ -566,3 +566,22 @@ fn cancellation_stops_active_workers_and_prevents_retries_or_descendants() {
     thread::sleep(Duration::from_millis(2100));
     assert!(!root.join("escaped-cancellation").exists());
 }
+
+#[test]
+fn empty_candidate_reports_development_block_without_retrying_verification() {
+    let fixture = Fixture::new();
+    fixture.script("codex", "#!/bin/sh\necho 'BLOCKED: missing prerequisite'\n");
+    let mut task = fixture.task("a", "blocked", &[], 3, 10);
+    task["scope"] = json!(["result"]);
+    let output = fixture
+        .integration_command(&[task], "post")
+        .output()
+        .unwrap();
+    assert_result(output, false, "a\tfailed\t1\n");
+    let attempt = fixture.run_dir().join("task-0-attempt-1");
+    let diagnostic: Value =
+        serde_json::from_slice(&fs::read(attempt.join("diagnostic.json")).unwrap()).unwrap();
+    assert_eq!(diagnostic["category"], "development");
+    assert_eq!(diagnostic["next_action"], "stop");
+    assert!(!attempt.join("acceptance.stdout").exists());
+}

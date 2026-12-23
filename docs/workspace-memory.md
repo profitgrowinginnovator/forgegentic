@@ -46,3 +46,5 @@ On 2026-12-22 the operator approved recovery preview 1 on condition that Fix and
 The operator approved the interactive lifecycle and backlog preview on 2026-12-22 for implementation and release. Prototype walkthroughs are optional. Approval of the current revision and approval of the exact verified release remain separate decisions.
 
 On 2026-12-23 the operator approved FG-03 revision 1 (60fb67c7-1c19-4824-b32c-6953e4fdc52a) for implementation on macOS, Windows and Linux. Installation requires a separate local decision for the exact release. See [update acceptance](studio-updates.md).
+
+On 2026-12-23 the operator approved interactive preview 1 for Test prototype and Expand in the existing Studio review. Screen actions simulate local interactions only. Discovery and builds record project context and verified prerequisite evidence under the attempt’s .forgegentic directory. Missing optional project notes do not prevent development. Preserve existing approval and publication checks.

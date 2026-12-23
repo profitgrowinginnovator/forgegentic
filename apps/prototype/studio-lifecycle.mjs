@@ -98,6 +98,7 @@ export function lifecycleMutation(state, data) {
       title: idea.title, brief: idea.description, sourcePin: sourcePin(idea),
       steps,
       acceptance: idea.discovery.result.acceptance,
+      ...(!prior && idea.discovery.result.screens ? { screens: idea.discovery.result.screens } : {}),
       additionalInstructions: idea.additionalInstructions ?? '',
       priorRounds: guidance(idea).rounds.filter(round => round.runId !== idea.discovery.runId),
       clarifications: idea.discovery.result.questions.map((question, index) => ({
