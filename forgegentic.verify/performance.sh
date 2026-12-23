@@ -69,3 +69,14 @@ const ms = performance.now() - start
 console.log('100 discovery context round trips',ms,'ms, limit 3000 ms')
 assert.ok(ms < 3000)
 JS
+node --input-type=module <<'JS'
+import assert from 'node:assert/strict'
+import { review } from './apps/prototype/studio-readiness.mjs'
+const ideas = Array.from({length:100},(_,i)=>({id:String(i),repository:'/repo',baseline:'a'.repeat(40),
+  scope:'fixture',author:'dev',outcome:'passes',prerequisites:[]}))
+const start = performance.now()
+for(let i=0;i<100;i++) assert.equal(review({ideas,decisions:[]}).filter(r=>r.status==='blocked').length,100)
+const elapsed = performance.now()-start
+console.log('10000 readiness checks',elapsed,'ms, limit 3000')
+assert.ok(elapsed < 3000)
+JS
