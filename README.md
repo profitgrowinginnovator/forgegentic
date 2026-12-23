@@ -24,6 +24,8 @@ Capture ideas as they come up. Attach examples, give each idea a priority and ra
 
 Discovery turns the request into requirements, questions and checks. Try an interactive prototype when one is available, or review the implementation report. What happens if two people accept the same shift at once? Ask for changes, attach supporting files and approve the proposal when it handles the cases that matter.
 
+Attach HTML (`.html` or `.htm`), CSS (`.css`) and JavaScript (`.js`) to ideas, prototype revisions and change requests. Upload them together or in a ZIP. Studio treats them as reference files and does not run them as a live website.
+
 ![Prototype review for filling cancelled shifts, with a single-claim acceptance criterion and controls to request changes or approve.](docs/screenshots/prototype.png)
 
 ### Build, verify, review and deploy

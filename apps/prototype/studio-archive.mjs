@@ -6,6 +6,11 @@ export function limit(key, fallback) {
   return n
 }
 
+// These formats are stored as source documents, never served as web assets.
+export function isSupportingDocument(name) {
+  return /\.(md|markdown|txt|json|ya?ml|csv|xml|pdf|docx|xlsx|html?|css|js)$/i.test(name)
+}
+
 export function unpack(bytes) {
   const u16 = offset => bytes.readUInt16LE(offset)
   const u32 = offset => bytes.readUInt32LE(offset)
@@ -46,7 +51,7 @@ export function unpack(bytes) {
     const data = method ? inflateRawSync(input,{maxOutputLength: Math.max(1,size)}) : input
     if (data.length !== size || crc32(data) !== u32(pos+16)) throw Error(name + ': corrupt entry')
     if (!directory) {
-      if (!/\.(md|markdown|txt|json|ya?ml|csv|xml|pdf|docx|xlsx)$/i.test(name) ||
+      if (!isSupportingDocument(name) ||
           (data.toString('hex',0,4) === '504b0304' && !/\.(docx|xlsx)$/i.test(name)))
         throw Error(name + ': unsupported document or nested archive')
       docs.push({name,data})

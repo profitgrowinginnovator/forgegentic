@@ -13,7 +13,7 @@ import { Readable } from 'node:stream'
 import ProductStudio from './src/ProductStudio'
 import { fileStudioStore } from './product-store.mjs'
 import { studioBridge } from './studio-bridge.mjs'
-import { reassessment, saveFiles, discoveryFiles } from './studio-files.mjs'
+import { approveFiles, reassessment, saveFiles, discoveryFiles, validateSubmission } from './studio-files.mjs'
 
 // One regular Unix file, with a fixed timestamp and no optional ZIP fields.
 function zipFixture(filename, text, deflate = false) {
@@ -224,7 +224,6 @@ test('ZIP safety and approved revision history', async () => {
     await saveFiles(root,idea,product,[upload(revised),{name:'note.md',data:'YQ=='}])
     expect(idea.sources).toEqual(original.sources)
     expect(idea.pendingFiles.map(item => item.version)).toEqual([2,1])
-    const {approveFiles,validateSubmission} = await import('./studio-files.mjs')
     approveFiles(idea,idea.pendingFiles[0].submission)
     expect(reassessment([
       {id:'mapping',inputs:['pack.zip'],depends_on:[]},
@@ -245,4 +244,42 @@ test('ZIP safety and approved revision history', async () => {
     await writeFile(current[1].path,'modified')
     await expect(validateSubmission(root,idea,product)).rejects.toThrow('note.md: digest mismatch')
   } finally { vi.unstubAllEnvs(); await rm(root,{recursive:true}) }
+})
+
+test('web sources survive approval, replacement and ZIP extraction as data', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'web-sources-'))
+  try {
+    const product = { repository: '/repo', id: 'p' }
+    const idea = { id: 'web', productId: product.id }
+    const sources = [
+      ['index.HTML', '<script src="app.js"></script>'],
+      ['theme.css', 'body { color: green }'],
+      ['app.js', 'throw Error("must never run")'],
+      ['page.htm', '<main>Résumé</main>'],
+    ]
+    const upload = (name, value) => ({ name, data: Buffer.from(value).toString('base64') })
+    await saveFiles(root, idea, product, sources.map(([name, text]) => upload(name, text)))
+    expect(idea.sources).toBeUndefined()
+    approveFiles(idea, idea.pendingFiles[0].submission)
+    const original = await discoveryFiles(root, idea, product)
+    expect(original.map(file => [file.name, file.text])).toEqual(sources)
+
+    const archives = sources.map(([name, text]) => upload(name + '.zip', zipFixture('demo/' + name, text, true)))
+    await saveFiles(root, idea, product, [upload('app.js', 'const revision = 2'), ...archives])
+    expect(idea.sources.find(file => file.name === 'app.js').version).toBe(1)
+    approveFiles(idea, idea.pendingFiles[0].submission)
+    await validateSubmission(root, idea, product)
+    const files = JSON.parse(await readFile((await discoveryFiles(root, idea, product, true)).manifest))
+    const changed = files.find(file => file.name === 'app.js')
+    expect(changed.version).toBe(2)
+    expect(await readFile(changed.path, 'utf8')).toBe('const revision = 2')
+    expect(await readFile(original[2].path, 'utf8')).toBe(sources[2][1])
+    for (const [name, text] of sources) {
+      const [entry] = files.find(file => file.name === name + '.zip').documents
+      expect(entry.name).toBe('demo/' + name)
+      expect(await readFile(entry.path, 'utf8')).toBe(text)
+    }
+    for (const bad of [upload('app.js.exe', 'invalid'), upload('nested.zip', zipFixture('app.js', zipFixture('x.md', 'nested')))])
+      await expect(saveFiles(root, idea, product, [bad])).rejects.toThrow(/unsupported/)
+  } finally { await rm(root, { recursive: true }) }
 })
