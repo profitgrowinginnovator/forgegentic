@@ -5,7 +5,7 @@ import ChangeRequest from './ChangeRequest'
 import PrototypeReview from './PrototypeReview'
 import { Lightbulb, Search, PanelsTopLeft, Hammer, ShieldCheck, ClipboardCheck, Rocket, Activity, Wrench, Sprout, ListOrdered } from 'lucide-react'
 const icons={Idea:Lightbulb,Discover:Search,Prototype:PanelsTopLeft,Build:Hammer,Verify:ShieldCheck,Review:ClipboardCheck,Deploy:Rocket,Operate:Activity,Maintain:Wrench,Evolve:Sprout}
-import ReleaseHandoff, { type Handoff } from './ReleaseHandoff'
+import ReleaseHandoff, { completedHandoff, type Handoff } from './ReleaseHandoff'
 import VerifierSettings, { type Verifier } from './VerifierSettings'
 import { useContext, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -102,16 +102,21 @@ function StagePanel({ ideas,open,error,idea, product, busy, mutate, candidateBui
     release && product.environment?.operation?.releaseId === release.id)
   const localDeployment = idea.localDeployment
   const operatingLocally = localDeployment?.status === 'checking' || localDeployment?.status === 'implemented'
-  const wasOperatingLocally = useRef(false)
+  const [handoff, setHandoff] = useState<{ plan: Handoff; digest?: string }>()
+  const publication = !stopped && !localDeployment && handoff?.digest === prototype?.digest
+    ? completedHandoff(handoff?.plan, publishedPr) : undefined
+  const operating = operatingLocally || Boolean(publication)
+  const canFollowUp = !stopped && Boolean(deployed || localDeployment?.status === 'implemented' || publication)
+  const wasOperating = useRef(false)
   useEffect(() => {
-    if (operatingLocally !== wasOperatingLocally.current) setSelection(operatingLocally ? 'Operate' : 'Deploy')
-    wasOperatingLocally.current = operatingLocally
-  }, [operatingLocally])
+    if (operating !== wasOperating.current) setSelection(operating ? 'Operate' : 'Deploy')
+    wasOperating.current = operating
+  }, [operating])
   const unlocked: Partial<Record<Stage, boolean>> = {
-    Verify: verifyEnabled, Review: reviewEnabled, Deploy: deployEnabled, Operate: deployedBefore || operatingLocally,
-    Maintain: !stopped && (deployed || localDeployment?.status==='implemented'), Evolve: !stopped && (deployed || localDeployment?.status==='implemented'),
+    Verify: verifyEnabled, Review: reviewEnabled, Deploy: deployEnabled, Operate: deployedBefore || operating,
+    Maintain: canFollowUp, Evolve: canFollowUp,
   }
-  const requestedStage = selection ?? (operatingLocally ? 'Operate' : deployed || publishedPr ? 'Deploy' : readyForReview ? 'Review' : release ? 'Verify' : buildApproved ? 'Build' : prototype ? 'Prototype' : discovery ? 'Discover' : 'Idea')
+  const requestedStage = selection ?? (operating ? 'Operate' : deployed || publishedPr ? 'Deploy' : readyForReview ? 'Review' : release ? 'Verify' : buildApproved ? 'Build' : prototype ? 'Prototype' : discovery ? 'Discover' : 'Idea')
   const stage = unlocked[requestedStage] === false ? developing || !verifyEnabled ? 'Build' : 'Verify' : requestedStage
   const [change, setChange] = useState<'stop'|'rework'|'refine'|'prototype'>()
   const [reason, setReason] = useState('')
@@ -150,7 +155,7 @@ function StagePanel({ ideas,open,error,idea, product, busy, mutate, candidateBui
         const complete = item === 'Idea' || item === 'Discover' && discovery?.status === 'passed' || item === 'Prototype' && prototype?.decision?.status === 'approved'
           || item === 'Build' && Boolean(release || currentCandidate?.phase === 'verifying' || ['passed', 'integrated'].includes(currentCandidate?.status ?? ''))
           || item === 'Verify' && Boolean(release?.verification || ['passed', 'integrated'].includes(currentCandidate?.status ?? ''))
-          || item === 'Review' && (publishedPr || release?.approval?.status === 'approved') || item==='Operate' && (deployed||localDeployment?.status==='implemented') || item === 'Deploy' && (deployed || operatingLocally)
+          || item === 'Review' && (publishedPr || release?.approval?.status === 'approved') || item==='Operate' && (deployed||localDeployment?.status==='implemented') || item === 'Deploy' && (deployed || operating)
         const running = item === 'Discover' && active || item === 'Build' && developing ||
           item === 'Verify' && candidateRunning && currentCandidate?.phase === 'verifying'
         const Icon = icons[item]
@@ -267,7 +272,8 @@ function StagePanel({ ideas,open,error,idea, product, busy, mutate, candidateBui
         {stage === 'Deploy' && publishedPr && <>
           <p>Pull request opened on GitHub.</p>
           <a className="wp-link" href={publishedPr} target="_blank" rel="noreferrer">Open pull request <ArrowRight size={15} /></a>
-          <ReleaseHandoff key={publishedPr} ideaId={idea.id} pr={publishedPr} busy={busy} request={mutate} />
+          <ReleaseHandoff key={publishedPr} ideaId={idea.id} pr={publishedPr} busy={busy} request={mutate}
+            onPlan={plan => setHandoff({ plan, digest: prototype?.digest })} />
         </>}
         {release ? <>
           <p>Linked release {release.version} · <code>{release.revision}</code></p>
@@ -275,11 +281,15 @@ function StagePanel({ ideas,open,error,idea, product, busy, mutate, candidateBui
           {stage === 'Review' && <p>Deployment review · {release.approval?.status ?? 'Awaiting review'}</p>}
           {stage === 'Deploy' && <p>{deployed ? 'Running in Local candidate.' : 'This release is not running.'}</p>}
           {stage === 'Verify' && test?.url && <a className="wp-link" href={test.url} target="_blank" rel="noopener noreferrer">Open test build <ArrowRight size={15} /></a>}
-        </> : !localDeployment && <p>No release artifact is linked to this work item.</p>}
+        </> : !localDeployment && !publishedPr && <p>No release artifact is linked to this work item.</p>}
         <a className="wp-link" href={workspaceUrl(idea.productId) + '&view=Releases'}>Open test environments and releases <ArrowRight size={15} /></a>
       </div>}
       {stage === 'Operate' && <div className="studio-stage-section">
-        <h3>Operate</h3>{operatingLocally ? <p role="status">Studio v{localDeployment.version} · {localDeployment.status === 'implemented' ? 'Smoke test passed. Idea implemented.' : 'Running the workspace smoke test.'}</p> : <p>{deployed ? 'This release is running in Local candidate.' : 'This release was previously deployed.'}</p>}
+        <h3>Operate</h3>{operatingLocally ? <p role="status">Studio v{localDeployment.version} · {localDeployment.status === 'implemented' ? 'Smoke test passed. Idea implemented.' : 'Running the workspace smoke test.'}</p> : deployed ? <p>This release is running in Local candidate.</p> : publication ? <>
+          <p role="status">{publication.status === 'recorded' ? 'External release evidence recorded' : publication.status === 'workflow-succeeded' ? 'Release workflow succeeded' : 'Release verified'} · <code>{publication.artifactRevision ?? publication.revision}</code></p>
+          <p>No running environment recorded.</p>
+          <a className="wp-link" href={publication.evidence ?? publication.runUrl} target="_blank" rel="noreferrer">Open release evidence <ArrowRight size={15} /></a>
+        </> : <p>This release was previously deployed.</p>}
         <a className="wp-link" href={workspaceUrl(idea.productId) + '&view=Releases'}>Open environments <ArrowRight size={15} /></a>
       </div>}
         {(stage==='Operate'||stage==='Deploy')&&unlocked.Evolve&&<div className="actions"><button className="button primary" onClick={()=>setSelection('Evolve')}><Sprout size={16}/>Go to Evolve</button>

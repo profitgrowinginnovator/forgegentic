@@ -5,6 +5,8 @@ export type Handoff = {
   status: string
   prUrl: string
   revision?: string
+  artifactRevision?: string
+  localDeployment?: { status: string }
   profileRevision?: string
   token?: string
   version?: string
@@ -68,13 +70,24 @@ const methods = {
   external: 'External release',
 }
 
-export default function ReleaseHandoff({ ideaId, pr, busy, request }: {
+export function completedHandoff(plan: Handoff | undefined, pr: string | undefined) {
+  if (!plan || !pr || plan.prUrl !== pr || !plan.revision || plan.localDeployment) return
+  if ((plan.status === 'released' || plan.status === 'recorded') && plan.evidence) return plan
+  if (plan.status === 'workflow-succeeded' && plan.runUrl) return plan
+}
+
+export default function ReleaseHandoff({ ideaId, pr, busy, request, onPlan }: {
+  onPlan: (plan: Handoff) => void
   ideaId: string
   pr: string
   busy: boolean
   request: (data: Record<string, unknown>, signal?: AbortSignal) => Promise<{ releaseHandoff?: Handoff; deployApproval?: { status: string } } | undefined>
 }) {
   const [plan, setPlan] = useState<Handoff>()
+  const notify = useEffectEvent(onPlan)
+  useEffect(() => {
+    if (plan) notify(plan)
+  }, [plan])
   const [loadFailed, setLoadFailed] = useState(false)
   const [confirm, setConfirm] = useState(false)
   const [evidence, setEvidence] = useState('')
