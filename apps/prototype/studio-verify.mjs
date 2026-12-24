@@ -13,9 +13,18 @@ function invalid(check, message) {
   throw Object.assign(Error(message), { check: 'discovery-' + check })
 }
 
-export function validateDiscovery(result, preview = false) {
+export const fieldsError = 'Expected requirements, assumptions, questions, acceptance and optional screens.'
+
+export function validateDiscovery(result, preview = false, requireWrapper = false) {
+  // Only unwrap the exact alternative shape. Ambiguous or extra data must fail.
+  if (result && Object.hasOwn(result, 'prototype')) {
+    const { prototype, ...rest } = result
+    if (Object.hasOwn(rest, 'screens') || !prototype || !Object.hasOwn(prototype, 'screens') ||
+        Object.keys(prototype).length !== 1) invalid('fields', fieldsError)
+    result = { ...rest, screens: prototype.screens }
+  } else if (requireWrapper) invalid('fields', fieldsError)
   if (!result || Object.keys(result).filter(key => key !== 'screens').sort().join() !== fields.join())
-    invalid('fields', 'Expected requirements, assumptions, questions, acceptance and optional screens.')
+    invalid('fields', fieldsError)
   for (const field of fields) {
     const entries = result[field]
     if (!Array.isArray(entries) || (!entries.length && field !== 'assumptions'))
@@ -30,9 +39,10 @@ export function validateDiscovery(result, preview = false) {
   if (result.screens !== undefined) {
     try { checkScreens(result.screens) } catch (error) { invalid('screens', error.message) }
   }
+  return result
 }
 
-export async function inspectDiscovery(root, name, preview = false) {
+export async function inspectDiscovery(root, name, preview = false, requireWrapper = false) {
   if (name !== 'forgegentic-discovery.json') throw new Error('Unexpected output path')
   const { stdout } = await exec('git', [
     '--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain=v1', '--untracked-files=all', '-z',
@@ -47,8 +57,7 @@ export async function inspectDiscovery(root, name, preview = false) {
     const { bytesRead } = await file.read(bytes, 0, bytes.length, 0)
     if (bytesRead > discoveryBytes) throw new Error('Discovery output exceeds its size limit')
     const result = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, bytesRead)))
-    validateDiscovery(result, preview)
-    return result
+    return validateDiscovery(result, preview, requireWrapper)
   } finally {
     await file.close()
   }

@@ -1,3 +1,4 @@
+import { fieldsError } from './studio-verify.mjs'
 import { wantsPreview, discoveryBytes } from './studio-screen-model.mjs'
 import { limits, validate, guidance, contextJSON } from './studio-answers.mjs'
 import { schedules } from './studio-schedule.mjs'
@@ -65,9 +66,9 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
   const approvedReleases = managed && studioApprovedReleases(stateRoot, releaseHandoff, deployApprovals, versionReleases,
     record => releaseActive(record.target), undefined, onPublished, updates)
   const scope = (state, productId) => managed ? managed.scope(state, productId) : store
-  async function ownDiscovery(state, idea, runId) {
+  async function ownDiscovery(state, idea, runId, requireOwner = false) {
     const repository = state.products.find(product => product.id === idea.productId)?.repository
-    if (!checkout && !state.bindings?.some(binding => binding.repository === repository)) return true
+    if (!requireOwner && !checkout && !state.bindings?.some(binding => binding.repository === repository)) return true
     if (!/^[a-f0-9-]{36}$/.test(runId)) return false
     try {
       const owner = JSON.parse(await readFile(join(stateRoot, 'discovery', runId, 'workspace.json'), 'utf8'))
@@ -176,13 +177,17 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
     for (const idea of state.ideas) {
       if (!state.products.some(product => product.id === idea.productId && !product.archivedAt)) continue
       const discovery = idea.discovery
-      if (discovery?.status === 'running') {
-        if (!await ownDiscovery(state, idea, discovery.runId)) continue
+      const recover = discovery?.status === 'failed' && discovery.error === fieldsError &&
+        !idea.prototype && !idea.pendingFiles && !idea.cancellation && idea.lifecycle !== 'stopped'
+      if (discovery?.status === 'running' || recover) {
+        if (!await ownDiscovery(state, idea, discovery.runId, recover)) continue
         const current = await discoveryStatus(stateRoot, discovery, wantsPreview(idea))
-        if (current.status === 'running') continue
+        if (current.status === 'running' || (recover && current.status !== 'passed')) continue
         await (await scope(state, idea.productId)).change(async data => {
           const saved = data.ideas.find(item => item.id === idea.id)
-          if (saved?.discovery?.runId !== current.runId || saved.discovery.status !== 'running') return
+          if (saved?.discovery?.runId !== current.runId || saved.discovery.status !== discovery.status) return
+          if (recover && (saved.discovery.error !== fieldsError || saved.pendingFiles || saved.prototype ||
+              saved.cancellation || saved.lifecycle === 'stopped' || saved.productId !== idea.productId)) return
           saved.discovery = current
           await initialPlan(data, saved)
         })

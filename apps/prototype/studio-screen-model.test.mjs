@@ -72,3 +72,20 @@ test('discovery identifies entries beyond its bounds', () => {
   result.requirements = ['a'.repeat(501)]
   expect(() => validateDiscovery(result)).toThrow(/requirements.*500/)
 })
+
+test('only an unambiguous prototype wrapper can supply discovery screens', () => {
+  const { result } = sample()
+  const { screens, ...report } = result
+  const nested = { ...report, prototype: { screens } }
+  expect(validateDiscovery(nested, true)).toEqual(result)
+  expect(validateDiscovery(nested, true, true)).toEqual(result)
+  expect(validateDiscovery(result, true)).toEqual(result)
+  expect(() => validateDiscovery(result, true, true)).toThrow()
+  for (const invalid of [
+    { ...nested, screens },
+    { ...report, prototype: { screens, html: 'untrusted' } },
+    { ...report, prototype: { screens: [] } },
+    { ...nested, extra: 'ignored?' },
+    { ...report, prototype: { screens: [{ ...screens[0], actions: [] }, screens[1]] } },
+  ]) expect(() => validateDiscovery(invalid, true)).toThrow()
+})
