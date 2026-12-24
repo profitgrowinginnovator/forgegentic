@@ -20,6 +20,12 @@ Capture ideas as they come up. Attach examples, give each idea a priority and ra
 
 ![Studio’s prioritised list shows shift reminders first, with shift swaps and monthly reports in the backlog.](docs/screenshots/backlog.png)
 
+### Fix a bug
+
+In a connected GitHub workspace, use the arrow beside **New idea** and choose **Fix bug**. Describe how to reproduce the failure, what you expected and what happened. Attach logs or examples, then choose **Submit & fix bug** or **Save for later**. You can also choose **Fix bug** on an existing work report.
+
+Studio asks the worker to reproduce the failure, add a regression test and make a targeted correction. The existing verification checks run before review. Requested interactive prototypes still go through discovery. Review the changes and approve deployment separately.
+
 ### Validate the solution before building it
 
 Discovery turns the request into requirements, questions and checks. Try an interactive prototype when one is available, or review the implementation report. What happens if two people accept the same shift at once? Ask for changes, attach supporting files and approve the proposal when it handles the cases that matter.

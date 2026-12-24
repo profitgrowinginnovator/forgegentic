@@ -26,7 +26,7 @@ export function wantsPreview(idea) {
       if (typeof text !== 'string') return false
       // Remove only the declined mention. Another request may follow in the same answer.
       const remaining = text
-        .replace(/\b(?:no|without|skip|do not need|don['’]t need)\s+(?:(?:an?|the|connected|interactive|visual)\s+)*(?:prototype|mock[- ]?up|preview)\b/gi, '')
+        .replace(/\b(?:no|without|skip|do not need|don['’]t need)\s+(?:(?:an?|another|the|new|additional|further|connected|interactive|visual)\s+)*(?:prototype|mock[- ]?up|preview)\b/gi, '')
         .replace(/\b(?:prototype|mock[- ]?up|preview)\s+(?:(?:is|will be)\s+not|isn['’]t|not)\s+(?:required|needed|necessary)\b/gi, '')
       return /\b(prototype|mock[- ]?up|(?:see|show|review|test|interactive|visual|want|need) (?:me )?(?:a |the )?preview)\b/i.test(remaining)
     })

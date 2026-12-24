@@ -105,3 +105,52 @@ test('declining one preview preserves a separate request in the same answer', ()
   expect(wantsPreview({ answers: ['No connected prototype needed. Show me a preview of checkout.'] })).toBe(true)
   expect(wantsPreview({ answers: ['An interactive mock-up isn’t necessary.'] })).toBe(false)
 })
+
+test('a correction can use the existing report when another prototype is declined', () => {
+  const { idea, result, state } = sample()
+  idea.description = 'Fix the installer'
+  idea.additionalInstructions = 'Proceed directly with this correction without another interactive prototype.'
+  delete result.screens
+  generateInitialPrototype(state, idea)
+  expect(wantsPreview(idea)).toBe(false)
+  lifecycleMutation(state, { action: 'decide-prototype', ideaId: idea.id, digest: idea.prototype.digest, decision: 'approve' })
+  expect(idea.prototype.decision.status).toBe('approved')
+  expect(wantsPreview({ ...idea, answers: ['Show me a preview of the installer.'] })).toBe(true)
+})
+
+import { approveBugFix, bugFixToken } from './studio-lifecycle.mjs'
+
+test('a single fix decision pins a brief and a regression requirement without inventing discovery', () => {
+  const { state, idea } = sample()
+  delete idea.discovery
+  delete idea.answers
+  idea.description = 'Installer fails on macOS'
+  const product = state.products[0]
+  const token = bugFixToken(product, idea)
+  idea.description += ' after an upgrade'
+  expect(() => approveBugFix(state, idea, token)).toThrow(/Refresh/)
+  const current = bugFixToken(product, idea)
+  approveBugFix(state, idea, current)
+  validateDraft(idea.id, idea.prototype)
+  expect(idea.discovery).toBeUndefined()
+  expect(idea.prototype.decision).toMatchObject({ status: 'approved', mode: 'bug-fix' })
+  expect(idea.prototype.acceptance.join(' ')).toMatch(/regression test/)
+  expect(() => approveBugFix(state, idea, current)).toThrow(/Refresh/)
+})
+
+test('bug fixes preserve an existing report and cannot bypass walkthroughs or pending inputs', () => {
+  const { state, idea, result } = sample()
+  const product = state.products[0]
+  delete result.screens
+  idea.description = 'Installer fails'
+  generateInitialPrototype(state, idea)
+  const digest = idea.prototype.digest
+  for (const patch of [{pendingFiles:[{}]}, {lifecycle:'stopped'}, {additionalInstructions:'Show me a preview'},
+      {prototype:{...idea.prototype, screens}}, {sources:[{name:'prototype.html'}]}, {answers:[]}]) {
+    expect(bugFixToken(product, {...idea, ...patch})).toBeUndefined()
+  }
+  approveBugFix(state, idea, bugFixToken(product, idea))
+  expect(idea.prototype.digest).toBe(digest)
+  expect(idea.prototype.clarifications[0].answer).toBe('All')
+  expect(idea.prototype.decision.mode).toBe('bug-fix')
+})

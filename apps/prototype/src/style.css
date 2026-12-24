@@ -184,3 +184,9 @@ textarea { display: block; width: calc(100% - 36px); margin: 16px 18px; padding:
 .discovery-form, .discovery-form label { grid-template-columns: minmax(0, 1fr); min-width: 0; overflow-wrap: anywhere; }
 .discovery-form textarea { box-sizing: border-box; max-width: 100%; max-height: 55vh; resize: vertical; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .submitted-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.studio-create-split { position: relative; display: inline-flex; flex-shrink: 0; width: fit-content; }
+.studio-create-split > .button:first-child:not(:only-child) { border-radius: 8px 0 0 8px; }
+.studio-create-split > .button[aria-expanded] { border-radius: 0 8px 8px 0; border-left: 1px solid #ffffff60; padding-inline: 10px; }
+.studio-create-split > .button:nth-child(3) { position: absolute; top: calc(100% + 6px); right: 0; width: 100%; z-index: 10; background: white; box-shadow: 0 4px 14px #102a201c; justify-content: flex-start; }
+.studio-create-split > .button:nth-child(3):hover { background: #eef6f1; }

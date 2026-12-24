@@ -15,7 +15,7 @@ import { managedWorkspaces } from './managed-workspaces.mjs'
 import { ensureChecks } from './studio-github-checks.mjs'
 import { candidateFingerprint, studioCandidates } from './studio-candidate.mjs'
 import { studioVerifiers } from './studio-verifiers.mjs'
-import { generateInitialPrototype, lifecycleMutation, needsInitialPrototype, workspace } from './studio-lifecycle.mjs'
+import { approveBugFix, bugFixToken, generateInitialPrototype, lifecycleMutation, needsInitialPrototype, workspace } from './studio-lifecycle.mjs'
 import { studioApprovedReleases } from './studio-approved-release.mjs'
 import { studioVersionReleases } from './studio-version-release.mjs'
 import { studioDeployApprovals } from './studio-deploy-approval.mjs'
@@ -26,7 +26,7 @@ import { discoveryStatus, startDiscovery, stopDiscovery } from './studio-discove
 const exec = promisify(execFile)
 const text = (value, limit) => typeof value === 'string' && value.trim() && value.length <= limit
 
-const lifecycleActions = ['archive-workspace', 'restore-workspace', 'delete-workspace', 'create-feature', 'retire-feature',
+const lifecycleActions = ['fix-bug', 'archive-workspace', 'restore-workspace', 'delete-workspace', 'create-feature', 'retire-feature',
   'generate-prototype', 'test-prototype', 'decide-prototype']
 const candidateActions = ['candidate-exception', 'candidate-pause', 'candidate-resume', 'candidate-cancel', 'candidate-start', 'candidate-refresh', 'candidate-status', 'candidate-review', 'candidate-content', 'candidate-rework', 'candidate-publish']
 const verifierActions = ['verifier-suggest', 'verifier-approve', 'verifier-auto', 'verifier-status']
@@ -88,7 +88,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
       if (idea.pendingFiles) throw Error('Approve pending files before resuming discovery.')
       if (idea.lifecycle === 'stopped') throw new Error('Send this idea for rework before starting discovery.')
       if (state.ideas.some(item => item.discovery?.status === 'running')) throw new Error('A discovery run is already active.')
-      if (scheduled && (idea.discovery || idea.lifecycle || scheduler.pin(idea)!==scheduled.pin ||
+      if (scheduled && (idea.discovery || idea.prototype || idea.lifecycle || scheduler.pin(idea)!==scheduled.pin ||
         !(await scheduler.read(product,idea))?.waiting)) throw Error('Scheduled idea changed.')
       if (idea.afterId) {
         const prerequisite=state.ideas.find(t=>t.id===idea.afterId&&t.productId===product.id)
@@ -135,7 +135,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
     const idea=state.ideas.find(t=>t.id===entry.ideaId&&t.productId===entry.productId)
     if (!product || !idea || idea.lifecycle || !await scheduler.read(product,idea)) return
     if(entry.weekly) return scheduler.check(product,idea,true)
-    if (idea.discovery || idea.pendingFiles || state.ideas.some(t=>t.discovery?.status==='running')) return
+    if (idea.discovery || idea.prototype || idea.pendingFiles || state.ideas.some(t=>t.discovery?.status==='running')) return
     const dependency=state.ideas.find(t=>t.productId===product.id&&t.id===idea.afterId)
     if(!implemented(product,dependency,await localUpgrade?.receipt(idea.afterId))) return
     const binding=state.bindings?.find(b=>b.repository===product.repository)
@@ -223,6 +223,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
     const bindings = history.bindings ?? []
     delete history.bindings
     for (const idea of history.ideas) {
+      delete idea.bugFixToken
       idea.draftOwner = draftOwner
       const product = history.products.find(item => item.id === idea.productId)
       delete idea.localDeployment
@@ -239,6 +240,8 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
           continue
         }
       }
+      if (product && candidates && bindings.some(binding => binding.repository === product.repository))
+        idea.bugFixToken = bugFixToken(product, idea)
       if (idea.prototype && product && bindings.some(binding => binding.repository === product.repository)) {
         idea.candidateFingerprint = candidateFingerprint(product, idea)
         idea.planned = await candidates.planned(product, idea)
@@ -252,6 +255,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
     }
     const verifierProfiles = await verifiers?.summaries(history.products, bindings)
     for (const product of history.products) {
+      product.bugFixEnabled = Boolean(candidates && bindings.some(binding => binding.repository === product.repository))
       delete product.localRelease
       const policy = Object.hasOwn(releasePolicies, product.id) ? releasePolicies[product.id] : undefined
       if (docker && engine && !product.archivedAt && policy?.releaseLocal === true && policy.repository === product.repository &&
@@ -427,6 +431,20 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
         if (lifecycleActions.includes(data.action)) {
           const approved = await activeStore.change(async state => {
             const target = state.ideas.find(item => item.id === data.ideaId)
+            if (data.action === 'fix-bug') {
+              const product = workspace(state, target?.productId)
+              if (!managed || !candidates || !bound(product) || product.id !== productId)
+                throw Error('Fix bug requires a connected GitHub workspace.')
+              if (target.afterId) {
+                const dependency = state.ideas.find(item => item.id === target.afterId && item.productId === product.id)
+                if (!implemented(product, dependency, await localUpgrade?.receipt(target.afterId)))
+                  throw Error('Waiting for the prerequisite to be implemented.')
+              }
+              await discoveryFiles(stateRoot, target, product, true)
+              approveBugFix(state, target, data.bugFixToken)
+              dequeue(product, target.id)
+              return { idea: target, product }
+            }
             if (data.action === 'generate-prototype') await planningInputs(state,target)
             if (!hosted && target && data.action === 'decide-prototype' && data.decision === 'approve')
               await discoveryFiles(stateRoot,target,workspace(state,target.productId),true)
@@ -496,6 +514,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
         } else if (data.action === 'submit-idea') {
           if (!text(data.title, 160) || !text(data.description, 4000)) return send(400, { error: 'Enter a title and description.' })
           const draft = { id: randomUUID() }
+          if (data.workType === 'bug-fix') draft.workType = 'bug-fix'
           submittedId=draft.id
           if(data.schedule && (!scheduler||!data.afterId)) throw Error('Select a prerequisite in local Studio.')
           if (data.files !== undefined) {

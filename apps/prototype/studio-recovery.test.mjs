@@ -3,6 +3,7 @@ import { expect, it } from 'vitest'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { approveBugFix, bugFixToken } from './studio-lifecycle.mjs'
 import { candidateFingerprint, studioCandidates } from './studio-candidate.mjs'
 
 it('passes the ZIP diagnosis to a fresh worker while retaining the first plan', async () => {
@@ -25,7 +26,7 @@ esac
 `,
       { mode: 0o700 },
     )
-    const product = { repository: 'https://github.com/example/project' }
+    const product = { id: 'workspace', repository: 'https://github.com/example/project' }
     const idea = { id: 'idea', prototype: { digest: 'preview', decision: { status: 'approved' } } }
     const service = studioCandidates(root, engine, '{"example/project":[]}')
     const start = () =>
@@ -37,6 +38,20 @@ esac
     const directory = join(root, 'candidates', (await readdir(join(root, 'candidates')))[0])
     const plan = async (n) => JSON.parse(await readFile(join(directory, 'attempt-' + n, 'plan.json'), 'utf8'))
     const first = await plan(1)
+    expect(first.tasks[0].prompt).not.toContain('Bug fix only.')
+    const repair = { id:'fix', productId:product.id, title:'Broken installer', description:'Missing archive' }
+    approveBugFix({ products:[product], ideas:[repair] }, repair, bugFixToken(product,repair))
+    await service.handle('candidate-start',product,repair,{
+      prototypeFingerprint:candidateFingerprint(product,repair),scope:['./'],
+    })
+    const other = (await readdir(join(root,'candidates'))).find(key => join(root,'candidates',key) !== directory)
+    const attempt = join(root,'candidates',other,'attempt-1')
+    const correction = JSON.parse(await readFile(join(attempt,'plan.json'),'utf8'))
+    expect(correction.tasks[0].prompt).toContain('Bug fix only.')
+    expect(correction.tasks[0].prompt).toContain('regression test')
+    expect(correction.tasks[0].acceptance).toEqual(first.tasks[0].acceptance)
+    expect(correction.integration.verify).toEqual(first.integration.verify)
+    await expect.poll(() => readdir(attempt)).not.toContain('active')
     expect(first.tasks[0].prompt).toContain('Authorized project paths: ["./"]')
     const failed = await service.handle('candidate-status', product, idea, {})
     expect(failed.failure).toContain('spawnSync zip ENOENT')

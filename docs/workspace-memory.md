@@ -54,3 +54,6 @@ On 2026-12-24 the operator approved the interactive Studio viewer preview on por
 The operator also approved the desktop and mobile comparison preview on port 5239 for Verify and Review. Display evidence only for the selected candidate commit and approved design.
 
 - 2026-12-24 — Approved interactive Studio recovery preview on port 5245. Verify offers Retry verification for an unchanged saved candidate beside Fix and rebuild.
+
+- 2026-12-24 — Approved interactive Fix bug preview on localhost:5256. One action authorizes a targeted correction and verification from an idea or existing report. Deployment still requires approval.
+- 2026-12-24 — Approved localhost:5258 split button supersedes the form dropdown. New idea opens the normal form and the adjoining arrow offers Fix bug.

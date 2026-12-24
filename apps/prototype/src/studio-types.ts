@@ -15,7 +15,7 @@ export type Prototype = {
   id: string; digest: string; revision: number; title: string; brief: string; steps: string[]; acceptance: string[]
   additionalInstructions?: string
   clarifications?: { question: string; answer: string }[]
-  changes?: string; test?: { at: string; note: string }; decision?: { status: 'approved' | 'changes-requested'; feedback?: string }
+  changes?: string; test?: { at: string; note: string }; decision?: { mode?: 'bug-fix'; status: 'approved' | 'changes-requested'; feedback?: string }
 }
 export type Feature = { id: string; name: string; detail: string; retiredAt?: string; retirementReason?: string }
 export type Release = {

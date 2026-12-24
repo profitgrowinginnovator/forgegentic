@@ -139,3 +139,30 @@ it('recovers a failed verification in Work without a reviewable commit', async (
   expect(screen.queryByRole('button', { name: 'Fix and rebuild' })).toBeNull()
   expect(starts).toEqual([{ action: 'candidate-start', ideaId: idea.id, prototypeFingerprint: 'fingerprint' }])
 })
+
+it('opens Fix bug from the split button and starts the pinned report without deployment', async () => {
+  const product = { id:'test', name:'Example', repository:'https://github.com/example/project', bugFixEnabled:true }
+  const actions: string[] = []
+  const ideas: Record<string,unknown>[] = []
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, options?: RequestInit) => {
+    const input = options?.body && JSON.parse(String(options.body))
+    if (input) actions.push(input.action)
+    if (input?.action === 'submit-idea') {
+      expect(input.workType).toBe('bug-fix')
+      ideas.push({id:'broken',productId:'test',title:input.title,description:input.description,bugFixToken:'current'})
+    }
+    if (input?.action === 'fix-bug') {
+      expect(input.bugFixToken).toBe('current')
+      ideas[0].prototype = { digest:'repair', decision:{status:'approved',mode:'bug-fix'} }
+    }
+    return new Response(JSON.stringify({products:[product], repositories:[product.repository], ideas, submittedId:'broken'}))
+  }))
+  render(<ProductStudio workspace="test" globalSettings={false}/>)
+  fireEvent.click(await screen.findByRole('button',{name:'More work types'}))
+  fireEvent.click(screen.getByRole('button',{name:'Fix bug'}))
+  fireEvent.change(screen.getByLabelText('Idea title'),{target:{value:'Installer'}})
+  fireEvent.change(screen.getByLabelText('What went wrong?'),{target:{value:'Archive missing'}})
+  fireEvent.click(screen.getByRole('button',{name:'Submit & fix bug'}))
+  await screen.findByText(/Bug fix · Reproduce/)
+  expect(actions).toEqual(['submit-idea','fix-bug'])
+})

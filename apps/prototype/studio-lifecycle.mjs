@@ -1,8 +1,9 @@
-import { maxItems, requirePreview } from './studio-screen-model.mjs'
+import { maxItems, requirePreview, wantsPreview } from './studio-screen-model.mjs'
 import { guidance } from './studio-answers.mjs'
 import { sourcePin } from './studio-files.mjs'
 import { generatePreview, validateDraft, validateShipments } from './studio-generated-preview.mjs'
-import { randomUUID } from 'node:crypto'
+import { approvedEntries, role } from './studio-design.mjs'
+import { createHash, randomUUID } from 'node:crypto'
 
 export const stamp = () => new Date().toISOString()
 export function required(value, limit, label) {
@@ -28,6 +29,41 @@ export function generateInitialPrototype(state, idea) {
   if (needsInitialPrototype(idea) && state.products.some(product => product.id === idea.productId && !product.archivedAt)) {
     lifecycleMutation(state, { action: 'generate-prototype', ideaId: idea.id })
   }
+}
+
+// Authorize precisely the brief shown to the operator, never a later edit.
+export function bugFixToken(product, idea) {
+  const draft = idea.prototype
+  if (product.archivedAt || idea.lifecycle === 'stopped' || idea.cancellation || idea.pendingFiles ||
+      wantsPreview(idea) || approvedEntries(idea).some(file => ['prototype', 'index'].includes(role(file.name)))) return
+  if (draft) {
+    if (draft.decision || draft.invalid || draft.screens || draft.design || draft.artifact?.kind !== 'requirements' ||
+        idea.discovery?.status !== 'passed' || draft.source !== idea.discovery.runId ||
+        draft.sourcePin !== sourcePin(idea) || !Array.isArray(idea.discovery.result?.questions) ||
+        idea.discovery.result.questions.length !== (idea.answers ?? []).length) return
+  } else if (idea.discovery) return
+  return createHash('sha256').update(JSON.stringify([product.id, product.repository, idea.id, idea.title,
+    idea.description, idea.reason, idea.additionalInstructions, idea.answers, idea.afterId,
+    idea.history, idea.files, sourcePin(idea), draft?.digest])).digest('hex')
+}
+
+export function approveBugFix(state, idea, token) {
+  const product = workspace(state, idea.productId)
+  if (!token || token !== bugFixToken(product, idea)) throw Error('Refresh the idea and review its current requirements before fixing.')
+  if (!idea.prototype) {
+    const draft = {
+      id: randomUUID(), revision: Math.max(0, ...(idea.prototypeHistory ?? []).map(item => item.revision)) + 1,
+      source: 'bug-fix', title: idea.title, brief: idea.description, sourcePin: sourcePin(idea),
+      steps: ['Reproduce the reported failure.', 'Identify the cause and make the smallest correction.'],
+      acceptance: ['Add a regression test that fails before the correction and passes afterwards.', 'Run the existing project checks.'],
+      additionalInstructions: idea.additionalInstructions ?? '', changes: idea.reason,
+      priorRounds: guidance(idea).rounds, clarifications: [], createdAt: stamp(),
+    }
+    const artifact = generatePreview(idea.id, draft)
+    idea.prototype = { ...draft, artifact, digest: artifact.digest }
+  }
+  lifecycleMutation(state, { action: 'decide-prototype', decision: 'approve', ideaId: idea.id, digest: idea.prototype.digest })
+  idea.prototype.decision.mode = 'bug-fix'
 }
 
 export function lifecycleMutation(state, data) {

@@ -28,6 +28,7 @@ export function generatePreview(ideaId, draft) {
     if (draft.screens !== undefined) checkScreens(draft.screens)
     return freezePreview({ ideaId, revision: draft.revision, specSha256, designSha256:draft.design?.sha256 })
   }
+  if (draft.source === 'bug-fix') return freezePreview({ ideaId, revision: draft.revision, specSha256 })
   const brief = draft.title + ' ' + draft.brief
   if (/\b(API[- ]only|backend[- ]only)\b/i.test(brief))
     return freezePreview({ ideaId, revision: draft.revision, specSha256 })
