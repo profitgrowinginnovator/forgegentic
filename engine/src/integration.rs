@@ -161,6 +161,30 @@ fn commit(repo: &Path, tree: &str, parents: &[&str], message: &str) -> Result<St
     git(cmd.args(["-m", message]))
 }
 
+// Reuse only the exact single-parent commit against the still-current base.
+pub(crate) fn restore_snapshot(
+    repo: &Path,
+    base: &str,
+    scope: &[String],
+    saved: &Snapshot,
+) -> Result<Snapshot> {
+    ensure_clean(repo, base)?;
+    if saved.base != base
+        || saved.commit.len() != base.len()
+        || !saved.commit.bytes().all(|c| c.is_ascii_hexdigit())
+        || git(git_at(repo).args(["show", "-s", "--format=%P", &saved.commit]))? != base
+        || git(git_at(repo).args(["rev-parse", &format!("{}^{{tree}}", saved.commit)]))?
+            != saved.tree
+        || changed(repo, base, &saved.commit)? != saved.files
+    {
+        return Err("saved candidate or baseline changed".into());
+    }
+    ensure_scope(&saved.files, scope)?;
+    git(git_at(repo).args(["checkout", "--detach", &saved.commit]))?;
+    ensure_clean(repo, &saved.commit)?;
+    Ok(saved.clone())
+}
+
 pub(crate) fn freeze(tree: &Path, base: &str, scope: &[String], task: &str) -> Result<Snapshot> {
     if git(git_at(tree).args(["rev-parse", "HEAD"]))? != base
         || git_at(tree)

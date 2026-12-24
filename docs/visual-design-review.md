@@ -54,3 +54,5 @@ installation unaided when human validation is required.
 Open Verify or Review to compare desktop and mobile evidence for the selected
 candidate. Choose the viewport to see the approved design, starting application
 screen, result of a successful walkthrough and any relevant findings.
+
+Desktop and mobile checks each start a fresh application container and browser session. For failed single-candidate checks, Retry verification reruns acceptance on the saved commit while preserving previous attempts. If the base changed, use Fix and rebuild.

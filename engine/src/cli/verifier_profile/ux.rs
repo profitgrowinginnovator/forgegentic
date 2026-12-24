@@ -23,10 +23,61 @@ pub(super) fn audit(
         "Approved design verification plan changed"
     );
     let revision = serde_json::from_slice::<serde_json::Value>(&spec)?["revision"].clone();
+    let mut views = Vec::new();
+    let mut findings = Vec::new();
+    let mut passed = true;
+    // Each viewport gets an empty writable layer, a fresh database and server,
+    // and an independent browser. Only the pinned inputs are shared.
+    for width in [1440, 390] {
+        let (success, mut outcome) = run_view(config, image, archive, &spec, width)?;
+        ensure!(
+            outcome["revision"] == revision && revision.is_string(),
+            "UX evidence is for a different revision"
+        );
+        let outcome_failed = outcome["passed"] != true;
+        if let Some(items) = outcome["findings"].as_array_mut() {
+            if outcome_failed {
+                items.append(&mut findings);
+                findings = std::mem::take(items);
+            } else {
+                findings.append(items);
+            }
+        }
+        let view = outcome["views"][0].take();
+        passed &= success
+            && outcome["passed"] == true
+            && view["width"] == width
+            && view["actual"].is_string()
+            && view["reference"].is_string();
+        views.push(view);
+    }
+    let design = serde_json::from_slice::<serde_json::Value>(&spec)?["design"].clone();
+    let output = serde_json::to_vec(
+        &serde_json::json!({ "revision":revision,"design":design,"views":views,"findings":findings,"passed":passed }),
+    )?;
+    let file = plan.with_file_name(format!("ux-{commit}.json"));
+    let mut tmp = tempfile::NamedTempFile::new_in(file.parent().unwrap())?;
+    tmp.write_all(&output)?;
+    tmp.persist(&file)?;
+    println!("Browser review and screenshots: {}", file.display());
+    for item in findings.iter().take(16) {
+        println!("UX: {item}");
+    }
+    ensure!(passed, "Browser journey or layout check failed");
+    Ok(())
+}
+
+fn run_view(
+    config: &Path,
+    image: &str,
+    archive: &Path,
+    spec: &[u8],
+    width: u32,
+) -> Result<(bool, serde_json::Value)> {
     let runner = include_bytes!("ux.cjs");
     let mut input = tempfile::tempfile()?;
     input.write_all(runner)?;
-    input.write_all(&spec)?;
+    input.write_all(spec)?;
     io::copy(&mut fs::File::open(archive)?, &mut input)?;
     std::io::Seek::rewind(&mut input)?;
     let script = format!(
@@ -36,7 +87,7 @@ head -c {} > /work/plan.json
 tar -xf - -C /work/project
 cd /work/project
 sh forgegentic.verify/ux.sh >&2 &
-exec env NODE_PATH=/opt/ux/node_modules UX_CHROMIUM=/usr/bin/chromium node /work/review.cjs /work/plan.json"#,
+exec env NODE_PATH=/opt/ux/node_modules UX_CHROMIUM=/usr/bin/chromium node /work/review.cjs /work/plan.json {width}"#,
         runner.len(),
         spec.len()
     );
@@ -61,31 +112,5 @@ exec env NODE_PATH=/opt/ux/node_modules UX_CHROMIUM=/usr/bin/chromium node /work
         output.len() < cap as usize,
         "UX report exceeded its size limit"
     );
-    let report: serde_json::Value = serde_json::from_slice(&output)?;
-    ensure!(
-        report["revision"] == revision && revision.is_string(),
-        "UX evidence is for a different revision"
-    );
-    let file = plan.with_file_name(format!("ux-{commit}.json"));
-    let mut tmp = tempfile::NamedTempFile::new_in(file.parent().unwrap())?;
-    tmp.write_all(&output)?;
-    tmp.persist(&file)?;
-    println!("Browser review and screenshots: {}", file.display());
-    if let Some(items) = report["findings"].as_array() {
-        for item in items.iter().take(16) {
-            println!("UX: {item}");
-        }
-    }
-    ensure!(
-        status.success()
-            && report["passed"] == true
-            && report["views"]
-                .as_array()
-                .is_some_and(|views| views.len() == 2
-                    && views
-                        .iter()
-                        .all(|view| view["actual"].is_string() && view["reference"].is_string())),
-        "Browser journey or layout check failed"
-    );
-    Ok(())
+    Ok((status.success(), serde_json::from_slice(&output)?))
 }

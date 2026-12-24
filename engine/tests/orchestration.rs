@@ -585,3 +585,55 @@ fn empty_candidate_reports_development_block_without_retrying_verification() {
     assert_eq!(diagnostic["next_action"], "stop");
     assert!(!attempt.join("acceptance.stdout").exists());
 }
+
+#[test]
+fn verifies_saved_commit_without_worker_and_rejects_changed_tree() {
+    for valid in [true, false] {
+        let fixture = Fixture::new();
+        let repo = fixture.dir.path().join("repo");
+        fixture.git(&["checkout", "-qb", "saved"]);
+        fs::write(repo.join("result"), "verified\n").unwrap();
+        fixture.git(&["add", "result"]);
+        fixture.git(&[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "saved",
+        ]);
+        let rev = |expr: &str| {
+            String::from_utf8(
+                Command::new("git")
+                    .current_dir(&repo)
+                    .args(["rev-parse", expr])
+                    .output()
+                    .unwrap()
+                    .stdout,
+            )
+            .unwrap()
+            .trim()
+            .to_owned()
+        };
+        let saved = json!({"base":rev("HEAD^"),"commit":rev("HEAD"),"tree":rev(if valid {"HEAD^{tree}"} else {"HEAD^^{tree}"}),"files":["result"]});
+        fixture.git(&["checkout", "-q", "-"]);
+        fixture.script("codex", "#!/bin/sh\nexit 99\n");
+        let mut task = fixture.task("a", "recheck", &[], 1, 10);
+        task["scope"] = json!(["result"]);
+        task["reverify"] = saved.clone();
+        let output = fixture
+            .integration_command(&[task], "accept")
+            .output()
+            .unwrap();
+        assert_eq!(output.stdout == b"a\tpassed\t1\n", valid, "{output:?}");
+        if valid {
+            assert_eq!(
+                fixture.integration_status()["tasks"][0]["candidate"]["snapshot"],
+                saved
+            );
+        }
+    }
+}

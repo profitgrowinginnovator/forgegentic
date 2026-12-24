@@ -48,6 +48,8 @@ struct Task {
     timeout_secs: u64,
     #[serde(default)]
     scope: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reverify: Option<integration::Snapshot>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -163,7 +165,9 @@ fn validate(plan: &Plan) -> Result<()> {
         || ids.is_empty()
         || forgegentic::visit_order(&ids, &dependencies).is_none()
         || plan.tasks.iter().any(|task| {
-            task.prompt.trim().is_empty()
+            (task.reverify.is_some()
+                && (plan.integration.is_none() || plan.tasks.len() != 1 || task.attempts != 1))
+                || task.prompt.trim().is_empty()
                 || task
                     .model
                     .as_ref()
@@ -645,11 +649,28 @@ fn supervise(dir: &Path, freeze: Option<(&str, u32)>) -> Result<bool> {
     }
     let deadline = runtime::deadline(dir.parent().ok_or("missing run")?, task.timeout_secs)?;
     use runtime::Worker;
-    let outcome = match runtime::Codex.execute(dir, task.model.as_deref(), &prompt, deadline)? {
+    let work = if task.reverify.is_some() {
+        if run.authority.is_some() || freeze.is_none() {
+            return Err("verification-only runs require a standalone integration plan".into());
+        }
+        ProcessResult::Passed
+    } else {
+        runtime::Codex.execute(dir, task.model.as_deref(), &prompt, deadline)?
+    };
+    let outcome = match work {
         ProcessResult::Passed => {
             let snapshot = freeze
                 .map(|(base, _)| {
-                    integration::freeze(&dir.join("tree"), base, &task.scope, &task.id)
+                    if let Some(snapshot) = &task.reverify {
+                        integration::restore_snapshot(
+                            &dir.join("tree"),
+                            base,
+                            &task.scope,
+                            snapshot,
+                        )
+                    } else {
+                        integration::freeze(&dir.join("tree"), base, &task.scope, &task.id)
+                    }
                 })
                 .transpose();
             match snapshot {

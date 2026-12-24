@@ -84,11 +84,20 @@ async function review(browser,width,height) {
       const pattern = new RegExp(step.action.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'i')
       const matches = app.getByRole('button',{name:pattern}).or(app.getByRole('link',{name:pattern})).or(app.locator('summary').filter({hasText:pattern}))
       const action = matches.filter({visible:true}).first()
-      await action.focus({timeout:4000})
+      try {
+        await action.waitFor({state:'visible',timeout:4000})
+        await action.focus({timeout:4000})
+      } catch {
+        const screen = await inspect(app)
+        const heading = screen.headings[0] || 'untitled screen'
+        throw Error('Could not focus “'+step.action+'” on “'+heading+'”. Visible actions: '+(screen.actions.slice(0,6).join(', ') || 'none'))
+      }
       if(!await action.evaluate(el=>document.activeElement===el)) report.findings.push(width+'px: make '+step.action+' keyboard focusable.')
       await action.click({timeout:4000})
       view.steps.push(step)
-      if(step.expect) await app.getByText(step.expect,{exact:false}).filter({visible:true}).first().waitFor()
+      if(step.expect) await app.getByText(step.expect,{exact:false}).filter({visible:true}).first().waitFor().catch(()=>{
+        throw Error('After “'+step.action+'”, expected to see “'+step.expect+'”.')
+      })
       await app.waitForTimeout(250)
       if(normal(before)===normal(await app.locator('body').innerText())) throw Error('No visible feedback after '+step.action)
       if((await inspect(app)).overflow>2) throw Error('Fix horizontal scrolling after '+step.action)
@@ -96,7 +105,7 @@ async function review(browser,width,height) {
     view.result = await screenshot(app)
     view.clicks = view.steps.length
   } catch(error) {
-    report.findings.push(width+'px: '+error.message.split('\n')[0].slice(0,240))
+    report.findings.unshift(width+'px: '+error.message.split('\n')[0].slice(0,240))
     view.failed = true
   } finally { await ctx.close() }
 }
@@ -110,7 +119,9 @@ async function run() {
       if(Date.now()>deadline) throw Error('The candidate did not start on port 4173.')
       await sleep(500)
     }
-    for(const width of [1440,390]) await review(browser,width,900)
+    const width = Number(process.argv[3])
+    if (![1440,390].includes(width)) throw Error('Missing review viewport.')
+    await review(browser,width,900)
     report.passed = report.views.every(v=>!v.failed)
   } finally {await browser.close()}
 }

@@ -405,7 +405,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
             await verifiers.handle('verifier-auto', product.repository)
           }
           const candidate = await candidates.handle(data.action, product, idea,
-            data.action === 'candidate-start' ? { prototypeFingerprint: data.prototypeFingerprint, scope: ['./'] } : data,
+            data.action === 'candidate-start' ? { prototypeFingerprint: data.prototypeFingerprint, reverify: data.reverify, scope: ['./'] } : data,
             bindings.find(item => item.repository === product.repository)?.checkout, snapshot.ideas)
           if (data.action === 'candidate-content') return send(200, candidate)
           if (data.action === 'candidate-review' && candidate.approvalKey && candidate.baseCommit && candidate.commit) {

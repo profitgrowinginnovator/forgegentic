@@ -52,3 +52,5 @@ On 2026-12-23 the operator approved interactive preview 1 for Test prototype and
 On 2026-12-24 the operator approved the interactive Studio viewer preview on port 5237 with REG-07A as the example. The approval covers Test prototype, Work report, Desktop, Mobile, Reset and Expand. Regentic implementation still requires its own current revision approval. See [visual design review](visual-design-review.md).
 
 The operator also approved the desktop and mobile comparison preview on port 5239 for Verify and Review. Display evidence only for the selected candidate commit and approved design.
+
+- 2026-12-24 — Approved interactive Studio recovery preview on port 5245. Verify offers Retry verification for an unchanged saved candidate beside Fix and rebuild.

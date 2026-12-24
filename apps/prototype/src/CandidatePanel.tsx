@@ -17,6 +17,7 @@ export type Candidate = {
   }
   status: string
   phase?: 'developing' | 'verifying'
+  retryCommit?: string
   commit?: string
   changedPaths?: string[]
   documents?: string[]
@@ -159,7 +160,8 @@ export default function CandidatePanel({
     if (action === 'candidate-start' || action === 'candidate-rework') {
       setReview(undefined)
       setReviewError(false)
-      if (action === 'candidate-rework' || showVerification) onRework()
+      if (fields.reverify) onVerifying()
+      else if (action === 'candidate-rework' || showVerification) onRework()
     }
   }
 
@@ -253,9 +255,13 @@ export default function CandidatePanel({
         {candidate.failure && <p role="alert" className="error">{candidate.failure}</p>}
         {approved && showVerification && candidate.status === 'failed' && !candidate.run && !pr &&
           <section aria-label="Verification recovery">
-            <p>Start a fresh build with the previous failure details. Studio keeps earlier attempts and runs verification again.</p>
+            <p>{candidate.retryCommit
+              ? 'Retry checks on the saved candidate without changing its code, or start a fresh build with the failure details.'
+              : 'Start a fresh build with the previous failure details. Studio keeps earlier attempts and runs verification again.'}</p>
             <div className="actions">
-              <button className="button primary" disabled={busy || !prototypeFingerprint}
+              {candidate.retryCommit && <button className="button primary" disabled={busy || !prototypeFingerprint}
+                onClick={() => void perform('candidate-start', { prototypeFingerprint, reverify: candidate.retryCommit })}>Retry verification</button>}
+              <button className={candidate.retryCommit ? 'button' : 'button primary'} disabled={busy || !prototypeFingerprint}
                 onClick={() => void perform('candidate-start', { prototypeFingerprint })}>Fix and rebuild</button>
               <button className="button" disabled={busy} onClick={openSettings}>Verification settings</button>
               <button className="button" disabled={busy} onClick={onIdeaRework}>Rework idea</button>

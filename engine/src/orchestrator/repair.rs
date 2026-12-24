@@ -166,6 +166,7 @@ fn repeated_failure_is_bounded_and_replayable() -> Result<()> {
         depends_on: vec![],
         timeout_secs: 10,
         attempts: 4,
+        reverify: None,
     };
     for attempt in 1..=2 {
         let dir = attempt_dir(root.path(), 0, attempt);
