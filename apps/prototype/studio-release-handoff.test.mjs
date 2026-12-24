@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { onTestFinished, test } from 'vitest'
-import { studioReleaseHandoff } from './studio-release-handoff.mjs'
+import { bugOutcome, parseReleaseProfile, studioReleaseHandoff } from './studio-release-handoff.mjs'
 
 const repository = 'https://github.com/example/project'
 const prUrl = repository + '/pull/9'
@@ -27,13 +27,14 @@ async function fixture(profile) {
     }
     if (endpoint === '') return { default_branch: 'main' }
     if (endpoint === 'pulls/9') return { merged: state.merged, merge_commit_sha: revision, base: { ref: 'main' } }
-    if (endpoint === 'commits/main') return { sha: policyRevision }
-    if (endpoint === 'contents/.forgegentic/release.json?ref=' + policyRevision) {
+    if (endpoint === 'commits/main') return { sha: state.head ?? policyRevision }
+    if (endpoint === 'contents/.forgegentic/release.json?ref=' + (state.head ?? policyRevision)) {
       return state.profile ? file(JSON.stringify(state.profile)) : missing()
     }
     if (endpoint === 'contents/engine/Cargo.toml?ref=' + revision) {
       return file('[package]\nname = "forgegentic"\nversion = "' + state.version + '"\n[dependencies]\n')
     }
+    if (endpoint === 'actions/runs/123/jobs?filter=latest&per_page=100') return {jobs:state.jobs,total_count:state.jobs.length}
     if (endpoint.includes('/runs?')) return { workflow_runs: state.runs }
     if (endpoint.startsWith('git/ref/tags/')) {
       const sha = state.tags.get(decodeURIComponent(endpoint.slice('git/ref/tags/'.length)))
@@ -44,7 +45,7 @@ async function fixture(profile) {
     throw new Error('Unexpected request: ' + endpoint)
   }
   const service = studioReleaseHandoff(root, api, async () => state.cratePublished)
-  return { state, inspect: () => service(repository, prUrl, status),
+  return { state, retry: approval => service(repository, prUrl, status, approval), inspect: () => service(repository, prUrl, status),
     start: (plan, action = 'release-handoff-start', fields) => service(repository, prUrl,
       { action, token: plan.token, revision: plan.revision, ...fields }) }
 }
@@ -127,4 +128,50 @@ test('accepts a verified setup-only child but rejects additional changes', async
   assert.equal(result.revision, revision)
   files.push({ filename: 'app.js', status: 'modified' })
   assert.equal((await resolve(repository, prUrl, status)).status, 'waiting-run')
+})
+
+test('protected main dispatch pins the reviewed SHA and requires every post-install result', async () => {
+  const profile = {trigger:'github_workflow', workflow:'release.yml', dispatchDefault:true, outcomeJobs:['Install arm','Install intel']}
+  const {state, inspect, start, retry} = await fixture(profile)
+  assert.equal((await inspect()).status,'ref-conflict')
+  state.head = revision
+  const plan = await inspect()
+  await start(plan)
+  assert.deepEqual(state.mutations,[{endpoint:'actions/workflows/release.yml/dispatches',body:{ref:'main','inputs[expected_sha]':revision}}])
+  state.runs = [{id:123,head_sha:revision,head_branch:'main',event:'workflow_dispatch',status:'completed',run_attempt:1,conclusion:'success'}]
+  state.jobs = [{head_sha:revision,name:'Install arm',conclusion:'success'}]
+  assert.equal((await inspect()).status,'failed')
+  state.jobs.push({head_sha:revision,name:'Install intel',conclusion:'skipped'})
+  assert.deepEqual((await inspect()).outcomeFailures,['Install intel'])
+  state.jobs[1].conclusion='failure'
+  state.runs[0].conclusion='failure'
+  assert.equal((await inspect()).status,'failed')
+  assert.equal((await retry({...plan,profileKey:'changed'})).status,'failed')
+  assert.equal((await retry(plan)).retrying,true)
+  await retry(plan)
+  assert.equal(state.mutations.length,2)
+  assert.equal(state.mutations[1].endpoint,'actions/runs/123/rerun-failed-jobs')
+  state.runs[0].run_attempt=2
+  state.jobs[1].conclusion='success'
+  state.runs[0].conclusion='success'
+  assert.equal((await inspect()).outcomeVerified,true)
+  assert.equal((await inspect()).status,'released')
+  state.jobs[1].head_sha=policyRevision
+  assert.equal((await inspect()).status,'failed')
+  assert.throws(()=>parseReleaseProfile(JSON.stringify({...profile,outcomeJobs:[]})))
+})
+
+test('source-only releases need separate defect evidence pinned to the deployment',async () => {
+  const root=await mkdtemp(join(tmpdir(),'fg-outcome-'))
+  onTestFinished(()=>rm(root,{recursive:true,force:true}))
+  const idea={id:'bug',productId:'app',workType:'bug-fix'}
+  const release={prUrl,revision,status:'released',evidence:'https://example.com/source'}
+  const pending=await bugOutcome(root,idea,release,status)
+  assert.equal(pending.status,'waiting-external')
+  const submit={action:'release-handoff-external',token:pending.token,revision,evidence:release.evidence}
+  await assert.rejects(bugOutcome(root,idea,release,submit))
+  submit.evidence='https://example.com/verified-install'
+  assert.equal((await bugOutcome(root,idea,release,submit)).status,'recorded')
+  assert.equal((await bugOutcome(root,idea,{...release,revision:policyRevision},status)).status,'waiting-external')
+  assert.equal((await bugOutcome(root,{},release,status)).status,'released')
 })

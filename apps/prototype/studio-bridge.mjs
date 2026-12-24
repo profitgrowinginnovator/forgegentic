@@ -19,7 +19,7 @@ import { approveBugFix, bugFixToken, workflowChoices, checkBugRepository, genera
 import { studioApprovedReleases } from './studio-approved-release.mjs'
 import { studioVersionReleases } from './studio-version-release.mjs'
 import { studioDeployApprovals } from './studio-deploy-approval.mjs'
-import { releaseHandoffActions, releaseIntent, studioReleaseHandoff } from './studio-release-handoff.mjs'
+import { bugOutcome, releaseHandoffActions, releaseIntent, studioReleaseHandoff } from './studio-release-handoff.mjs'
 import { releaseActions, runReleaseAction } from './studio-releases.mjs'
 import { discoveryStatus, startDiscovery, stopDiscovery } from './studio-discovery.mjs'
 
@@ -384,14 +384,21 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
             return send(200, { releaseHandoff: versionRelease })
           }
           async function sendHandoff(plan, approved = false) {
+            plan = await bugOutcome(stateRoot, idea, plan, data)
             const localDeployment = approved ? await localUpgrade?.consider(product.repository, idea, plan) : undefined
             return send(200, { releaseHandoff: { ...plan, localDeployment } })
           }
-          if (data.action === 'release-handoff-status') {
+          const submittingOutcome = data.action === 'release-handoff-external' &&
+            (idea.workType === 'bug-fix' || idea.prototype?.decision?.mode === 'bug-fix')
+          if (data.action === 'release-handoff-status' || submittingOutcome) {
             const versionRelease = await versionReleases.status(product.repository, pr)
             if (versionRelease) return sendHandoff(versionRelease, true)
             const approvedRelease = await approvedReleases.status(product.repository, pr)
             if (approvedRelease) return sendHandoff(approvedRelease, true)
+          }
+          if (submittingOutcome) {
+            const current = await releaseHandoff(product.repository, pr, { action:'release-handoff-status' })
+            if (current.trigger !== 'external') return sendHandoff(current)
           }
           const plan = await releaseHandoff(product.repository, pr, data)
           if (plan.status === 'waiting-merge' && candidate.status === 'passed' && candidate.baseCommit) {
@@ -401,7 +408,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
             return send(200, { releaseHandoff: { ...plan, candidateCommit: target.commit, mergeBase: target.base,
               deployApproval: approval?.status, releasePlan: intent } })
           }
-          return send(200, { releaseHandoff: plan })
+          return sendHandoff(plan)
         }
         if (candidateActions.includes(data.action)) {
           const idea = snapshot?.ideas.find(item => item.id === data.ideaId)

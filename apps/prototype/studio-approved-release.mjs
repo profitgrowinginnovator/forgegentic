@@ -56,7 +56,8 @@ export function studioApprovedReleases(root, handoff, merges, versions, remainsA
         record.mergeStatus = merge.status
         if (blockedMerges.has(merge.status)) throw new Error('GitHub could not merge the approved change. Review the pull request for details.')
         if (merge.status === 'merged') {
-          const view = await handoff(record.repository, record.target.pr, { action: 'release-handoff-status' })
+          const view = await handoff(record.repository, record.target.pr, { action: 'release-handoff-status' },
+            record.revision && { revision:record.revision, profileKey:record.intent.profileKey })
           if (view.status === 'waiting-merge') return
           if (!record.revision) {
             if (!await verifyBase(record, view.revision)) throw new Error('The approved change merged onto a different base.')
@@ -91,7 +92,8 @@ export function studioApprovedReleases(root, handoff, merges, versions, remainsA
             } else if (['version-bump', 'unconfigured', 'ref-conflict'].includes(view.status)) {
               throw new Error('The repository release plan changed. Publication was paused.')
             } else record.status = view.status
-            record.evidence = { revision: view.revision, trigger: view.trigger, workflow: view.workflow,
+            record.error = view.releaseError
+          record.evidence = { outcomeVerified:view.outcomeVerified, outcomeFailures:view.outcomeFailures, retrying:view.retrying, revision: view.revision, trigger: view.trigger, workflow: view.workflow,
               runUrl: view.runUrl, evidence: view.evidence, guideUrl: view.guideUrl }
           }
         }

@@ -24,7 +24,7 @@ Capture ideas as they come up. Attach examples, give each idea a priority and ra
 
 In a connected GitHub workspace, use the arrow beside **New idea** and choose **Fix bug**. Describe how to reproduce the failure, what you expected and what happened. Attach logs or examples, then choose **Submit & fix bug** or **Save for later**. You can also choose **Fix bug** on an existing work report.
 
-Studio asks the worker to reproduce the failure, add a regression test and make a targeted correction. The existing verification checks run before review. Requested interactive prototypes still go through discovery. Review the changes and approve deployment separately.
+Studio asks the worker to reproduce the failure, add a regression test and make a targeted correction. The existing verification checks run before review. Requested interactive prototypes still go through discovery. Review the changes and approve deployment separately. [Post-deployment checks](docs/release-outcomes.md) verify the original failure against the published result.
 
 ### Validate the solution before building it
 

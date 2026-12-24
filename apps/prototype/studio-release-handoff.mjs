@@ -44,11 +44,18 @@ function validPath(path) {
 
 export function parseReleaseProfile(raw) {
   const profile = JSON.parse(raw)
-  const allowed = ['trigger', 'policy', 'workflow', 'versionSource', 'versioning', 'guide', 'tagPrefix', 'artifact', 'registry']
+  const allowed = ['trigger', 'policy', 'workflow', 'versionSource', 'versioning', 'guide', 'tagPrefix', 'artifact', 'registry', 'dispatchDefault', 'outcomeJobs']
   if (!profile || typeof profile !== 'object' || Array.isArray(profile) ||
       !Object.keys(profile).every(key => allowed.includes(key)) || !triggers.has(profile.trigger)) {
     throw new Error('Choose a supported trigger in ' + profilePath + '.')
   }
+  const { dispatchDefault, outcomeJobs } = profile
+  if (dispatchDefault !== undefined && (dispatchDefault !== true || profile.trigger !== 'github_workflow'))
+    throw Error('Default branch dispatch requires a GitHub workflow.')
+  if (outcomeJobs !== undefined && (profile.trigger === 'external' || !Array.isArray(outcomeJobs) ||
+      !outcomeJobs.length || outcomeJobs.length > 30 || new Set(outcomeJobs).size !== outcomeJobs.length ||
+      outcomeJobs.some(name => typeof name !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_ .()/:-]{0,119}$/.test(name))))
+    throw Error('Specify unique post-deployment job names.')
   const { trigger, policy = 'ask', workflow, versionSource, versioning, guide, tagPrefix: prefix = 'v', artifact, registry } = profile
   if (!['ask', 'observe'].includes(policy)) throw new Error('Choose ask or observe as the release policy.')
   if ((trigger === 'github_workflow' || trigger === 'on_merge' || trigger === 'git_tag') &&
@@ -75,7 +82,7 @@ export function parseReleaseProfile(raw) {
     }
   }
   if (guide !== undefined && (!validPath(guide) || !/\.md$/i.test(guide))) throw new Error('Use a tracked Markdown file as the release guide.')
-  return { trigger, policy, workflow, versionSource, versioning, guide, prefix, artifact, registry }
+  return { trigger, policy, workflow, versionSource, versioning, guide, prefix, artifact, registry, dispatchDefault, outcomeJobs }
 }
 
 export function versionFrom(source, format) {
@@ -157,6 +164,28 @@ export async function releaseIntent(repository, candidate, api = github, registr
   return { ...plan, token: digest([repository, candidate.commit, candidate.baseCommit, plan]) }
 }
 
+// A source archive or a green workflow alone cannot close a reported defect.
+export async function bugOutcome(root, idea, plan, data) {
+  if ((idea.workType !== 'bug-fix' && idea.prototype?.decision?.mode !== 'bug-fix') ||
+      !['released', 'workflow-succeeded'].includes(plan.status) || plan.outcomeVerified) return plan
+  const token = digest([idea.productId, idea.id, idea.prototype?.digest, plan.prUrl, plan.revision, plan.artifactRevision, plan.runUrl])
+  const directory = join(root, 'outcome-receipts')
+  const file = join(directory, token + '.json')
+  const saved = await readRecord(file)
+  if (saved?.evidence) return { ...plan, status:'recorded', evidence:saved.evidence }
+  if (data.action === 'release-handoff-external') {
+    const evidence = trustedEvidenceLink(data.evidence)
+    if (!evidence || !oid.test(plan.revision) || data.token !== token || data.revision !== plan.revision ||
+        evidence === plan.evidence || evidence === plan.runUrl)
+      throw Error('Provide separate HTTPS test evidence for the current deployment.')
+    await mkdir(directory,{recursive:true,mode:0o700})
+    await writeFile(file, JSON.stringify({ evidence, revision:plan.revision, at:new Date().toISOString() }),{flag:'wx',mode:0o600})
+    return { ...plan, status:'recorded', evidence }
+  }
+  return { ...plan, status:'waiting-external', evidence:undefined, outcomePending:true, token,
+    releaseError: 'Published. The bug remains open until you provide separate test evidence that the original failure is resolved.' }
+}
+
 export function studioReleaseHandoff(root, api = github, registryExists = crateExists) {
   async function resolve(repository, prUrl) {
     const slug = repository.slice('https://github.com/'.length)
@@ -202,6 +231,9 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
       if (typeof version !== 'string' || !semver.test(version)) throw new Error('The merged version file must contain a valid release version.')
       tag = profile.prefix + version
       Object.assign(result, { version, tag, versionPath: profile.versionSource.path })
+    } else if (profile.dispatchDefault) {
+      result.dispatchDefault = true
+      if (pr.base.ref !== result.releaseBase) return { ...result, status: 'ref-conflict' }
     } else if (profile.trigger === 'github_workflow') {
       // A dedicated immutable ref keeps dispatch bound to the approved commit even if main advances.
       tag = 'forgegentic-dispatch-' + id.slice(0, 24)
@@ -244,6 +276,27 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
       }
     }
 
+    if (profile.outcomeJobs && run?.status === 'completed') {
+      const report = await request('actions/runs/' + run.id + '/jobs?filter=latest&per_page=100')
+      const jobs = report.jobs ?? []
+      if (report.total_count !== jobs.length) return { ...result, status:'failed',
+        releaseError:'GitHub returned an incomplete list of jobs. The outcome could not be verified.' }
+      const missing = profile.outcomeJobs.filter(name => {
+        const matches = jobs.filter(job => job.name === name)
+        return matches.length !== 1 || matches[0].conclusion !== 'success' || matches[0].head_sha !== revision
+      })
+      if (missing.length) {
+        const failures = jobs.filter(job => job.conclusion !== 'success')
+        const retryable = run.conclusion === 'failure' && run.run_attempt === 1 &&
+          report.total_count === jobs.length && failures.length === missing.length &&
+          failures.every(job => job.head_sha === revision && missing.includes(job.name) &&
+            ['failure','timed_out'].includes(job.conclusion))
+        return { ...result, status: 'failed', outcomeFailures: missing,
+          releaseError: 'Outcome checks incomplete: ' + missing.join(', '),
+          retryRun: retryable ? run.id : undefined }
+      }
+      result.outcomeVerified = true
+    }
     if (run?.conclusion === 'success') {
       if (profile.artifact) {
         const evidence = await request('actions/runs/' + run.id + '/artifacts')
@@ -258,7 +311,7 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
           return { ...result, status: 'waiting-artifact' }
         }
         result.evidence = repository + '/releases/tag/' + part(tag)
-      } else if (!profile.artifact) return { ...result, status: 'workflow-succeeded' }
+      } else if (!profile.artifact && !result.outcomeVerified) return { ...result, status: 'workflow-succeeded' }
       else result.evidence = result.runUrl
       return { ...result, status: 'released' }
     }
@@ -268,13 +321,32 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
       return versionBump()
     }
     if (profile.trigger === 'on_merge' || profile.policy === 'observe') return { ...result, status: 'waiting-run' }
+    if (profile.dispatchDefault && revision !== profileRevision) return { ...result, status: 'ref-conflict', releaseError:'The default branch has advanced. Review the current revision before dispatch.' }
     if (await readRecord(record)) return { ...result, status: 'requested' }
     return { ...result, record, request, status: 'approval-required' }
   }
 
-  return async (repository, pr, data) => {
+  return async (repository, pr, data, retryApproval) => {
     const { request, record, tagExists, ...status } = await resolve(repository, pr)
-    if (data.action === 'release-handoff-status') return status
+    if (data.action === 'release-handoff-status') {
+      // Only the background reconciler holding the original approval may retry.
+      if (status.retryRun && retryApproval?.revision === status.revision &&
+          retryApproval.profileKey === status.profileKey) {
+        const directory = join(root, 'release-handoffs')
+        await mkdir(directory, {recursive:true, mode:0o700})
+        const receipt = join(directory, status.token + '-' + status.retryRun + '.retry')
+        try {
+          await writeFile(receipt, JSON.stringify(status.outcomeFailures), {flag:'wx',mode:0o600})
+        } catch (error) {
+          if (error.code === 'EEXIST') return status
+          throw error
+        }
+        await api('repos/' + repository.slice('https://github.com/'.length) + '/actions/runs/' +
+          status.retryRun + '/rerun-failed-jobs', {})
+        return { ...status, status:'running', retrying:true, releaseError:'Retrying failed outcome checks: ' + status.outcomeFailures.join(', ') }
+      }
+      return status
+    }
     if (data.token !== status.token || data.revision !== status.revision || !record) throw new Error('The release plan changed. Refresh it before proceeding.')
     await mkdir(join(root, 'release-handoffs'), { recursive: true, mode: 0o700 })
     if (data.action === 'release-handoff-external') {
@@ -286,9 +358,10 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
     if (data.action !== 'release-handoff-start' || status.status !== 'approval-required') throw new Error('Review the current release plan before starting it.')
     await writeFile(record, JSON.stringify({ requestedAt: new Date().toISOString() }), { flag: 'wx', mode: 0o600 })
     try {
-      if (!tagExists) await request('git/refs', { ref: 'refs/tags/' + status.tag, sha: status.revision })
+      if (!tagExists && !status.dispatchDefault) await request('git/refs', { ref: 'refs/tags/' + status.tag, sha: status.revision })
       if (status.trigger === 'github_workflow') {
-        await request('actions/workflows/' + part(status.workflow) + '/dispatches', { ref: status.tag })
+        await request('actions/workflows/' + part(status.workflow) + '/dispatches', status.dispatchDefault
+          ? { ref: status.releaseBase, 'inputs[expected_sha]': status.revision } : { ref: status.tag })
       }
     } catch (error) {
       // Retry a rejected request. Keep the receipt when a transport failure leaves its outcome unknown.

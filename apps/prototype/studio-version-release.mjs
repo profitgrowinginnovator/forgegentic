@@ -177,7 +177,8 @@ export function studioVersionReleases(root, engine, handoff, remainsActive, depe
           await save(key, operation)
           return
         }
-        const view = await handoff(operation.repository, operation.target.pr, { action: 'release-handoff-status' })
+        const view = await handoff(operation.repository, operation.target.pr, { action: 'release-handoff-status' },
+          operation.releaseRevision && { revision:operation.releaseRevision, profileKey:operation.plan.profileKey })
         if (view.status === 'waiting-merge') return
         if (view.version !== operation.plan.nextVersion || view.tag !== operation.plan.nextTag ||
             view.profileKey !== operation.plan.profileKey || !oid.test(view.revision)) {
@@ -197,7 +198,8 @@ export function studioVersionReleases(root, engine, handoff, remainsActive, depe
         } else {
           operation.status = ['version-bump', 'ref-conflict', 'unconfigured'].includes(view.status) ? 'release-blocked' : view.status
         }
-        operation.evidence = { revision: view.revision, runUrl: view.runUrl, evidence: view.evidence, trigger: view.trigger, workflow: view.workflow }
+        operation.error = view.releaseError
+        operation.evidence = { outcomeVerified:view.outcomeVerified, outcomeFailures:view.outcomeFailures, revision: view.revision, runUrl: view.runUrl, evidence: view.evidence, trigger: view.trigger, workflow: view.workflow }
       } catch (error) {
         const message = error.message ?? ''
         operation.status = 'release-blocked'
