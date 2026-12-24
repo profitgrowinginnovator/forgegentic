@@ -40,7 +40,7 @@ export async function saveFiles(root, idea, product, files, limit = Number(proce
             record.documents.push({name:doc.name, slot, ...identity(doc.data)})
           }
         } catch (error) { throw Error(name + ': ' + error.message) }
-      } else if (!isSupportingDocument(name) && !/\.(rs|png|jpe?g)$/i.test(name)) throw Error(name + ': unsupported format')
+      } else if (!isSupportingDocument(name) && !/\.rs$/i.test(name)) throw Error(name + ': unsupported format')
       names.push(name)
       records.push(record)
     }

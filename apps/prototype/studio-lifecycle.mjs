@@ -98,6 +98,8 @@ export function lifecycleMutation(state, data) {
       id: randomUUID(), revision, source: idea.discovery.runId,
       title: idea.title, brief: idea.description, sourcePin: sourcePin(idea),
       steps,
+      ...(idea.discovery.result.journey ? { journey:idea.discovery.result.journey } : {}),
+      ...(idea.discovery.result.design ? { design:idea.discovery.result.design } : {}),
       acceptance: idea.discovery.result.acceptance,
       ...(idea.discovery.result.screens ? { screens: idea.discovery.result.screens } : {}),
       additionalInstructions: idea.additionalInstructions ?? '',

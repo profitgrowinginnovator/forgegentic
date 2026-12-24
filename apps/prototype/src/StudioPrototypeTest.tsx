@@ -1,3 +1,4 @@
+import DesignViewer from './DesignViewer'
 import ScreenPrototype, { prototypeScreens } from './ScreenPrototype'
 import { useEffect, useRef, useState } from 'react'
 import type { Prototype } from './studio-types'
@@ -30,8 +31,8 @@ export default function StudioPrototypeTest({ productId, ideaId }: { productId: 
     else remaining -= units
   }
   const screens = prototypeScreens(draft)
-  const attachments = !screens && isAttachmentPrototype(draft)
-  const checklist = !screens && !attachments && !html && draft?.acceptance.some(item => /\bchecklist\b/i.test(item)) &&
+  const attachments = !draft?.design && !screens && isAttachmentPrototype(draft)
+  const checklist = !draft?.design && !screens && !attachments && !html && draft?.acceptance.some(item => /\bchecklist\b/i.test(item)) &&
     draft.acceptance.some(item => /\b(add|complete)\b/i.test(item))
   const back = workspaceUrl(productId ?? 'products') + '&view=Work&idea=' + encodeURIComponent(ideaId)
   useEffect(() => {
@@ -73,7 +74,8 @@ export default function StudioPrototypeTest({ productId, ideaId }: { productId: 
       <a className="wp-link wp-back-test" href={back}>← Back to prototype review</a>
       <h1>{draft?.title ?? 'Prototype walkthrough'}</h1>
       {error && <p role="alert" className="error">{error}</p>}
-      {screens && draft && <ScreenPrototype key={draft.digest} screens={screens} />}
+      {draft?.design && <DesignViewer key={draft.digest} ideaId={ideaId} draft={draft}/> }
+      {!draft?.design && screens && draft && <ScreenPrototype key={draft.digest} screens={screens} />}
       {html && !screens && <>
         <p>Use synthetic data to try a valid quantity and one above the remaining capacity.</p>
         <iframe ref={frame} title="Generated preview" sandbox="allow-scripts" referrerPolicy="no-referrer"

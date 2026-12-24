@@ -8,7 +8,7 @@ export function limit(key, fallback) {
 
 // These formats are stored as source documents, never served as web assets.
 export function isSupportingDocument(name) {
-  return /\.(md|markdown|txt|json|ya?ml|csv|xml|pdf|docx|xlsx|html?|css|js)$/i.test(name)
+  return /\.(md|markdown|txt|json|ya?ml|csv|xml|pdf|docx|xlsx|html?|css|js|png|jpe?g)$/i.test(name)
 }
 
 export function unpack(bytes) {

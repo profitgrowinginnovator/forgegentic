@@ -1,3 +1,4 @@
+import { checkDocument } from './studio-design.mjs'
 import { checkScreens, discoveryBytes, maxItems } from './studio-screen-model.mjs'
 import { execFile } from 'node:child_process'
 import { open } from 'node:fs/promises'
@@ -23,7 +24,7 @@ export function validateDiscovery(result, preview = false, requireWrapper = fals
         Object.keys(prototype).length !== 1) invalid('fields', fieldsError)
     result = { ...rest, screens: prototype.screens }
   } else if (requireWrapper) invalid('fields', fieldsError)
-  if (!result || Object.keys(result).filter(key => key !== 'screens').sort().join() !== fields.join())
+  if (!result || Object.keys(result).filter(key => key !== 'screens' && key !== 'designHtml' && key !== 'journey').sort().join() !== fields.join())
     invalid('fields', fieldsError)
   for (const field of fields) {
     const entries = result[field]
@@ -34,7 +35,16 @@ export function validateDiscovery(result, preview = false, requireWrapper = fals
     if (entries.some(value => typeof value !== 'string' || !value.trim() || value.length > 500))
       invalid(field + '-text', 'Each entry in ' + field + ' needs 1–500 characters.')
   }
-  if (preview && result.screens === undefined)
+  if (result.journey !== undefined && (!Array.isArray(result.journey) || !result.journey.length || result.journey.length > 20 ||
+    result.journey.some(step => !step || Object.keys(step).sort().join() !== 'action,expect' ||
+      ![step.action,step.expect].every(text => typeof text === 'string' && text.trim() && text.length <= 120))))
+    invalid('journey','Provide up to 20 steps with a visible action and expected text.')
+  if (Object.hasOwn(result,'designHtml')) {
+    checkDocument(result.designHtml)
+    if (!/<style\b/i.test(result.designHtml) || !/<(?:button|a|input|select|summary)\b/i.test(result.designHtml))
+      invalid('design', 'Interactive designs need inline styles and interactive controls.')
+  }
+  if (preview && !result.designHtml && result.screens === undefined)
     invalid('screens-required', 'The requested interactive prototype is missing. Discovery must include connected screens.')
   if (result.screens !== undefined) {
     try { checkScreens(result.screens) } catch (error) { invalid('screens', error.message) }
@@ -65,7 +75,11 @@ export async function inspectDiscovery(root, name, preview = false, requireWrapp
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    await inspectDiscovery(process.cwd(), process.argv[2], process.argv[3] === 'preview')
+    const result = await inspectDiscovery(process.cwd(), process.argv[2], process.argv[3] === 'preview')
+    if (process.argv[4] && (result.designHtml || process.argv[4] === 'supplied') && !result.journey)
+      invalid('journey','Provide a primary user journey for the visual design.')
+    if (process.argv[4] === 'design' && (result.screens || process.argv[3] === 'preview') && !result.designHtml)
+      invalid('design', 'Visual discovery requires a styled interactive designHtml document.')
     console.log('Discovery output and changed-file scope passed independent checks.')
   } catch (error) {
     console.log('Forgegentic check: ' + (error.check ?? 'discovery-output') + ' failed')

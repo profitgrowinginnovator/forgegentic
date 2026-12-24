@@ -48,3 +48,7 @@ The operator approved the interactive lifecycle and backlog preview on 2026-12-2
 On 2026-12-23 the operator approved FG-03 revision 1 (60fb67c7-1c19-4824-b32c-6953e4fdc52a) for implementation on macOS, Windows and Linux. Installation requires a separate local decision for the exact release. See [update acceptance](studio-updates.md).
 
 On 2026-12-23 the operator approved interactive preview 1 for Test prototype and Expand in the existing Studio review. Screen actions simulate local interactions only. Discovery and builds record project context and verified prerequisite evidence under the attempt’s .forgegentic directory. Missing optional project notes do not prevent development. Preserve existing approval and publication checks.
+
+On 2026-12-24 the operator approved the interactive Studio viewer preview on port 5237 with REG-07A as the example. The approval covers Test prototype, Work report, Desktop, Mobile, Reset and Expand. Regentic implementation still requires its own current revision approval. See [visual design review](visual-design-review.md).
+
+The operator also approved the desktop and mobile comparison preview on port 5239 for Verify and Review. Display evidence only for the selected candidate commit and approved design.

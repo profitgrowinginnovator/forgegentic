@@ -64,6 +64,7 @@ const server = createServer((request, response) => {
   const contentType = contentTypes.get(file?.split('.').at(-1))
   if (!files.has(file) || !contentType) return response.writeHead(404).end()
   response.writeHead(200, {
+    'Content-Security-Policy': "frame-src 'self'; frame-ancestors 'none'",
     'X-Forgegentic-Version': version, 'Content-Type': contentType, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache',
   })
   if (request.method === 'HEAD') return response.end()

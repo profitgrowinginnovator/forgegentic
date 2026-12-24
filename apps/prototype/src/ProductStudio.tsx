@@ -78,6 +78,7 @@ function StagePanel({ ideas,open,error,idea, product, busy, mutate, candidateBui
   const buildApproved = !prototype?.invalid && !stopped && prototype?.decision?.status === 'approved'
   const active = discovery?.status === 'running'
   const [selection, setSelection] = useState<Stage>()
+  const [viewedDesign, setViewedDesign] = useState<string>()
   const lastPrototype = useRef(prototype?.digest)
   useEffect(() => {
     if (prototype?.digest && lastPrototype.current !== prototype.digest && selection === 'Discover') setSelection('Prototype')
@@ -229,12 +230,12 @@ function StagePanel({ ideas,open,error,idea, product, busy, mutate, candidateBui
         {prototype && <>
           {prototype.invalid && <p role="alert">Preview content changed. Regenerate and repeat the walkthrough before review.</p>}
           <p>Revision {prototype.revision} · {prototype.decision?.status ?? 'Awaiting review'}</p>
-          {!prototype.invalid&&<PrototypeReview key={prototype.digest} draft={prototype} url={prototypeUrl(prototype.digest)}/>}
+          {!prototype.invalid&&<PrototypeReview ideaId={idea.id} onReady={setViewedDesign} key={prototype.digest} draft={prototype} url={prototypeUrl(prototype.digest)}/>}
           {prototype.test && <p>Walkthrough completed at {prototype.test.at}.{prototype.test.note && ` Note: ${prototype.test.note}`}</p>}
           {prototype.decision?.feedback && <p className="studio-note">{prototype.decision.feedback}</p>}
           {!prototype.invalid && !prototype.decision && !stopped && <div className="actions">
             <button className="button" disabled={busy} onClick={() => setChange('prototype')}>Request changes</button>
-            <button className="button primary" disabled={busy||!!idea.pendingFiles} onClick={async () => {
+            <button className="button primary" disabled={busy||!!idea.pendingFiles||Boolean(prototype.design && viewedDesign !== prototype.digest)} onClick={async () => {
               const result = await mutate({ action: 'decide-prototype', ideaId: idea.id, digest: prototype.digest, decision: 'approve' })
               if (result) {
                 setLaunch(result.candidate)

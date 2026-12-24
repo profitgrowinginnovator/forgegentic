@@ -11,6 +11,7 @@ use std::{
 use tempfile::TempDir;
 
 mod starter;
+mod ux;
 
 const INPUTS: &[&str] = &[
     "engine/Cargo.toml",
@@ -308,7 +309,14 @@ fn verify(prepared_file: &Path) -> Result<()> {
 
 pub(super) fn dispatch(action: &str, args: &[OsString]) -> Result<()> {
     if action == "verifier-suite-run" {
-        starter::verify(true)?;
+        let (ux, args) = match args {
+            [mode, plan, sha, rest @ ..] if mode == "--ux" => (
+                Some((Path::new(plan), sha.to_str().context("Invalid UX digest")?)),
+                rest,
+            ),
+            _ => (None, args),
+        };
+        starter::verify(true, ux)?;
         if let Some((program, arguments)) = args.split_first() {
             ensure!(
                 Path::new(program).is_absolute(),
@@ -320,7 +328,7 @@ pub(super) fn dispatch(action: &str, args: &[OsString]) -> Result<()> {
     }
     if action == "verifier-starter-run" {
         ensure!(args.is_empty(), "Usage: forgegentic verifier-starter-run");
-        return starter::verify(false);
+        return starter::verify(false, None);
     }
     if action == "verifier-run" {
         let [prepared] = args else {

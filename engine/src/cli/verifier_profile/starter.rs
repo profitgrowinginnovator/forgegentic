@@ -104,7 +104,7 @@ fn build_suite(config: &Path, context: &Path, id: &Path) -> Result<SuiteImage> {
     unreachable!()
 }
 
-pub(super) fn verify(suite: bool) -> Result<()> {
+pub(super) fn verify(suite: bool, ux: Option<(&Path, &str)>) -> Result<()> {
     let repo = env::current_dir()?;
     let commit = stdout(git(&repo).args(["rev-parse", "HEAD"]))?;
     if suite {
@@ -202,6 +202,16 @@ exit "$failed""#
             .arg(format!(
                 "mkdir -p /work/project /work/home\ntar -xf - -C /work/project\ncd /work/project\n{checks}"
             ))
-            .stdin(Stdio::from(fs::File::open(archive)?)),
-    )
+            .stdin(Stdio::from(fs::File::open(&archive)?)),
+    )?;
+    if let Some((plan, sha)) = ux {
+        println!("Forgegentic check: usability running");
+        let result = super::ux::audit(client.path(), image, &archive, &commit, plan, sha);
+        println!(
+            "Forgegentic check: usability {}",
+            if result.is_ok() { "passed" } else { "failed" }
+        );
+        result?;
+    }
+    Ok(())
 }

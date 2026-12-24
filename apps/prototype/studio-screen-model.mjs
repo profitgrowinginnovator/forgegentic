@@ -29,7 +29,7 @@ export function wantsPreview(idea) {
 export function requirePreview(idea) {
   if (!wantsPreview(idea)) return
   const draft = idea.prototype
-  if (draft?.artifact?.html) return
+  if (draft?.design || draft?.artifact?.html) return
   if (!draft?.screens) throw Error('An interactive prototype was requested. Repeat discovery to generate it before approving this build.')
   checkScreens(draft.screens)
 }

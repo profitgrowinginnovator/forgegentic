@@ -8,9 +8,10 @@ export type ReleaseIntent = {
 
 export type Screen = { title: string; detail: string; fields?: string[]; actions: { label: string; next: number }[] }
 export type Prototype = {
+  design?: { kind: 'supplied' | 'generated'; name: string; sha256: string }
   screens?: Screen[]
   invalid?: boolean
-  artifact?: { kind: 'html' | 'requirements'; html?: string; specSha256: string; digest: string }
+  artifact?: { kind: 'html' | 'requirements' | 'design'; html?: string; specSha256: string; digest: string }
   id: string; digest: string; revision: number; title: string; brief: string; steps: string[]; acceptance: string[]
   additionalInstructions?: string
   clarifications?: { question: string; answer: string }[]

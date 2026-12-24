@@ -1,3 +1,4 @@
+import { approvedEntries, entryPoint, suppliedDesign, readDesign } from './studio-design.mjs'
 import { fieldsError } from './studio-verify.mjs'
 import { wantsPreview, discoveryBytes } from './studio-screen-model.mjs'
 import { limits, validate, guidance, contextJSON } from './studio-answers.mjs'
@@ -150,6 +151,8 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
     const context = {phase:'planning', worker:'studio-planner', attempt:randomUUID()}
     const entries = await openInputs(files,context,event => (idea.inputAudit ??= []).push(event))
     for (const input of entries) await input.read()
+    const design = await suppliedDesign(stateRoot,idea,entries,wantsPreview(idea))
+    if (design && idea.discovery?.result) idea.discovery.result.design = design
   }
 
   async function initialPlan(state, idea) {
@@ -190,6 +193,25 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
               saved.cancellation || saved.lifecycle === 'stopped' || saved.productId !== idea.productId)) return
           saved.discovery = current
           await initialPlan(data, saved)
+        })
+      } else if (discovery?.status === 'passed' && idea.prototype && !idea.prototype.design &&
+          !idea.prototype.decision && !idea.pendingFiles && idea.lifecycle !== 'stopped' &&
+          entryPoint(approvedEntries(idea),wantsPreview(idea)) && await ownDiscovery(state,idea,discovery.runId,true)) {
+        // Upgrade an undecided legacy draft once, preserving its prior identity and history.
+        const target = structuredClone(idea)
+        try { await planningInputs(state,target) } catch { continue }
+        const design = target.discovery.result.design
+        if (!design) continue
+        await (await scope(state,idea.productId)).change(data => {
+          const saved = data.ideas.find(item => item.id === idea.id)
+          if (saved?.prototype?.digest !== idea.prototype.digest || saved.prototype.decision ||
+              saved.discovery?.runId !== discovery.runId || saved.pendingFiles || saved.lifecycle === 'stopped') return
+          try { validateDraft(saved.id,saved.prototype) } catch { return }
+          saved.discovery.result.design = design
+          saved.prototypeHistory ??= []
+          saved.prototypeHistory.push(saved.prototype)
+          delete saved.prototype
+          generateInitialPrototype(data,saved)
         })
       } else if (needsInitialPrototype(idea)) {
         await (await scope(state, idea.productId)).change(async data => {
@@ -278,6 +300,13 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
         let data
         try { data = JSON.parse(body) } catch { return send(400, { error: 'Invalid studio request.' }) }
         if (!uploading && !answering && data?.action !== 'generate-prototype' && Buffer.byteLength(body) > 16384) return send(413, {})
+        if (!hosted && data?.action === 'read-design') {
+          const state = await read({partial:true})
+          const idea = state.ideas.find(item => item.id === data.ideaId)
+          if (!idea?.prototype?.design || idea.prototype.digest !== data.digest) return send(409,{error:'Reopen this prototype revision.'})
+          validateDraft(idea.id,idea.prototype)
+          return send(200,{html:await readDesign(stateRoot,idea,idea.prototype.design)})
+        }
         if (answering && data?.action !== 'answer') return send(400, {})
         if (uploading && !['submit-idea','rework','decide-release'].includes(data?.action)) return send(400, {})
         if (!data || !['plan-idea','source-check','connect-account', 'github-workspace', 'register', 'submit-idea', 'discover', 'answer', 'stop', 'rework', 'approve-files', ...candidateActions, ...verifierActions, ...lifecycleActions, ...releaseActions, ...releaseHandoffActions, 'release-handoff-version-approve', 'candidate-deploy-approve'].includes(data.action)) {
@@ -401,6 +430,8 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
             if (data.action === 'generate-prototype') await planningInputs(state,target)
             if (!hosted && target && data.action === 'decide-prototype' && data.decision === 'approve')
               await discoveryFiles(stateRoot,target,workspace(state,target.productId),true)
+            if (data.action === 'decide-prototype' && data.decision === 'approve' && target?.prototype?.design)
+              await readDesign(stateRoot,target,target.prototype.design)
             lifecycleMutation(state, data)
             if (data.action !== 'decide-prototype' || data.decision !== 'approve') return undefined
             const idea = state.ideas.find(item => item.id === data.ideaId)

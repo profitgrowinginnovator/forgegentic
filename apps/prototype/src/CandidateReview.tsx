@@ -1,3 +1,4 @@
+import BrowserReview from './BrowserReview'
 import ChangeRequest from './ChangeRequest'
 import { useId, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
@@ -39,6 +40,7 @@ export default function CandidateReview({ candidate, busy, deployment, onFiles,e
       <p>Verified commit <code>{candidate.commit}</code></p>
       {previous && <button className="button" disabled={busy} onClick={() => void onHistory()}>Return to current candidate</button>}
     </div>
+    {candidate.browserReview && <BrowserReview key={candidate.browserReview.commit} evidence={candidate.browserReview}/>}
     <div className="candidate-review-tabs" role="tablist" aria-label="Candidate review">
       {tabs.map((title, index) => <button key={title} id={`${id}-tab-${index}`} type="button" className="button" role="tab"
         aria-selected={tab === title} aria-controls={`${id}-panel-${index}`} tabIndex={tab === title ? 0 : -1}

@@ -39,3 +39,15 @@ test('nonvisual work keeps the report', () => {
   expect(screen.queryByText('Test prototype')).toBeNull()
   expect(screen.getByRole('heading',{name:'Implementation report'})).toBeTruthy()
 })
+
+import BrowserReview from './BrowserReview'
+test('browser comparison shows viewport-specific findings and screenshots', () => {
+  const sample = {actions:['Try demo'],difference:4,reference:'/9j/',actual:'/9j/'}
+  render(<BrowserReview evidence={{commit:'example',passed:false,findings:['390px: Content overflows.'],
+    views:[{...sample,width:1440,result:'/9j/'},{...sample,width:390}]}}/>)
+  expect(screen.getByText('390px: Content overflows.')).toBeTruthy()
+  expect(screen.getAllByRole('img')).toHaveLength(2)
+  fireEvent.click(screen.getByText('Desktop'))
+  expect(screen.queryByText('390px: Content overflows.')).toBeNull()
+  expect(screen.getByAltText('After walkthrough at 1440 pixels')).toBeTruthy()
+})

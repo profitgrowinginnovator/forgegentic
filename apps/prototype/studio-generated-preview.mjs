@@ -3,14 +3,15 @@ import { createHash } from 'node:crypto'
 
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 
-export function freezePreview({ ideaId, revision, specSha256, html }) {
+export function freezePreview({ ideaId, revision, specSha256, html, designSha256 }) {
   if (typeof ideaId !== 'string' || !ideaId.trim() || !Number.isSafeInteger(revision) || revision < 1 ||
       typeof specSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(specSha256)) throw new Error('Invalid preview identity.')
   if (html !== undefined && (typeof html !== 'string' || !html.trim() || Buffer.byteLength(html) > 1048576))
     throw new Error('Invalid preview document.')
-  const kind = html === undefined ? 'requirements' : 'html'
-  const digest = hash([ideaId, revision, specSha256, kind, html === undefined ? [] : [['index.html', html]]])
-  return Object.freeze({ ideaId, revision, specSha256, kind, digest, ...(html === undefined ? {} : { html }) })
+  if (designSha256 !== undefined && (html !== undefined || !/^[a-f0-9]{64}$/.test(designSha256))) throw Error('Invalid design digest.')
+  const kind = designSha256 ? 'design' : html === undefined ? 'requirements' : 'html'
+  const digest = hash([ideaId, revision, specSha256, kind, designSha256 ? [['design.html',designSha256]] : html === undefined ? [] : [['index.html', html]]])
+  return Object.freeze({ ideaId, revision, specSha256, kind, digest, ...(designSha256 ? {designSha256} : {}), ...(html === undefined ? {} : { html }) })
 }
 
 export function verifyPreview(artifact, identity) {
@@ -23,9 +24,9 @@ export function verifyPreview(artifact, identity) {
 
 export function generatePreview(ideaId, draft) {
   const specSha256 = hash(draft)
-  if (draft.screens !== undefined) {
-    checkScreens(draft.screens)
-    return freezePreview({ ideaId, revision: draft.revision, specSha256 })
+  if (draft.design || draft.screens !== undefined) {
+    if (draft.screens !== undefined) checkScreens(draft.screens)
+    return freezePreview({ ideaId, revision: draft.revision, specSha256, designSha256:draft.design?.sha256 })
   }
   const brief = draft.title + ' ' + draft.brief
   if (/\b(API[- ]only|backend[- ]only)\b/i.test(brief))

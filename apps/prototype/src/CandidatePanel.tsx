@@ -1,9 +1,11 @@
+import BrowserReview, { type Evidence } from './BrowserReview'
 import type { ReleaseIntent } from './studio-types'
 import { CandidateDisclosure, type ContentKind, type ReviewContent } from './CandidateContent'
 import CandidateReview from './CandidateReview'
 import { useEffect, useEffectEvent, useState } from 'react'
 
 export type Candidate = {
+  browserReview?: Evidence
   run?: {
     cancelling?: boolean
     exceptions: { digest: string; task: string; expected: string; destination: string; reason: string; decision?: string }[]
@@ -84,7 +86,7 @@ export default function CandidatePanel({
   const recentOutput = candidate?.checks?.trim()
   const pr = candidate?.pr?.match(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/)?.[0]
   const pollStatus = useEffectEvent(async (signal: AbortSignal) => {
-    const result = (await mutate({ action: 'candidate-status', ideaId }, signal))?.candidate
+    const result = (await mutate({ action: 'candidate-status', ideaId, includeBrowserReview:true }, signal))?.candidate
     if (result && !signal.aborted) setCandidate(result)
   })
   useEffect(() => {
@@ -189,6 +191,7 @@ export default function CandidatePanel({
             <li key={id}>{name} · {candidate.checkResults?.[id] ?? 'Waiting'}</li>)}
         </ul> : Boolean(verifierChecks?.length) && <ul>{verifierChecks?.map(check => <li key={check}><code>{check}</code></li>)}</ul>}
       </>}
+      {showVerification && candidate?.browserReview && <BrowserReview key={candidate.browserReview.commit} evidence={candidate.browserReview}/>}
       {candidate?.run && <section className="planned-run">
         <h4>Task graph</h4>
         <p>{candidate.run.branch} · Baseline <code>{candidate.run.baseline}</code></p>
@@ -229,7 +232,7 @@ export default function CandidatePanel({
           <button className="button primary" disabled={busy || running || !prototypeFingerprint}
             onClick={() => void perform('candidate-start', { prototypeFingerprint })}>
             {candidate && candidate.status !== 'idle' ? 'Build a new candidate' : 'Build approved prototype'}</button>
-          <button className="button" disabled={busy} onClick={() => void perform('candidate-status')}>Refresh candidate</button>
+          <button className="button" disabled={busy} onClick={() => void perform('candidate-status', {includeBrowserReview:true})}>Refresh candidate</button>
         </div>
       </div>}
       {candidate && <>
