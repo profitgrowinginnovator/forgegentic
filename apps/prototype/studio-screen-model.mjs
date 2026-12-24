@@ -26,8 +26,17 @@ export function wantsPreview(idea) {
       if (typeof text !== 'string') return false
       // Remove only the declined mention. Another request may follow in the same answer.
       const remaining = text
-        .replace(/\b(?:no|without|skip|do not need|don['’]t need)\s+(?:(?:an?|another|the|new|additional|further|connected|interactive|visual)\s+)*(?:prototype|mock[- ]?up|preview)\b/gi, '')
+        .replace(/\b(?:no|without|skip|(?:do not|don['’]t|never)\s+(?:need|want|create|build|generate|make|show|request|require|produce|design))\s+(?:(?:an?|another|the|new|additional|further|connected|interactive|visual)\s+)*(?:prototype|mock[- ]?up|preview)\b/gi, '')
         .replace(/\b(?:prototype|mock[- ]?up|preview)\s+(?:(?:is|will be)\s+not|isn['’]t|not)\s+(?:required|needed|necessary)\b/gi, '')
+      // In a defect report the prototype can itself be the broken component.
+      if (idea.workType === 'bug-fix') {
+        const preview = /\b(?:prototype|mock[- ]?up|preview)\b/i
+        return remaining.split(/[.!?;\n]/).some(part => preview.test(part) && (
+          /\b(?:show|see|want|need|require|create|generate|provide|make|build|review|test|request|include|prepare)\s+(?:me\s+)?(?:(?:an?|the|another|new|working|connected|interactive|visual)\s+)*(?:prototype|mock[- ]?up|preview)\b/i.test(part) ||
+          /\b(?:prototype|mock[- ]?up|preview)\s+(?:(?:is|will be)\s+)?(?:required|requested|needed|first|before|please|mandatory)\b/i.test(part) ||
+          /^\s*(?:interactive |visual )?(?:prototype|mock[- ]?up|preview)\s*$/i.test(part)
+        ))
+      }
       return /\b(prototype|mock[- ]?up|(?:see|show|review|test|interactive|visual|want|need) (?:me )?(?:a |the )?preview)\b/i.test(remaining)
     })
 }

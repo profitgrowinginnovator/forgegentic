@@ -166,3 +166,22 @@ it('opens Fix bug from the split button and starts the pinned report without dep
   await screen.findByText(/Bug fix · Reproduce/)
   expect(actions).toEqual(['submit-idea','fix-bug'])
 })
+
+it('asks for workflow access before fixing and submits only the checked path', async () => {
+  const product = { id:'test', name:'Example', repository:'https://github.com/example/project', bugFixEnabled:true }
+  const paths = ['.github/workflows/verify.yml','.github/workflows/release.yml']
+  const idea = { id:'broken',productId:'test',title:'Missing binary',description:'Repair release',workType:'bug-fix',bugFixToken:'pinned',workflowChoices:paths }
+  const requests: unknown[] = []
+  vi.stubGlobal('fetch',vi.fn(async (_url:string,options?:RequestInit) => {
+    if (options?.body) requests.push(JSON.parse(String(options.body)))
+    return new Response(JSON.stringify({products:[product], repositories:[product.repository], ideas:[idea]}))
+  }))
+  history.replaceState(null,'','/?view=Work&idea=broken')
+  render(<ProductStudio workspace="test" globalSettings={false}/>)
+  const button = await screen.findByRole('button',{name:'Fix bug'})
+  expect(button.hasAttribute('disabled')).toBe(true)
+  fireEvent.click(screen.getByLabelText(paths[1]))
+  fireEvent.click(button)
+  expect(requests).toEqual([{action:'fix-bug',ideaId:idea.id,bugFixToken:'pinned',workflows:[paths[1]]}])
+  history.replaceState(null,'','/')
+})

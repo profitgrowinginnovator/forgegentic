@@ -154,3 +154,45 @@ test('bug fixes preserve an existing report and cannot bypass walkthroughs or pe
   expect(idea.prototype.clarifications[0].answer).toBe('All')
   expect(idea.prototype.decision.mode).toBe('bug-fix')
 })
+
+import { checkBugRepository, workflowChoices } from './studio-lifecycle.mjs'
+
+test('bug reports distinguish the broken component from a request for a new design', () => {
+  const idea = { id:'bug', workType:'bug-fix', title:'Fix binstall', description:
+    'Do not create another interactive prototype. This is a release engineering defect.' }
+  const product = { id:'p', repository:'https://github.com/example/project' }
+  expect(bugFixToken(product, idea)).toBeTruthy()
+  expect(wantsPreview({...idea, title:'Fix prototype loading errors'})).toBe(false)
+  expect(wantsPreview({...idea, description:'The prototype crashes on startup.'})).toBe(false)
+  expect(wantsPreview({...idea, additionalInstructions:'Show me an interactive prototype first.'})).toBe(true)
+  expect(wantsPreview({...idea, additionalInstructions:'A visual preview is required.'})).toBe(true)
+  expect(wantsPreview({...idea, workType:undefined})).toBe(false)
+})
+
+test('a Markdown repository header cannot redirect a fix to another project', () => {
+  const idea = { description:'**Repository:** https://github.com/example/project\n\nFix the installer.' }
+  expect(() => checkBugRepository({repository:'https://github.com/example/other'},idea)).toThrow(/example\/project/)
+  expect(() => checkBugRepository({repository:'https://github.com/example/project'},idea)).not.toThrow()
+})
+
+test('workflow choice is limited to exact operator-named YAML and skips a mistaken generated design', () => {
+  const { state, idea, result } = sample()
+  const product = state.products[0]
+  const workflow = '.github/workflows/release.yml'
+  idea.workType = 'bug-fix'
+  idea.description = 'Fix ' + workflow + '. Keep .github/workflows/verify.yaml unchanged. Do not generate a prototype.'
+  result.design = { kind:'generated', name:'preview.html', sha256:'b'.repeat(64) }
+  generateInitialPrototype(state,idea)
+  const token = bugFixToken(product,idea)
+  expect(workflowChoices(idea)).toEqual([workflow, '.github/workflows/verify.yaml'])
+  for (const path of ['.github/workflows/other.yaml','.github/workflows/../a.yml','.github/workflows/*','.github/settings.yml']) {
+    expect(() => approveBugFix(state,idea,token,[path])).toThrow(/workflow files/)
+  }
+  const old = idea.prototype.digest
+  approveBugFix(state,idea,token,[workflow])
+  expect(idea.prototypeHistory[0].digest).toBe(old)
+  expect(idea.prototype.artifact.kind).toBe('requirements')
+  expect(idea.prototype.priorRounds[0].clarifications[0].answer).toBe('All')
+  expect(idea.prototype.decision.workflows).toEqual([workflow])
+  expect(idea.prototype.design).toBeUndefined()
+})

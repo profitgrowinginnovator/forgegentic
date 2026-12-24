@@ -31,25 +31,53 @@ export function generateInitialPrototype(state, idea) {
   }
 }
 
+// A named target can block a mismatched operation, never redirect one.
+export function checkBugRepository(product, idea) {
+  const named = /^\s*(?:\*\*)?(?:target\s+)?repository(?:\*\*)?:[ \t]*(?:\*\*)?[ \t]*[<\x60]?(?:https:\/\/github\.com\/)?([\w.-]+\/[\w.-]+)\/?[>\x60]?[ \t]*$/gim
+  for (const [, slug] of idea.description.matchAll(named)) {
+    const target = slug.replace(/\.git$/i, '')
+    if (product.repository.toLowerCase() !== 'https://github.com/' + target.toLowerCase())
+      throw Error('This bug report names ' + target + '. Open that workspace or correct the repository in the brief.')
+  }
+}
+
+// Only operator-entered text can nominate files. Selection is separate from nomination.
+export function workflowChoices(idea) {
+  const text = [idea.title, idea.description, idea.reason, idea.additionalInstructions, ...(idea.answers ?? [])].join('\n')
+  const matches = text.matchAll(/(?:^|[\s\x60"'(])(?:\.\/)?(\.github\/workflows\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,194}\.ya?ml)(?=$|[\s\x60"',;:)]|\.(?:\s|$))/g)
+  return [...new Set(Array.from(matches, match => match[1]))]
+}
+
 // Authorize precisely the brief shown to the operator, never a later edit.
 export function bugFixToken(product, idea) {
   const draft = idea.prototype
   if (product.archivedAt || idea.lifecycle === 'stopped' || idea.cancellation || idea.pendingFiles ||
       wantsPreview(idea) || approvedEntries(idea).some(file => ['prototype', 'index'].includes(role(file.name)))) return
   if (draft) {
-    if (draft.decision || draft.invalid || draft.screens || draft.design || draft.artifact?.kind !== 'requirements' ||
+    const generated = idea.workType === 'bug-fix' && draft.design?.kind === 'generated'
+    if (draft.decision || draft.invalid || (!generated && (draft.screens || draft.design || draft.artifact?.kind !== 'requirements')) ||
         idea.discovery?.status !== 'passed' || draft.source !== idea.discovery.runId ||
         draft.sourcePin !== sourcePin(idea) || !Array.isArray(idea.discovery.result?.questions) ||
         idea.discovery.result.questions.length !== (idea.answers ?? []).length) return
   } else if (idea.discovery) return
   return createHash('sha256').update(JSON.stringify([product.id, product.repository, idea.id, idea.title,
-    idea.description, idea.reason, idea.additionalInstructions, idea.answers, idea.afterId,
+    idea.description, idea.reason, idea.additionalInstructions, idea.answers, idea.afterId, idea.workType,
     idea.history, idea.files, sourcePin(idea), draft?.digest])).digest('hex')
 }
 
-export function approveBugFix(state, idea, token) {
+export function approveBugFix(state, idea, token, workflows = []) {
   const product = workspace(state, idea.productId)
+  checkBugRepository(product, idea)
   if (!token || token !== bugFixToken(product, idea)) throw Error('Refresh the idea and review its current requirements before fixing.')
+  const choices = workflowChoices(idea)
+  if (!Array.isArray(workflows) || workflows.length > 39 || new Set(workflows).size !== workflows.length ||
+      workflows.some(path => !choices.includes(path))) throw Error('Select only workflow files named in the current brief.')
+  if (idea.prototype?.design?.kind === 'generated') {
+    validateDraft(idea.id, idea.prototype)
+    idea.prototypeHistory ??= []
+    idea.prototypeHistory.push(idea.prototype)
+    delete idea.prototype
+  }
   if (!idea.prototype) {
     const draft = {
       id: randomUUID(), revision: Math.max(0, ...(idea.prototypeHistory ?? []).map(item => item.revision)) + 1,
@@ -64,6 +92,7 @@ export function approveBugFix(state, idea, token) {
   }
   lifecycleMutation(state, { action: 'decide-prototype', decision: 'approve', ideaId: idea.id, digest: idea.prototype.digest })
   idea.prototype.decision.mode = 'bug-fix'
+  if (workflows.length) idea.prototype.decision.workflows = [...workflows]
 }
 
 export function lifecycleMutation(state, data) {
@@ -166,6 +195,7 @@ export function lifecycleMutation(state, data) {
     prototype.test = { digest: prototype.digest, at: stamp(), note: typeof data.note === 'string' ? data.note.trim().slice(0, 500) : '' }
   } else if (data.action === 'decide-prototype') {
     if (prototype.decision) throw new Error('A decision already exists for this revision.')
+    if (data.decision === 'approve' && idea.workType === 'bug-fix') checkBugRepository(workspace(state, idea.productId), idea)
     if (data.decision === 'approve') requirePreview(idea)
     if (data.decision === 'approve' && !idea.pendingFiles && (!prototype.test || !prototype.artifact || prototype.test.digest === prototype.digest)) prototype.decision = { status: 'approved', at: stamp() }
     else if (data.decision === 'request-changes') {

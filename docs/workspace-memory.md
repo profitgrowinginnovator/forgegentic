@@ -57,3 +57,4 @@ The operator also approved the desktop and mobile comparison preview on port 523
 
 - 2026-12-24 — Approved interactive Fix bug preview on localhost:5256. One action authorizes a targeted correction and verification from an idea or existing report. Deployment still requires approval.
 - 2026-12-24 — Approved localhost:5258 split button supersedes the form dropdown. New idea opens the normal form and the adjoining arrow offers Fix bug.
+- 2026-12-24 — Approved localhost:5259 workflow selector for Fix bug. Explicit filenames are opt-in. Deployment still requires review of the verified commit.

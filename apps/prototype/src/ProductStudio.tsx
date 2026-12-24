@@ -25,6 +25,8 @@ export type Idea = {
   draftOwner?: string
   workType?: 'bug-fix'
   bugFixToken?: string
+  bugFixPreview?: boolean
+  workflowChoices?: string[]
   priority?:string;parentId?:string;parentRevision?:number;afterId?:string
   schedule?:{waiting?:boolean;weekly?:boolean;checkedAt?:number;error?:string}
   localDeployment?: { status: 'installing' | 'restarting' | 'checking' | 'implemented' | 'rolling-back' | 'rolled-back' | 'failed'; version: string; error?: string }
@@ -121,7 +123,7 @@ function StagePanel({ ideas,open,error,idea, product, busy, mutate, candidateBui
     Verify: verifyEnabled, Review: reviewEnabled, Deploy: deployEnabled, Operate: deployedBefore || operating,
     Maintain: canFollowUp, Evolve: canFollowUp,
   }
-  const requestedStage = selection ?? (operating ? 'Operate' : deployed || publishedPr ? 'Deploy' : readyForReview ? 'Review' : release ? 'Verify' : buildApproved ? 'Build' : prototype ? 'Prototype' : discovery ? 'Discover' : 'Idea')
+  const requestedStage = selection ?? (idea.workType === 'bug-fix' && idea.bugFixToken ? 'Idea' : operating ? 'Operate' : deployed || publishedPr ? 'Deploy' : readyForReview ? 'Review' : release ? 'Verify' : buildApproved ? 'Build' : prototype ? 'Prototype' : discovery ? 'Discover' : 'Idea')
   const stage = unlocked[requestedStage] === false ? developing || !verifyEnabled ? 'Build' : 'Verify' : requestedStage
   const [change, setChange] = useState<'stop'|'rework'|'refine'|'prototype'>()
   const [reason, setReason] = useState('')
@@ -138,10 +140,22 @@ function StagePanel({ ideas,open,error,idea, product, busy, mutate, candidateBui
   }
 
 
+  const [workflowAccess, setWorkflowAccess] = useState<{ token?: string; paths: string[] }>()
+  const workflows = workflowAccess?.token === idea.bugFixToken ? workflowAccess?.paths ?? [] : []
   const fixButton = idea.bugFixToken && !buildApproved && <div>
     <p>Fix bug starts diagnosis, a targeted build and verification. Deployment still needs your approval.</p>
-    <button className="button primary" disabled={busy} onClick={async () => {
-      const result = await mutate({ action: 'fix-bug', ideaId: idea.id, bugFixToken: idea.bugFixToken })
+    {!!idea.workflowChoices?.length && <fieldset className="workflow-access">
+      <legend>GitHub workflow access</legend>
+      <p>Select only the workflows this fix may change. Review the diff before approving deployment. GitHub can run workflows as soon as the branch is pushed.</p>
+      {idea.workflowChoices.map(path => <label key={path}>
+        <input type="checkbox" checked={workflows.includes(path)} disabled={busy} onChange={event =>
+          setWorkflowAccess({token:idea.bugFixToken, paths:event.target.checked ? [...workflows,path] : workflows.filter(item => item !== path)})}/>
+        <code>{path}</code>
+      </label>)}
+      <p>Other GitHub settings stay protected.</p>
+    </fieldset>}
+    <button className="button primary" disabled={busy || Boolean(idea.workflowChoices?.length && !workflows.length)} onClick={async () => {
+      const result = await mutate({ action: 'fix-bug', ideaId: idea.id, bugFixToken: idea.bugFixToken, workflows })
       if (result) {
         setLaunch(result.candidate)
         setLaunchError(result.candidateError ?? '')
@@ -203,7 +217,7 @@ function StagePanel({ ideas,open,error,idea, product, busy, mutate, candidateBui
       {stage === 'Idea' && <div className="studio-stage-section">
         <h3>Idea brief</h3><p>{idea.description}</p>
         {idea.files && <ul aria-label="Idea files">{idea.files.map((name, i) => <li key={i}>{name}</li>)}</ul>}
-        {!discovery && fixButton}
+        {fixButton}
         {!stopped && !idea.pendingFiles && !discovery && !fixing && <button className={fixButton ? 'button' : 'button primary'} disabled={busy} onClick={() => {
           setSelection('Discover')
           void mutate({ action: 'discover', ideaId: idea.id })
@@ -614,10 +628,14 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
             if(!backlog||start)setIdeaId(id)
             if (start && id) {
               const saved = updated.ideas.find(item => item.id === id)
-              if (bugForm && saved?.bugFixToken) {
+              if (bugForm && saved?.bugFixToken && !saved.workflowChoices?.length) {
                 const launched = await mutate({action:'fix-bug',ideaId:id,bugFixToken:saved.bugFixToken})
                 if (launched?.candidateError) setError(launched.candidateError)
-              } else if (!saved?.pendingFiles) await mutate({action:'discover',ideaId:id})
+              } else if (!saved?.pendingFiles && (!bugForm || saved?.bugFixPreview)) {
+                await mutate({action:'discover',ideaId:id})
+              } else if (bugForm && !saved?.pendingFiles && !saved?.workflowChoices?.length) {
+                setError('Bug saved. Refresh the workspace and retry Fix bug.')
+              }
             }
             setFiles([]); setTitle(''); setDescription(''); setNewIdea(false)
           }

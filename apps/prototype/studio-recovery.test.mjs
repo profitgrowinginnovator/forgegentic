@@ -39,14 +39,17 @@ esac
     const plan = async (n) => JSON.parse(await readFile(join(directory, 'attempt-' + n, 'plan.json'), 'utf8'))
     const first = await plan(1)
     expect(first.tasks[0].prompt).not.toContain('Bug fix only.')
-    const repair = { id:'fix', productId:product.id, title:'Broken installer', description:'Missing archive' }
-    approveBugFix({ products:[product], ideas:[repair] }, repair, bugFixToken(product,repair))
+    const workflow = '.github/workflows/release.yml'
+    const repair = { id:'fix', productId:product.id, title:'Broken installer', description:'Fix ' + workflow }
+    approveBugFix({ products:[product], ideas:[repair] }, repair, bugFixToken(product,repair), [workflow])
     await service.handle('candidate-start',product,repair,{
       prototypeFingerprint:candidateFingerprint(product,repair),scope:['./'],
     })
     const other = (await readdir(join(root,'candidates'))).find(key => join(root,'candidates',key) !== directory)
     const attempt = join(root,'candidates',other,'attempt-1')
     const correction = JSON.parse(await readFile(join(attempt,'plan.json'),'utf8'))
+    expect(correction.tasks[0].scope).toEqual(['./',workflow])
+    expect(correction.tasks[0].prompt).toContain('Only these GitHub workflows may change')
     expect(correction.tasks[0].prompt).toContain('Bug fix only.')
     expect(correction.tasks[0].prompt).toContain('regression test')
     expect(correction.tasks[0].acceptance).toEqual(first.tasks[0].acceptance)

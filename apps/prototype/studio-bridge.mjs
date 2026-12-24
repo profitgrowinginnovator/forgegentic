@@ -15,7 +15,7 @@ import { managedWorkspaces } from './managed-workspaces.mjs'
 import { ensureChecks } from './studio-github-checks.mjs'
 import { candidateFingerprint, studioCandidates } from './studio-candidate.mjs'
 import { studioVerifiers } from './studio-verifiers.mjs'
-import { approveBugFix, bugFixToken, generateInitialPrototype, lifecycleMutation, needsInitialPrototype, workspace } from './studio-lifecycle.mjs'
+import { approveBugFix, bugFixToken, workflowChoices, checkBugRepository, generateInitialPrototype, lifecycleMutation, needsInitialPrototype, workspace } from './studio-lifecycle.mjs'
 import { studioApprovedReleases } from './studio-approved-release.mjs'
 import { studioVersionReleases } from './studio-version-release.mjs'
 import { studioDeployApprovals } from './studio-deploy-approval.mjs'
@@ -85,6 +85,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
       const product = state.products.find(item => item.id === idea?.productId && allowed.includes(item.repository))
       if (!product) throw new Error('Unknown managed idea.')
       workspace(state, product.id)
+      if (idea.workType === 'bug-fix') checkBugRepository(product, idea)
       if (idea.pendingFiles) throw Error('Approve pending files before resuming discovery.')
       if (idea.lifecycle === 'stopped') throw new Error('Send this idea for rework before starting discovery.')
       if (state.ideas.some(item => item.discovery?.status === 'running')) throw new Error('A discovery run is already active.')
@@ -224,6 +225,8 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
     delete history.bindings
     for (const idea of history.ideas) {
       delete idea.bugFixToken
+      delete idea.bugFixPreview
+      delete idea.workflowChoices
       idea.draftOwner = draftOwner
       const product = history.products.find(item => item.id === idea.productId)
       delete idea.localDeployment
@@ -242,6 +245,9 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
       }
       if (product && candidates && bindings.some(binding => binding.repository === product.repository))
         idea.bugFixToken = bugFixToken(product, idea)
+      if (idea.bugFixToken) idea.workflowChoices = workflowChoices(idea)
+      if (idea.workType === 'bug-fix' && !idea.discovery && !idea.prototype)
+        idea.bugFixPreview = wantsPreview(idea) || Boolean(entryPoint(approvedEntries(idea)))
       if (idea.prototype && product && bindings.some(binding => binding.repository === product.repository)) {
         idea.candidateFingerprint = candidateFingerprint(product, idea)
         idea.planned = await candidates.planned(product, idea)
@@ -441,7 +447,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
                   throw Error('Waiting for the prerequisite to be implemented.')
               }
               await discoveryFiles(stateRoot, target, product, true)
-              approveBugFix(state, target, data.bugFixToken)
+              approveBugFix(state, target, data.bugFixToken, data.workflows)
               dequeue(product, target.id)
               return { idea: target, product }
             }
@@ -514,7 +520,10 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
         } else if (data.action === 'submit-idea') {
           if (!text(data.title, 160) || !text(data.description, 4000)) return send(400, { error: 'Enter a title and description.' })
           const draft = { id: randomUUID() }
-          if (data.workType === 'bug-fix') draft.workType = 'bug-fix'
+          if (data.workType === 'bug-fix') {
+            checkBugRepository(workspace(snapshot ?? await read(), data.productId), data)
+            draft.workType = 'bug-fix'
+          }
           submittedId=draft.id
           if(data.schedule && (!scheduler||!data.afterId)) throw Error('Select a prerequisite in local Studio.')
           if (data.files !== undefined) {

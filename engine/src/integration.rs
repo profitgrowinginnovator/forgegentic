@@ -110,13 +110,33 @@ fn changed(repo: &Path, base: &str, commit: &str) -> Result<Vec<String>> {
     .collect())
 }
 
+fn workflow_file(path: &str) -> bool {
+    let Some(name) = path.strip_prefix(".github/workflows/") else {
+        return false;
+    };
+    let Some(stem) = name
+        .strip_suffix(".yml")
+        .or_else(|| name.strip_suffix(".yaml"))
+    else {
+        return false;
+    };
+    name.len() <= 200
+        && stem
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
+        && stem
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+
 fn ensure_scope(files: &[String], scope: &[String]) -> Result<()> {
     let whole_project = scope.iter().any(|allowed| allowed == "./");
     if files.is_empty()
         || files.iter().any(|file| {
             !valid_scope(file)
                 || if whole_project {
-                    protected_project_path(file)
+                    protected_project_path(file) && !(workflow_file(file) && scope.contains(file))
                 } else {
                     !scope.iter().any(|allowed| {
                         file == allowed || allowed.ends_with('/') && file.starts_with(allowed)
@@ -473,6 +493,24 @@ pub(crate) fn recover(repo: &Path, dir: &Path, policy: &Integration) -> Result<O
 #[cfg(test)]
 mod starter_scope_tests {
     use super::ensure_scope;
+
+    #[test]
+    fn workflow_access_requires_an_exact_yaml_path() {
+        let path = ".github/workflows/release.yml".to_owned();
+        let scope = ["./".to_owned(), path.clone()];
+        assert!(ensure_scope(&[path, "src/lib.rs".to_owned()], &scope).is_ok());
+        assert!(ensure_scope(&[".github/workflows/check.yml".to_owned()], &scope).is_err());
+        for invalid in [
+            ".github/workflows/",
+            ".github/settings.yml",
+            ".github/workflows/a/secret.yml",
+            ".github/workflows/AGENTS.md",
+            ".github/workflows/x.sh",
+        ] {
+            let allowed = ["./".to_owned(), invalid.to_owned()];
+            assert!(ensure_scope(&[invalid.to_owned()], &allowed).is_err());
+        }
+    }
 
     #[test]
     fn whole_project_scope_excludes_protected_configuration() {
