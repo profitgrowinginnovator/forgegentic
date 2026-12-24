@@ -89,3 +89,19 @@ test('only an unambiguous prototype wrapper can supply discovery screens', () =>
     { ...report, prototype: { screens: [{ ...screens[0], actions: [] }, screens[1]] } },
   ]) expect(() => validateDiscovery(invalid, true)).toThrow()
 })
+
+test('a release plan can be approved when interactive screens are explicitly declined', () => {
+  const { idea, result, state } = sample()
+  idea.description = 'See attached zip'
+  idea.additionalInstructions = 'A connected interactive prototype is not required; a release plan and proposed README preview are sufficient.'
+  delete result.screens
+  expect(wantsPreview(idea)).toBe(false)
+  generateInitialPrototype(state, idea)
+  lifecycleMutation(state, { action: 'decide-prototype', ideaId: idea.id, digest: idea.prototype.digest, decision: 'approve' })
+  expect(idea.prototype.decision.status).toBe('approved')
+})
+
+test('declining one preview preserves a separate request in the same answer', () => {
+  expect(wantsPreview({ answers: ['No connected prototype needed. Show me a preview of checkout.'] })).toBe(true)
+  expect(wantsPreview({ answers: ['An interactive mock-up isn’t necessary.'] })).toBe(false)
+})

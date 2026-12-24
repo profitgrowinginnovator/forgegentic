@@ -22,8 +22,14 @@ export const discoveryBytes = 64 * 1024
 // A requested walkthrough must not silently become a requirements report.
 export function wantsPreview(idea) {
   return [idea.title, idea.description, idea.additionalInstructions, idea.reason, ...(idea.answers ?? [])]
-    .some(text => typeof text === 'string' && /\b(prototype|mock[- ]?up|(?:see|show|review|test|interactive|visual|want|need) (?:me )?(?:a |the )?preview)\b/i.test(text) &&
-      !/\b(no|without|skip|do not need|don't need) (?:an? |the )?(?:interactive |visual )?(prototype|mock[- ]?up|preview)\b/i.test(text))
+    .some(text => {
+      if (typeof text !== 'string') return false
+      // Remove only the declined mention. Another request may follow in the same answer.
+      const remaining = text
+        .replace(/\b(?:no|without|skip|do not need|don['’]t need)\s+(?:(?:an?|the|connected|interactive|visual)\s+)*(?:prototype|mock[- ]?up|preview)\b/gi, '')
+        .replace(/\b(?:prototype|mock[- ]?up|preview)\s+(?:(?:is|will be)\s+not|isn['’]t|not)\s+(?:required|needed|necessary)\b/gi, '')
+      return /\b(prototype|mock[- ]?up|(?:see|show|review|test|interactive|visual|want|need) (?:me )?(?:a |the )?preview)\b/i.test(remaining)
+    })
 }
 
 export function requirePreview(idea) {
