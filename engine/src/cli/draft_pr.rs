@@ -244,6 +244,10 @@ pub(super) fn dispatch(root: &Path, task_id: &str, expected_key: Option<&str>) -
             integration::verify_candidate(&attempt, &candidate, &run.plan.tasks[0].scope)?;
             execute(
                 remote_git(&mirror).args([
+                    // Buffer screenshot-heavy drafts to avoid chunked HTTP uploads.
+                    // The isolated Git process intentionally ignores global settings.
+                    "-c",
+                    "http.postBuffer=16777216",
                     "push",
                     "--no-follow-tags",
                     &format!("--force-with-lease={head_ref}:"),
