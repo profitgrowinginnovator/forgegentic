@@ -43,7 +43,10 @@ pub(super) fn audit(
                 findings.append(items);
             }
         }
-        let view = outcome["views"][0].take();
+        let view = outcome["views"]
+            .as_array_mut()
+            .and_then(|views| views.pop())
+            .unwrap_or_else(|| serde_json::json!({"width": width, "failed": true}));
         passed &= success
             && outcome["passed"] == true
             && view["width"] == width

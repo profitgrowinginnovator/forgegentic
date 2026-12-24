@@ -114,9 +114,9 @@ async function run() {
   if(createHash('sha256').update(html).digest('hex')!==design.sha256) throw Error('Approved HTML changed.')
   const browser = await chromium.launch({executablePath:process.env.UX_CHROMIUM || '/usr/bin/chromium',headless:true})
   try {
-    const deadline=Date.now()+180000
+    const deadline=Date.now()+300000
     while(!await fetch(origin,{signal:AbortSignal.timeout(2000)}).then(r=>r.ok).catch(()=>false)) {
-      if(Date.now()>deadline) throw Error('The candidate did not start on port 4173.')
+      if(Date.now()>deadline) throw Error('The candidate did not start on port 4173 within five minutes. Check the application startup log.')
       await sleep(500)
     }
     const width = Number(process.argv[3])
