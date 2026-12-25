@@ -45,8 +45,7 @@ fn unpack_bundle(cache: &Path) -> Result<PathBuf> {
     Ok(runtime)
 }
 
-pub(super) fn run(port: u16) -> Result<()> {
-    let engine = env::current_exe()?.canonicalize()?;
+fn installed_root() -> Result<PathBuf> {
     let state_home = if let Some(home) = env::var_os("FORGEGENTIC_HOME") {
         expand_home(Path::new(&home))?
     } else {
@@ -56,7 +55,37 @@ pub(super) fn run(port: u16) -> Result<()> {
             .join("forgegentic")
     };
     let installed = state_home.join("installed");
-    if env::var_os("FORGEGENTIC_LOCAL_RESTART_TOKEN").is_none() {
+    Ok(installed)
+}
+
+pub(crate) fn studio_root(path: &Path) -> Result<PathBuf> {
+    Ok(installed_root()?.join("local-studio").join(format!(
+        "{:x}",
+        Sha256::digest(path.as_os_str().as_encoded_bytes())
+    )))
+}
+
+pub(super) fn run(port: u16, workspace: Option<&Path>) -> Result<()> {
+    let repository = workspace
+        .map(|path| -> Result<PathBuf> {
+            let selected = expand_home(path)?.canonicalize()?;
+            let git_root = PathBuf::from(stdout(
+                Command::new("git")
+                    .arg("-C")
+                    .arg(&selected)
+                    .args(["rev-parse", "--show-toplevel"]),
+            )?)
+            .canonicalize()?;
+            ensure!(
+                selected == git_root,
+                "Select a Git repository root for installed Studio."
+            );
+            Ok(selected)
+        })
+        .transpose()?;
+    let engine = env::current_exe()?.canonicalize()?;
+    let installed = installed_root()?;
+    if repository.is_none() && env::var_os("FORGEGENTIC_LOCAL_RESTART_TOKEN").is_none() {
         let upgrades = installed.join("studio/local-upgrades");
         if let Ok(pointer) = fs::read_to_string(upgrades.join("current.json"))
             && let Ok(path) = serde_json::from_str::<PathBuf>(&pointer)
@@ -105,7 +134,10 @@ pub(super) fn run(port: u16) -> Result<()> {
         "Forgegentic Studio requires Node.js 24."
     );
 
-    let state = installed.join("studio");
+    let state = match &repository {
+        Some(path) => studio_root(path)?,
+        None => installed.join("studio"),
+    };
     fs::create_dir_all(&state)?;
     let state = state.canonicalize()?;
     let lock = fs::File::options()
@@ -117,6 +149,10 @@ pub(super) fn run(port: u16) -> Result<()> {
     lock.try_lock()
         .context("Could not lock installed Studio. Check for another running instance.")?;
     let mut command = Command::new("node");
+    command.env_remove("FORGEGENTIC_SELECTED_REPOSITORY");
+    if let Some(path) = repository {
+        command.env("FORGEGENTIC_SELECTED_REPOSITORY", path);
+    }
     command
         .arg(runtime.join("installed-studio.mjs"))
         .env("FORGEGENTIC_ENGINE_VERSION", env!("CARGO_PKG_VERSION"))

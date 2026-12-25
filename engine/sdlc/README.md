@@ -1,0 +1,43 @@
+# Forgegentic development mission
+
+The submit flow is the independent planning decision for a single integrated solution task. The scheduler runs the signed design reviewer first. An admitted finding permits submission to the durable Fastgentic wait. Only after a matching completion can the existing Forgegentic coordinator start the scoped Codex worker and mandatory verifier. A rejected, expired or unavailable decision cannot authorize a worker. The normal solution path without the optional mission field remains available.
+
+The plan's tasks[0].solution.mission object requires absolute adapter and deployment paths, adapter_sha256, deployment_sha256 and application_sha256. Use a trusted plan outside the worker tree. The plan must also declare solution.review, the external owner contract decision and immutable criteria. The mission subject hashes the serialized plan, baseline and canonical repository. It is the idempotency key. A new repository path or changed plan creates a different subject. Keep the run directory and Fastgentic execution store together for recovery.
+
+## Local adapter
+
+In a disposable export of Fastgentic revision 7ad5b891256b8a725420f3c046db2c2d06e02876ac821c2d0c8c4dd0ebf81995, copy forgegentic_sdlc.rs into crates/host/examples. Build with the existing locked dependencies.
+
+```sh
+CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked --offline -p fastgentic-host --example forgegentic_sdlc
+```
+
+Use the operator's authenticated CLI to initialize a local project in an empty directory. Replace application.json with this directory's flow. Run the following in the project.
+
+```sh
+fastgentic --json validate application.json
+fastgentic --json build application.json -o application.wasm
+fastgentic --json build infrastructure.json -o infrastructure.wasm
+```
+
+The trial deployment uses the signed submit route, the SQLite execution store and a unique state directory. Use the project's public trust roots. Keep private keys outside the handoff. The caller is coordinator with only invoke:submit. The reviewer is reviewer with only deliver:review. The adapter takes a deployment file and mission input file. Its identity is fixed to caller. Keep the separate event delivery channel under the authenticated reviewer's control.
+
+## Recovery and inspection
+
+Run forgegentic run REPO PLAN RUN_DIR. The first invocation exits nonzero while waiting and saves mission/waiting.json. Inspect forgegentic integration-status RUN_DIR and the exact plan, contract, criteria and reviewer finding. An authorized reviewer delivers one event to subscription review with the waiting execution, current revision, unique event ID and a payload containing choice approve or reject and a nonblank note. Repeat the original run command. The coordinator presents the same subject to Fastgentic and retains the original wait and final response. It also validates the signed reviewer journal and owner contract decision before integration. No release approval is implied.
+
+The development harness uses simulated principals under a single operator. Its event generator is for synthetic acceptance tests only. The human decision is stored by Fastgentic. Worker attempts and verifier results remain in the existing Forgegentic journal. The host does not run Codex directly. Independent identity authentication and final runtime qualification remain open.
+
+## Bind an installed Studio idea to a mission
+
+Use the installed development preview with an explicit Git root. Keep FORGEGENTIC_HOME fixed across launches. Register the workspace, submit the idea, review pending files and copy the idea ID from the local Studio API. Prepare a fresh plan outside the checkout using an operator-controlled solution template. The template controls the verifier, worker instructions, scope, approval and mandatory mission and review profiles. Treat incoming text as untrusted business data.
+
+```sh
+forgegentic studio-plan "$REPO" "$IDEA_ID" "$TEMPLATE" > "$NEW_PLAN"
+forgegentic run "$REPO" "$NEW_PLAN" "$RUN"
+forgegentic integration-status-summary "$RUN"
+```
+
+The plan binds a single active idea in the selected workspace. Its title, description and attachment metadata are presented to the worker as JSON. The engine checks original uploaded bytes and extracted files at each authority check. Approved document contents must be made available through the operator-selected input set if needed. Do not add upload directories to the worker's writable scope. Unrelated ideas can change independently. A changed idea or attachment requires a newly reviewed plan. The operator supplies the approved solution contract separately. A Studio submission cannot approve the contract or authorize publication.
+
+After the independently authenticated decision, run forgegentic advance "$RUN". The status command exposes the linked Studio idea, the current task, the host receipt and the next action. The worker and reviewer remain subject to the existing integration gates.

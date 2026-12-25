@@ -1,0 +1,75 @@
+{
+  "schema_version": "1.0",
+  "application_id": "forgegentic",
+  "version": "1.0.0",
+  "capabilities": {
+    "submit": {
+      "kind": "fastgentic.flow@1",
+      "permissions": [],
+      "config": {
+        "fields": {
+          "request_id": "text",
+          "subject": "text",
+          "contract": "text",
+          "criteria": "text",
+          "review": "text",
+          "approval": "text",
+          "baseline": "text",
+          "decision": "text",
+          "reason": "text"
+        },
+        "inputs": [
+          "request_id",
+          "subject",
+          "contract",
+          "criteria",
+          "review",
+          "approval",
+          "baseline"
+        ],
+        "steps": [
+          {
+            "op": "human_choice",
+            "assignee": "reviewer",
+            "independent": true,
+            "subscription": "review",
+            "choices": [
+              "approve",
+              "reject"
+            ],
+            "into": "decision",
+            "note_into": "reason",
+            "timeout_ms": 86400000
+          },
+          {
+            "op": "branch",
+            "field": "decision",
+            "equals": "approve",
+            "yes": [],
+            "no": [
+              {
+                "op": "reject"
+              }
+            ]
+          }
+        ],
+        "outputs": {
+          "request_id": "request_id",
+          "subject": "subject",
+          "contract": "contract",
+          "criteria": "criteria",
+          "review": "review",
+          "approval": "approval",
+          "baseline": "baseline",
+          "decision": "decision",
+          "reason": "reason"
+        }
+      }
+    }
+  },
+  "exports": {
+    "submit": {
+      "protocols": []
+    }
+  }
+}

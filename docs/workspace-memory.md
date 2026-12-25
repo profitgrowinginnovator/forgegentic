@@ -58,3 +58,11 @@ The operator also approved the desktop and mobile comparison preview on port 523
 - 2026-12-24 — Approved interactive Fix bug preview on localhost:5256. One action authorizes a targeted correction and verification from an idea or existing report. Deployment still requires approval.
 - 2026-12-24 — Approved localhost:5258 split button supersedes the form dropdown. New idea opens the normal form and the adjoining arrow offers Fix bug.
 - 2026-12-24 — Approved localhost:5259 workflow selector for Fix bug. Explicit filenames are opt-in. Deployment still requires review of the verified commit.
+
+## Forgegentic 1.0 autonomous delivery
+
+On 2026-12-25 the operator approved the Gentics master architecture v1.0 (SHA-256 `025d94fbe1bcda18c46b79755421fb068a1c3fccb9ea4b2db0e6fd41eaf129a9`) and a fresh GitHub main baseline at `66abec19239be96768c9d5c6e4c189a5b7666bd1738e0cd08b572df398bbb68a`. Target Forgegentic 1.0.0, starting with 1.0.0-alpha.3. Preserve existing workflow contracts.
+
+The initial Procurement Review trial has two working days, up to two implementation workers, three repair attempts per root cause, existing subscriptions only and no additional paid infrastructure. Use Fastgentic 0.5.3 for preliminary tests. Qualify 0.5.4 before integration. Solution Contract approval, prototype approval, independent verification, owner acceptance and release authorization remain separate decisions.
+
+The owner approved Procurement Review draft 1, SHA-256 `d395f0bc2b169d607cb0001032e0e6e9ce67f8f0bc36f413cb8aa8c20f46aab8`, on 2026-12-25. This covers local synthetic requests, independent review starting at 100000 GBP pence and no payments. It grants no publication authority. The [solution verification protocol](lifecycle/SOLUTION-VERIFICATION.md) covers pinned inputs and pre-build review.

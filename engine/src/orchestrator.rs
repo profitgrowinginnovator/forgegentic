@@ -1,6 +1,10 @@
 mod authority;
+mod mission;
 mod repair;
+mod review;
 mod runtime;
+mod solution;
+mod studio;
 use crate::integration::{self, Candidate, Decision};
 use authority::Authority;
 #[path = "cli/draft_pr.rs"]
@@ -39,6 +43,8 @@ pub(crate) struct Integration {
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Task {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    solution: Option<solution::Solution>,
     id: String,
     depends_on: Vec<String>,
     prompt: String,
@@ -155,6 +161,17 @@ impl Store {
 }
 
 fn validate(plan: &Plan) -> Result<()> {
+    if plan.tasks.iter().any(|t| t.solution.is_some())
+        && (plan.integration.is_none()
+            || plan.tasks.len() != 1
+            || plan.parallelism > 2
+            || plan.tasks[0].attempts > 4)
+    {
+        return Err(
+            "solution trial requires one integrated task, at most two workers and three repairs"
+                .into(),
+        );
+    }
     let ids: Vec<_> = plan.tasks.iter().map(|task| task.id.as_str()).collect();
     let dependencies: Vec<_> = plan
         .tasks
@@ -371,6 +388,9 @@ fn orchestrate(authority: Option<Authority>, repo: &Path, plan: Plan, root: &Pat
     let lock = lock_run(&root)?;
     let store = Store(root.join("run.sqlite"));
     let run = initialize(&store, &root, repo, plan, authority)?;
+    if run.plan.tasks[0].solution.is_some() {
+        run.check(&root)?;
+    }
     store.prepare_runtime()?;
     if let Some(auth) = &run.authority
         && !root.join("deadline.json").try_exists()?
@@ -433,6 +453,20 @@ fn orchestrate(authority: Option<Authority>, repo: &Path, plan: Plan, root: &Pat
             continue;
         }
         run.check(&root)?;
+        if let Some(review) = run.plan.tasks[0]
+            .solution
+            .as_ref()
+            .and_then(|gate| gate.review.as_ref())
+        {
+            review.admit(&run, &root)?;
+            if let Some(mission) = run.plan.tasks[0]
+                .solution
+                .as_ref()
+                .and_then(|s| s.mission.as_ref())
+            {
+                mission.check(&run, &root, true)?;
+            }
+        }
         if let Some(policy) = &run.plan.integration {
             process_promotions(&root, &run, policy, &store)?;
             if runtime::cancelled(&root) || runtime::deadline(&root, 3600)? <= Instant::now() {
@@ -556,6 +590,7 @@ fn read_outcome(dir: &Path, fallback: &'static str) -> &'static str {
         Ok("no_changes") => "no_changes",
         Ok("policy_failed") => "policy_failed",
         Ok("worker_failed") => "worker_failed",
+        Ok("evidence_blocked") => "evidence_blocked",
         Ok("acceptance_failed") => "acceptance_failed",
         Ok("timed_out") => "timed_out",
         Ok("cancelled") => "cancelled",
@@ -632,10 +667,14 @@ fn supervise(dir: &Path, freeze: Option<(&str, u32)>) -> Result<bool> {
     let task: Task = serde_json::from_slice(&fs::read(dir.join("task.json"))?)?;
     let root = dir.parent().ok_or("missing run")?;
     let run = load_run(root)?;
-    if run.authority.is_some() && !run.plan.tasks.contains(&task) {
+    if !run.plan.tasks.contains(&task) {
         return Err("attempt differs from frozen task".into());
     }
+    run.check(root)?;
     let mut prompt = task.prompt;
+    if let Some(source) = task.solution.as_ref().and_then(|gate| gate.studio.as_ref()) {
+        prompt.push_str(&source.brief()?);
+    }
     if let Some((_, attempt)) = freeze
         && attempt > 1
         && let Some((prefix, _)) = dir
@@ -687,7 +726,7 @@ fn supervise(dir: &Path, freeze: Option<(&str, u32)>) -> Result<bool> {
                 Ok(snapshot) => {
                     run.check(root)?;
                     let acceptance = &task.acceptance;
-                    if run.authority.is_some() {
+                    if run.authority.is_some() || task.solution.is_some() {
                         integration::save(
                             &dir.join("verifier.json"),
                             &repair::digest(Path::new(&acceptance[0]))?,
@@ -708,25 +747,42 @@ fn supervise(dir: &Path, freeze: Option<(&str, u32)>) -> Result<bool> {
                     } else {
                         dir.join("tree")
                     };
-                    match run_process_at(
-                        Command::new(&acceptance[0]).args(&acceptance[1..]),
-                        &tree,
-                        dir,
-                        "acceptance",
-                        deadline,
-                    )? {
-                        ProcessResult::Passed => {
-                            run.check(root)?;
-                            if let Some((snapshot, (_, attempt))) = snapshot.zip(freeze) {
-                                integration::ensure_clean(&tree, &snapshot.commit)?;
-                                integration::attest(dir, &task.id, attempt, snapshot)?;
-                            }
-                            "passed"
+                    let mut command = Command::new(&acceptance[0]);
+                    command.args(&acceptance[1..]);
+                    let subject = match &task.solution {
+                        Some(gate) => {
+                            let commit =
+                                &snapshot.as_ref().ok_or("missing frozen candidate")?.commit;
+                            let attempt = freeze.ok_or("missing frozen attempt")?.1;
+                            gate.configure(&mut command, commit, attempt);
+                            Some((gate, commit, attempt))
                         }
-                        ProcessResult::Failed => "acceptance_failed",
-                        ProcessResult::TimedOut => "timed_out",
-                        ProcessResult::Cancelled => "cancelled",
+                        None => None,
+                    };
+                    let result = run_process_at(&mut command, &tree, dir, "acceptance", deadline)?;
+                    let verdict = match (&result, subject) {
+                        (ProcessResult::TimedOut, _) => "timed_out",
+                        (ProcessResult::Cancelled, _) => "cancelled",
+                        (_, Some((gate, commit, attempt))) => {
+                            run.check(root)?;
+                            gate.assess(
+                                dir,
+                                commit,
+                                attempt,
+                                matches!(result, ProcessResult::Passed),
+                            )?
+                        }
+                        (ProcessResult::Failed, None) => "acceptance_failed",
+                        (ProcessResult::Passed, None) => "passed",
+                    };
+                    if verdict == "passed" {
+                        run.check(root)?;
+                        if let Some((snapshot, (_, attempt))) = snapshot.zip(freeze) {
+                            integration::ensure_clean(&tree, &snapshot.commit)?;
+                            integration::attest(dir, &task.id, attempt, snapshot)?;
+                        }
                     }
+                    verdict
                 }
             }
         }
@@ -741,6 +797,30 @@ fn supervise(dir: &Path, freeze: Option<(&str, u32)>) -> Result<bool> {
     Ok(outcome == "passed")
 }
 
+fn check_solution_evidence(
+    run: &Run,
+    root: &Path,
+    task: &Task,
+    dir: &Path,
+    candidate: &Candidate,
+    attempt: u32,
+) -> Result<()> {
+    if let Some(gate) = &task.solution {
+        if candidate.task != task.id || candidate.attempt != attempt {
+            return Err("solution candidate identity mismatch".into());
+        }
+        run.check(root)?;
+        if let Some(review) = &gate.review {
+            review.verify_saved(run, root)?;
+            if let Some(mission) = &gate.mission {
+                mission.check(run, root, false)?;
+            }
+        }
+        gate.verify_pass(dir, &candidate.snapshot.commit, attempt)?;
+    }
+    Ok(())
+}
+
 fn process_promotions(root: &Path, run: &Run, policy: &Integration, store: &Store) -> Result<()> {
     for (position, (task, state)) in run.plan.tasks.iter().zip(store.states()?).enumerate() {
         if runtime::cancelled(root) || runtime::deadline(root, 3600)? <= Instant::now() {
@@ -753,7 +833,11 @@ fn process_promotions(root: &Path, run: &Run, policy: &Integration, store: &Stor
         let candidate: Candidate =
             integration::read(&dir.join("candidate.json"))?.ok_or("missing accepted candidate")?;
         let automatic = run.authority.is_some();
-        run.check(root)?;
+        if task.solution.is_some() {
+            check_solution_evidence(run, root, task, &dir, &candidate, state.attempts)?;
+        } else {
+            run.check(root)?;
+        }
         if !automatic && let Some(commit) = integration::recover(&run.repo, &dir, policy)? {
             integration::save(&dir.join("integrated.json"), &commit)?;
             store.set_status(position, "integrated")?;
@@ -799,6 +883,19 @@ fn process_promotions(root: &Path, run: &Run, policy: &Integration, store: &Stor
                 integration::publish(
                     || {
                         run.check(root)?;
+                        if let Some(gate) = &task.solution {
+                            if let Some(review) = &gate.review {
+                                review.verify_saved(run, root)?;
+                                if let Some(mission) = &gate.mission {
+                                    mission.check(run, root, false)?;
+                                }
+                            }
+                            gate.verify_pass(
+                                &dir,
+                                &proposal.candidate.snapshot.commit,
+                                state.attempts,
+                            )?;
+                        }
                         if runtime::cancelled(root) {
                             store.stop("cancelled")?;
                             return Err("cancelled".into());
@@ -886,6 +983,7 @@ fn decide(root: &Path) -> Result<bool> {
     }
     let dir = attempt_dir(root, position, state.attempts);
     let candidate = integration::read(&dir.join("candidate.json"))?.ok_or("missing candidate")?;
+    check_solution_evidence(&run, root, task, &dir, &candidate, state.attempts)?;
     integration::verify_candidate(&dir, &candidate, &task.scope)?;
     let proposal = integration::binding(&run.repo, policy, candidate, &task.scope)?;
     let key = integration::key(&proposal)?;
@@ -929,6 +1027,11 @@ fn status(root: &Path, include_diff: bool) -> Result<bool> {
             "integrated": integration::read::<String>(&dir.join("integrated.json"))?,
             "decision": integration::read::<Decision>(&dir.join("final-decision.json"))?
         });
+        if task.solution.is_some() {
+            detail["solution"] =
+                integration::read::<serde_json::Value>(&dir.join("solution.json"))?
+                    .unwrap_or_default();
+        }
         for (field, file) in [
             ("worker_log", "worker.stdout"),
             ("acceptance_log", "acceptance.stdout"),
@@ -974,7 +1077,10 @@ fn status(root: &Path, include_diff: bool) -> Result<bool> {
                 false
             };
             if state.status == "passed" {
-                let integrity = integration::verify_candidate(&dir, &candidate, &task.scope);
+                let integrity = integration::verify_candidate(&dir, &candidate, &task.scope)
+                    .and_then(|_| {
+                        check_solution_evidence(&run, root, task, &dir, &candidate, state.attempts)
+                    });
                 let proposal = integration::binding(&run.repo, policy, candidate, &task.scope)?;
                 let key = integration::key(&proposal)?;
                 detail["decision"] = serde_json::to_value(integration::read::<Decision>(
@@ -989,6 +1095,12 @@ fn status(root: &Path, include_diff: bool) -> Result<bool> {
                     detail["key"] = serde_json::Value::String(key);
                     detail["proposal"] = serde_json::to_value(proposal)?;
                 }
+            }
+        }
+        if task.solution.as_ref().is_some_and(|s| s.mission.is_some()) {
+            detail["mission"] = mission::status(root)?;
+            if let Some(idea) = task.solution.as_ref().and_then(|s| s.studio.as_ref()) {
+                detail["studio_idea"] = serde_json::to_value(idea)?;
             }
         }
         tasks.push(detail);
@@ -1013,6 +1125,7 @@ pub(crate) fn authorized(
 
 pub fn dispatch(args: &[OsString]) -> Result<bool> {
     match args {
+        [mode,repo,id,template] if mode=="studio-plan"=>studio::prepare(Path::new(repo),id.to_str().ok_or("invalid idea ID")?,Path::new(template)),
         [mode, repo, manifest, root, receipt, digest] if mode == "run-authorized" => {
             let bytes = fs::read(manifest)?;
             authorized(Path::new(repo),&bytes,Path::new(root),Path::new(receipt),digest)

@@ -33,7 +33,9 @@ const restartToken = process.env.FORGEGENTIC_LOCAL_RESTART_TOKEN
 delete process.env.FORGEGENTIC_LOCAL_RESTART_TOKEN
 delete process.env.FORGEGENTIC_UPDATE_TRANSACTION
 let studio
-const bridge = studioBridge({ updates, repositories: [], stateRoot, engine, localUpgrade, docker: process.env.FORGEGENTIC_STUDIO_DOCKER === '1', store: fileStudioStore(stateRoot), enableGitHubSetup: true })
+const selected = process.env.FORGEGENTIC_SELECTED_REPOSITORY
+delete process.env.FORGEGENTIC_SELECTED_REPOSITORY
+const bridge = studioBridge({ updates, repositories: selected ? [selected] : [], stateRoot, engine, localUpgrade: selected ? undefined : localUpgrade, docker: process.env.FORGEGENTIC_STUDIO_DOCKER === '1', store: fileStudioStore(stateRoot), enableGitHubSetup: !selected })
 bridge.configureServer({ middlewares: { use: (_, handler) => { studio = handler } } })
 
 const server = createServer((request, response) => {

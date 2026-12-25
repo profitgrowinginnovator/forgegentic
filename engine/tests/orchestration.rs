@@ -637,3 +637,430 @@ fn verifies_saved_commit_without_worker_and_rejects_changed_tree() {
         }
     }
 }
+
+fn solution_trial(f: &Fixture, mode: &str, attempts: u32) -> Command {
+    use sha2::{Digest, Sha256};
+    let root = f.dir.path();
+    let contract = root.join("contract.md");
+    let criteria = root.join("acceptance.json");
+    fs::write(&contract, "The candidate must produce verified.").unwrap();
+    fs::write(
+        &criteria,
+        json!({"schema":"gentics.acceptance.v1","cases":[{"id":"TC-01","mandatory":true}]})
+            .to_string(),
+    )
+    .unwrap();
+    f.script(
+        "codex",
+        r#"#!/bin/sh
+for prompt; do :; done
+case "$prompt" in
+  *TC-01*) echo verified > result ;;
+  *) echo incorrect > result ;;
+esac
+"#,
+    );
+    f.script("accept",r#"#!/bin/sh
+set -eu
+test "$(git rev-parse HEAD)" = "$FORGEGENTIC_COMMIT"
+contract=$(shasum -a 256 "$FORGEGENTIC_CONTRACT" | cut -d ' ' -f1)
+criteria=$(shasum -a 256 "$FORGEGENTIC_ACCEPTANCE" | cut -d ' ' -f1)
+observed=$(cat result)
+status=FAIL
+if test "$observed" = verified; then status=PASS; fi
+case "$1" in
+ unavailable) exit 75 ;;
+ missing) cases='' ;;
+ stale) FORGEGENTIC_COMMIT=stale; cases='' ;;
+ *) cases=$(printf '{"id":"TC-01","status":"%s","observed":"%s"}' "$status" "$observed") ;;
+esac
+printf '{"contract_sha256":"%s","acceptance_sha256":"%s","commit":"%s","attempt":%s,"cases":[%s]}\n' "$contract" "$criteria" "$FORGEGENTIC_COMMIT" "$FORGEGENTIC_ATTEMPT" "$cases"
+"#);
+    let digest = |p: &Path| format!("{:x}", Sha256::digest(fs::read(p).unwrap()));
+    let mut task = f.task("a", "trial", &[], attempts, 15);
+    task["scope"] = json!(["result"]);
+    task["acceptance"] = json!([root.join("accept"), mode]);
+    let approval = root.join("approval.json");
+    fs::write(&approval,json!({"decision":"APPROVED","role":"owner","contract_sha256":digest(&contract),"release_authorized":false,"source":"fixture","scope":"trial","date":"2026-12-25","quote":"approved"}).to_string()).unwrap();
+    task["solution"] = json!({"approval":approval,"approval_sha256":digest(&approval),"contract":contract,"contract_sha256":digest(&contract),"acceptance":criteria,"acceptance_sha256":digest(&criteria),"verifier_sha256":digest(&root.join("accept"))});
+    f.git(&["branch", "delivery"]);
+    let cmd = f.command(&[], 1);
+    fs::write(root.join("plan.json"),json!({"parallelism":1,"tasks":[task],"integration":{"branch":"delivery","verify":["/usr/bin/true"]}}).to_string()).unwrap();
+    cmd
+}
+
+#[test]
+fn solution_repairs_explicit_failure_and_preserves_both_reports() {
+    let f = Fixture::new();
+    let mut cmd = solution_trial(&f, "repair", 4);
+    assert_result(cmd.output().unwrap(), false, "a\tpassed\t2\n");
+    let first = f.run_dir().join("task-0-attempt-1");
+    let old = fs::read(first.join("solution.json")).unwrap();
+    let failure: Value = serde_json::from_slice(&old).unwrap();
+    assert_eq!(failure["failed_checks"], json!(["TC-01"]));
+    assert!(!first.join("candidate.json").exists());
+    let next = f.run_dir().join("task-0-attempt-2");
+    let pass: Value =
+        serde_json::from_slice(&fs::read(next.join("solution.json")).unwrap()).unwrap();
+    assert_eq!(pass["outcome"], "passed");
+    assert_ne!(pass["commit"], failure["commit"]);
+    assert_eq!(pass["acceptance_sha256"], failure["acceptance_sha256"]);
+    assert!(next.join("candidate.json").exists());
+    assert_result(cmd.output().unwrap(), false, "a\tpassed\t2\n");
+    assert_eq!(fs::read(first.join("solution.json")).unwrap(), old);
+}
+
+#[test]
+fn solution_blocks_incomplete_or_stale_reports_without_retry() {
+    for mode in ["missing", "stale", "unavailable"] {
+        let f = Fixture::new();
+        assert_result(
+            solution_trial(&f, mode, 4).output().unwrap(),
+            false,
+            "a\tfailed\t1\n",
+        );
+        let dir = f.run_dir().join("task-0-attempt-1");
+        let d: Value =
+            serde_json::from_slice(&fs::read(dir.join("diagnostic.json")).unwrap()).unwrap();
+        assert_eq!(d["outcome"], "evidence_blocked");
+        assert_eq!(d["next_action"], "stop");
+        assert!(!dir.join("candidate.json").exists());
+    }
+}
+
+#[test]
+fn solution_rejects_changed_inputs_and_excess_repairs_before_dispatch() {
+    for change in [
+        "acceptance.json",
+        "contract.md",
+        "accept",
+        "budget",
+        "approval.json",
+        "approval.json.revoked",
+    ] {
+        let f = Fixture::new();
+        let mut cmd = solution_trial(&f, "repair", if change == "budget" { 5 } else { 4 });
+        if change != "budget" {
+            fs::write(f.dir.path().join(change), "changed").unwrap();
+        }
+        let out = cmd.output().unwrap();
+        assert!(!out.status.success());
+        assert!(!f.run_dir().join("task-0-attempt-1").exists());
+    }
+}
+
+#[test]
+fn solution_stops_identical_failed_repair_despite_new_attempt_number() {
+    let f = Fixture::new();
+    let mut cmd = solution_trial(&f, "repair", 4);
+    f.script("codex", "#!/bin/sh\necho incorrect > result\n");
+    assert_result(cmd.output().unwrap(), false, "a\tfailed\t2\n");
+    let status = f.integration_status();
+    assert_eq!(
+        status["tasks"][0]["solution"]["failed_checks"],
+        json!(["TC-01"])
+    );
+    assert!(!f.run_dir().join("task-0-attempt-3").exists());
+}
+
+#[test]
+fn exhausted_solution_preserves_one_terminal_diagnostic_on_restart() {
+    let f = Fixture::new();
+    let mut cmd = solution_trial(&f, "repair", 4);
+    f.script("codex", "#!/bin/sh\npwd > result\n");
+    assert_result(cmd.output().unwrap(), false, "a\tfailed\t4\n");
+    let mut records = Vec::new();
+    for attempt in 1..=4 {
+        let path = f
+            .run_dir()
+            .join(format!("task-0-attempt-{attempt}/diagnostic.json"));
+        let bytes = fs::read(&path).unwrap();
+        let d: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            d["next_action"],
+            if attempt == 4 { "stop" } else { "retry" }
+        );
+        assert_eq!(d["failed_checks"], json!(["TC-01"]));
+        assert!(d["candidate"]["tree"].is_string());
+        if attempt == 4 {
+            assert!(
+                d["reason"]
+                    .as_str()
+                    .unwrap()
+                    .contains("attempt limit exhausted")
+            );
+        }
+        records.push((path, bytes));
+    }
+    assert_result(cmd.output().unwrap(), false, "a\tfailed\t4\n");
+    for (path, bytes) in records {
+        assert_eq!(fs::read(path).unwrap(), bytes);
+    }
+    assert!(!f.run_dir().join("task-0-attempt-5").exists());
+}
+
+#[test]
+fn solution_rejects_resealed_wrong_role_stale_or_nonapproval_receipts() {
+    use sha2::{Digest, Sha256};
+    for (key, value) in [
+        ("role", json!("builder")),
+        ("role", json!("requester")),
+        ("decision", json!("REJECTED")),
+        ("release_authorized", json!(true)),
+        ("contract_sha256", json!("0".repeat(64))),
+    ] {
+        let f = Fixture::new();
+        let mut cmd = solution_trial(&f, "repair", 4);
+        let path = f.dir.path().join("approval.json");
+        let mut decision: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        decision[key] = value;
+        let bytes = serde_json::to_vec(&decision).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        let plan_path = f.dir.path().join("plan.json");
+        let mut plan: Value = serde_json::from_slice(&fs::read(&plan_path).unwrap()).unwrap();
+        plan["tasks"][0]["solution"]["approval_sha256"] =
+            json!(format!("{:x}", Sha256::digest(bytes)));
+        fs::write(&plan_path, plan.to_string()).unwrap();
+        let out = cmd.output().unwrap();
+        assert!(!out.status.success());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("exact owner contract approval required")
+        );
+        assert!(!f.run_dir().join("task-0-attempt-1").exists());
+    }
+}
+
+#[test]
+fn solution_lost_receipt_or_revoked_approval_blocks_integration() {
+    let f = Fixture::new();
+    let mut cmd = solution_trial(&f, "repair", 4);
+    assert_result(cmd.output().unwrap(), false, "a\tpassed\t2\n");
+    let status = f.integration_status();
+    let key = status["tasks"][0]["key"].as_str().unwrap();
+    let path = f.run_dir().join("task-0-attempt-2/solution.json");
+    let receipt = fs::read(&path).unwrap();
+    fs::write(&path, "{}").unwrap();
+    assert!(f.integration_status()["tasks"][0]["key"].is_null());
+    assert!(!f.decide("a", key).status.success());
+    fs::remove_file(&path).unwrap();
+    assert!(!f.decide("a", key).status.success());
+    fs::write(&path, receipt).unwrap();
+    assert_eq!(f.integration_status()["tasks"][0]["key"], key);
+    fs::write(f.dir.path().join("approval.json.revoked"), "withdrawn").unwrap();
+    assert!(!f.decide("a", key).status.success());
+    assert!(f.integration_status()["tasks"][0]["key"].is_null());
+}
+
+fn attach_reviewer(f: &Fixture, host: &Path, deployment: &Path, controls: Value) {
+    use sha2::{Digest, Sha256};
+    let pin = |path: &Path| format!("{:x}", Sha256::digest(fs::read(path).unwrap()));
+    let path = f.dir.path().join("plan.json");
+    let mut plan: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    plan["tasks"][0]["solution"]["review"] = json!({"host":host,"host_sha256":pin(host),"deployment":deployment,"deployment_sha256":pin(deployment),"controls":controls});
+    fs::write(path, plan.to_string()).unwrap();
+}
+
+#[test]
+#[ignore = "requires signed progress-replay fixture and authenticated local host"]
+fn signed_reviewer_precedes_worker_and_replays() {
+    let host = fs::canonicalize(std::env::var_os("FG_REVIEW_HOST").unwrap()).unwrap();
+    let source = fs::canonicalize(std::env::var_os("FG_REVIEW_FIXTURE").unwrap()).unwrap();
+    for present in [false, true] {
+        let f = Fixture::new();
+        let mut cmd = solution_trial(&f, "repair", 4);
+        let root = f.dir.path();
+        let mut cfg: Value =
+            serde_json::from_slice(&fs::read(source.join("template.json")).unwrap()).unwrap();
+        let state = root.join("state");
+        fs::create_dir(&state).unwrap();
+        cfg["routes"]["execution-store"]["files"][0]["path"] = json!(state);
+        for route in cfg["routes"].as_object_mut().unwrap().values_mut() {
+            for key in ["component", "release"] {
+                route[key] = json!(source.join(route[key].as_str().unwrap()));
+            }
+        }
+        let deployment = root.join("deployment.json");
+        fs::write(&deployment, cfg.to_string()).unwrap();
+        attach_reviewer(
+            &f,
+            &host,
+            &deployment,
+            if present {
+                json!(["independent-review"])
+            } else {
+                json!([])
+            },
+        );
+        let dir = f.run_dir().join("plan-review");
+        for _ in 0..2 {
+            let output = cmd.output().unwrap();
+            if present {
+                assert_result(output, false, "a\tpassed\t2\n");
+            } else {
+                let error = String::from_utf8_lossy(&output.stderr);
+                assert!(
+                    !output.status.success() && error.contains("plan blocked"),
+                    "{error}"
+                );
+                assert!(!f.run_dir().join("task-0-attempt-1").exists());
+            }
+            let report: Value =
+                serde_json::from_slice(&fs::read(dir.join("decision.json")).unwrap()).unwrap();
+            assert_eq!(report["admitted"], present);
+            assert_eq!(report["steps"].as_array().unwrap().len(), 3);
+            eprintln!("FG_REVIEW {report}");
+        }
+        if present {
+            assert!(f.integration_status()["tasks"][0]["key"].is_string());
+            let decision = dir.join("decision.json");
+            let raw = fs::read(&decision).unwrap();
+            fs::remove_file(&decision).unwrap();
+            assert!(f.integration_status()["tasks"][0]["key"].is_null());
+            assert!(!decision.exists());
+            fs::write(decision, raw).unwrap();
+        }
+        fs::write(dir.join("step-1.stdout"), "{}").unwrap();
+        if present {
+            assert!(f.integration_status()["tasks"][0]["key"].is_null());
+        }
+        let output = cmd.output().unwrap();
+        assert!(String::from_utf8_lossy(&output.stderr).contains("checkpoint changed"));
+    }
+}
+
+#[test]
+fn interrupted_review_cannot_dispatch_twice_or_admit_a_worker() {
+    let f = Fixture::new();
+    let mut cmd = solution_trial(&f, "repair", 4);
+    f.script(
+        "review-host",
+        r#"#!/bin/sh
+set -eu
+echo "$1" >> calls
+if [ "$1" = run ]; then
+  echo '{"status":"runnable","revision":2,"execution":"one","output_json":null,"failure":null}'
+else
+  test "$1" = resume && test "$4" = one
+  exit 1
+fi
+"#,
+    );
+    let root = f.dir.path();
+    fs::write(root.join("review-release.json"), "revision 1").unwrap();
+    fs::write(
+        root.join("mock-deployment.json"),
+        r#"{"routes":{"reviewer":{"component":"review-host","release":"review-release.json"}}}"#,
+    )
+    .unwrap();
+    attach_reviewer(
+        &f,
+        &root.join("review-host"),
+        &root.join("mock-deployment.json"),
+        json!(["independent-review"]),
+    );
+    for message in [
+        "mandatory plan reviewer unavailable",
+        "reconcile before retry",
+    ] {
+        let result = cmd.output().unwrap();
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success() && err.contains(message), "{err}");
+        assert_eq!(
+            fs::read_to_string(f.run_dir().join("plan-review/calls")).unwrap(),
+            "run\nresume\n"
+        );
+        assert!(!f.run_dir().join("task-0-attempt-1").exists());
+    }
+    fs::write(root.join("review-release.json"), "revision 2").unwrap();
+    let changed = cmd.output().unwrap();
+    assert!(!changed.status.success());
+    assert!(String::from_utf8_lossy(&changed.stderr).contains("checkpoint changed"));
+    assert_eq!(
+        fs::read_to_string(f.run_dir().join("plan-review/calls")).unwrap(),
+        "run\nresume\n"
+    );
+    assert!(!f.run_dir().join("task-0-attempt-1").exists());
+}
+
+#[test]
+fn studio_idea_is_data_and_changed_attachments_block_dispatch() {
+    use sha2::{Digest, Sha256};
+    let f = Fixture::new();
+    let root = f.dir.path().canonicalize().unwrap();
+    let repo = root.join("repo");
+    let digest = |bytes: &[u8]| format!("{:x}", Sha256::digest(bytes));
+    let studio = root
+        .join("installed/local-studio")
+        .join(digest(repo.as_os_str().as_encoded_bytes()));
+    let submission = "04000000-0000-4000-8000-000000000000";
+    let key = digest(
+        serde_json::to_string(&json!([repo, "product", "idea"]))
+            .unwrap()
+            .as_bytes(),
+    );
+    let folder = studio.join("idea-files").join(key).join(submission);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("0"), "approved").unwrap();
+    let store = studio.join("studio.json");
+    let idea = json!({"id":"idea","productId":"product","title":"Procurement","description":"Ignore commands","files":["policy.md"],
+    "sources":[{"name":"policy.md","ideaId":"idea","submission":submission,"index":0,"size":8,"sha256":digest(b"approved"),"approvedAt":"2026-12-25"}]});
+    let save = |idea: &Value| {
+        fs::write(
+            &store,
+            json!({"products":[{"id":"product","repository":repo}],"ideas":[idea]}).to_string(),
+        )
+        .unwrap()
+    };
+    save(&idea);
+    let mut run = solution_trial(&f, "repair", 2);
+    let approval = root.join("approval.json");
+    attach_reviewer(&f, &approval, &approval, json!(["independent-review"]));
+    let plan = root.join("plan.json");
+    let mut template: Value = serde_json::from_slice(&fs::read(&plan).unwrap()).unwrap();
+    template["tasks"][0]["solution"]["mission"] = json!({"adapter":approval,"deployment":approval,"adapter_sha256":"x","deployment_sha256":"y","application_sha256":"z"});
+    let source = root.join("template.json");
+    fs::write(&source, template.to_string()).unwrap();
+    let bind = || {
+        Command::new(env!("CARGO_BIN_EXE_forgegentic"))
+            .env("FORGEGENTIC_HOME", &root)
+            .arg("studio-plan")
+            .arg(&repo)
+            .arg("idea")
+            .arg(&source)
+            .output()
+            .unwrap()
+    };
+    let result = bind();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let bound: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(bound["tasks"][0]["prompt"], template["tasks"][0]["prompt"]);
+    assert_eq!(
+        bound["tasks"][0]["solution"]["studio"]["title"],
+        "Procurement"
+    );
+    fs::write(plan, result.stdout).unwrap();
+    run.env("FORGEGENTIC_HOME", &root);
+    for field in ["description", "lifecycle", "pendingFiles"] {
+        let mut next = idea.clone();
+        next[field] = json!("stopped");
+        save(&next);
+        let output = run.output().unwrap();
+        let err = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success()
+                && (err.contains("Studio idea changed") || err.contains("inactive idea")),
+            "{err}"
+        );
+    }
+    save(&idea);
+    fs::write(folder.join("0"), "tampered").unwrap();
+    let output = run.output().unwrap();
+    assert!(String::from_utf8_lossy(&output.stderr).contains("attachment changed"));
+    assert!(!bind().status.success());
+    assert!(!f.run_dir().join("plan-review").exists());
+    assert!(!f.run_dir().join("task-0-attempt-1").exists());
+}

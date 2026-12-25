@@ -1,6 +1,6 @@
 mod cloud;
 mod github_workspace;
-mod installed;
+pub(crate) mod installed;
 mod local_release;
 #[cfg(unix)]
 mod planning;
@@ -215,13 +215,9 @@ fn run(cli: Cli) -> Result<()> {
         Action::Trace(command) => return command.run(),
         Action::Spec(command) => return command.run(),
         Action::Mandate(command) => return command.run(),
-        Action::Studio { port } => return installed::run(*port),
+        Action::Studio { port } => return installed::run(*port, None),
         Action::Dev { port, workspace } if has_installed_studio() => {
-            ensure!(
-                workspace.is_none(),
-                "Add local workspaces through Studio. The --workspace option is for source development."
-            );
-            return installed::run(*port);
+            return installed::run(*port, workspace.as_deref());
         }
         _ => {}
     }

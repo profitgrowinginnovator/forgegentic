@@ -15,34 +15,48 @@ import { fileStudioStore } from './product-store.mjs'
 import { studioBridge } from './studio-bridge.mjs'
 import { approveFiles, reassessment, saveFiles, discoveryFiles, validateSubmission } from './studio-files.mjs'
 
-// One regular Unix file, with a fixed timestamp and no optional ZIP fields.
+import { unpack } from './studio-archive.mjs'
+
+// Regular Unix files, with a fixed timestamp and no optional ZIP fields.
 function zipFixture(filename, text, deflate = false) {
-  const name = Buffer.from(filename)
-  const data = Buffer.from(text)
-  const payload = deflate ? deflateRawSync(data) : data
-  const local = Buffer.alloc(30)
-  local.writeUInt32LE(0x04034b50)
-  local.writeUInt16LE(20, 4)
-  local.writeUInt16LE(deflate ? 8 : 0, 8)
-  local.writeUInt16LE(33, 12) // 1980-01-01
-  local.writeUInt32LE(crc32(data), 14)
-  local.writeUInt32LE(payload.length, 18)
-  local.writeUInt32LE(data.length, 22)
-  local.writeUInt16LE(name.length, 26)
+  return archiveFixture([[filename, text]], deflate)
+}
 
-  const central = Buffer.alloc(46)
-  central.writeUInt32LE(0x02014b50)
-  central.writeUInt16LE(0x0314, 4)
-  local.copy(central, 6, 4)
-  central.writeUInt16LE(0o100644, 40)
+function archiveFixture(entries, deflate = false) {
+  const locals = [], directory = []
+  let offset = 0
+  for (const [filename, text] of entries) {
+    const name = Buffer.from(filename)
+    const data = Buffer.from(text)
+    const payload = deflate ? deflateRawSync(data) : data
+    const local = Buffer.alloc(30)
+    local.writeUInt32LE(0x04034b50)
+    local.writeUInt16LE(20, 4)
+    local.writeUInt16LE(deflate ? 8 : 0, 8)
+    local.writeUInt16LE(33, 12) // 1980-01-01
+    local.writeUInt32LE(crc32(data), 14)
+    local.writeUInt32LE(payload.length, 18)
+    local.writeUInt32LE(data.length, 22)
+    local.writeUInt16LE(name.length, 26)
 
+    const central = Buffer.alloc(46)
+    central.writeUInt32LE(0x02014b50)
+    central.writeUInt16LE(0x0314, 4)
+    local.copy(central, 6, 4)
+    central.writeUInt16LE(0o100644, 40)
+
+    central.writeUInt32LE(offset, 42)
+    locals.push(local, name, payload)
+    directory.push(central, name)
+    offset += local.length + name.length + payload.length
+  }
   const end = Buffer.alloc(22)
   end.writeUInt32LE(0x06054b50)
-  end.writeUInt16LE(1, 8)
-  end.writeUInt16LE(1, 10)
-  end.writeUInt32LE(central.length + name.length, 12)
-  end.writeUInt32LE(local.length + name.length + payload.length, 16)
-  return Buffer.concat([local, name, payload, central, name, end])
+  end.writeUInt16LE(entries.length, 8)
+  end.writeUInt16LE(entries.length, 10)
+  end.writeUInt32LE(Buffer.concat(directory).length, 12)
+  end.writeUInt32LE(offset, 16)
+  return Buffer.concat([...locals, ...directory, end])
 }
 
 test('local file permissions and invalid inputs', async () => {
@@ -282,4 +296,21 @@ test('web sources survive approval, replacement and ZIP extraction as data', asy
     for (const bad of [upload('app.js.exe', 'invalid'), upload('nested.zip', zipFixture('app.js', zipFixture('x.md', 'nested')))])
       await expect(saveFiles(root, idea, product, [bad])).rejects.toThrow(/unsupported/)
   } finally { await rm(root, { recursive: true }) }
+})
+
+test('manifest binds every document, including inert evidence helper bytes', () => {
+  const entries = [['IDEA.md', 'Idea'], ['validate_evidence.py', 'inert']]
+  const files = entries.map(([path, text]) => ({
+    path, bytes: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex'),
+  }))
+  const bundle = (list, version = '1.0') => archiveFixture([
+    ...entries, ['attachment-manifest.json', JSON.stringify({ version, files: list })],
+  ], true)
+  expect(unpack(bundle(files)).map(doc => doc.name)).toEqual([...entries.map(([name]) => name), 'attachment-manifest.json'])
+  expect(() => unpack(archiveFixture(entries))).toThrow(/unsupported/)
+  expect(() => unpack(bundle(files, '2.0'))).toThrow(/manifest/)
+  for (const invalid of [files.slice(1), [...files, files[0]], [files[0], files[0]],
+    ...[{ bytes: 0 }, { sha256: '0'.repeat(64) }, { path: '../IDEA.md' }]
+      .map(change => [{ ...files[0], ...change }, files[1]])])
+    expect(() => unpack(bundle(invalid))).toThrow(/manifest/)
 })

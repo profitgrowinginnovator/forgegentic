@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { inflateRawSync, crc32 } from 'node:zlib'
 
 export function limit(key, fallback) {
@@ -51,7 +52,7 @@ export function unpack(bytes) {
     const data = method ? inflateRawSync(input,{maxOutputLength: Math.max(1,size)}) : input
     if (data.length !== size || crc32(data) !== u32(pos+16)) throw Error(name + ': corrupt entry')
     if (!directory) {
-      if (!isSupportingDocument(name) ||
+      if ((!isSupportingDocument(name) && name !== 'validate_evidence.py') ||
           (data.toString('hex',0,4) === '504b0304' && !/\.(docx|xlsx)$/i.test(name)))
         throw Error(name + ': unsupported document or nested archive')
       docs.push({name,data})
@@ -59,5 +60,28 @@ export function unpack(bytes) {
     pos += 46+raw.length+u16(pos+30)+u16(pos+32)
   }
   if (pos !== end || !docs.length) throw Error('Empty or corrupt ZIP')
+  verifyAttachmentManifest(docs)
   return docs
+}
+
+// The manifest checks internal consistency only. Owner approval still binds
+// the entire ZIP. The optional evidence helper stays in a private numeric slot.
+function verifyAttachmentManifest(docs) {
+  const manifest = docs.find(doc => doc.name.toLowerCase() === 'attachment-manifest.json')
+  if (!manifest) {
+    if (docs.some(doc => doc.name === 'validate_evidence.py'))
+      throw Error('validate_evidence.py: unsupported without attachment manifest')
+    return
+  }
+  const { version, files } = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(manifest.data)) ?? {}
+  if (version !== '1.0' || !Array.isArray(files) || !files.length || files.length !== docs.length - 1)
+    throw Error('Invalid attachment manifest version or file count')
+  const remaining = new Map(docs.filter(doc => doc !== manifest).map(doc => [doc.name, doc.data]))
+  for (const entry of files) {
+    const data = remaining.get(entry?.path)
+    if (!data || entry.bytes !== data.length ||
+        entry.sha256 !== createHash('sha256').update(data).digest('hex'))
+      throw Error('Attachment manifest mismatch or duplicate entry')
+    remaining.delete(entry.path)
+  }
 }

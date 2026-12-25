@@ -51,12 +51,20 @@ pub(super) fn record(
         let file = dir.join(format!("acceptance.{stream}"));
         if file.try_exists()? {
             logs[stream] = json!(digest(&file)?);
-            if stream == "stdout" && outcome == "acceptance_failed" {
+            if task.solution.is_none() && stream == "stdout" && outcome == "acceptance_failed" {
                 let mut data = Vec::new();
                 File::open(file)?.take(1024 * 1024).read_to_end(&mut data)?;
                 ids = checks(&data);
             }
         }
+    }
+    let gate = if task.solution.is_some() {
+        integration::read::<Value>(&dir.join("solution.json"))?
+    } else {
+        None
+    };
+    if let Some(ref receipt) = gate {
+        ids = serde_json::from_value(receipt["failed_checks"].clone())?;
     }
     let unavailable = outcome == "acceptance_failed" && logs["stderr"].is_string() && {
         let mut tail = File::open(dir.join("acceptance.stderr"))?;
@@ -72,6 +80,7 @@ pub(super) fn record(
         _ if unavailable => "infrastructure",
         "acceptance_failed" => "verification",
         "no_changes" => "development",
+        "evidence_blocked" => "evidence",
         "policy_failed" => "policy",
         "cancelled" => "cancelled",
         _ => "infrastructure",
@@ -84,22 +93,35 @@ pub(super) fn record(
         None
     };
     let repeated = previous.is_some_and(|old| {
+        // A solution report embeds a different attempt number on every retry.
+        let same_failure = if task.solution.is_some() {
+            old["failed_checks"] == json!(ids)
+        } else {
+            old["log_sha256"] == logs
+        };
         old["outcome"] == outcome
-            && old["log_sha256"] == logs
+            && same_failure
             && old["candidate"]["tree"] == json!(snapshot)["tree"]
     });
     let retry = attempt < task.attempts
+        && (task.solution.is_none()
+            || (outcome == "acceptance_failed" && !ids.is_empty() && gate.is_some()))
         && !unavailable
         && !repeated
         && !matches!(outcome, "policy_failed" | "cancelled" | "no_changes");
     let action = if retry { "retry" } else { "stop" };
-    let reason = if unavailable {
+    let reason = if outcome == "evidence_blocked" {
+        gate.as_ref()
+            .and_then(|v| v["reason"].as_str())
+            .unwrap_or("missing evidence")
+            .to_owned()
+    } else if unavailable {
         "Docker is unavailable. Restore Docker before retrying verification.".to_owned()
     } else if outcome == "no_changes" {
         "Development returned no changes. Check the worker report for missing prerequisites."
             .to_owned()
     } else if repeated {
-        "The same candidate and verification output failed twice.".to_owned()
+        "The same candidate failed the same verification twice.".to_owned()
     } else if retry {
         format!("{outcome}: retry within approved scope")
     } else if attempt >= task.attempts && outcome != "cancelled" {
@@ -158,6 +180,7 @@ fn only_exact_check_lines() {
 fn repeated_failure_is_bounded_and_replayable() -> Result<()> {
     let root = tempfile::tempdir()?;
     let task = Task {
+        solution: None,
         id: "fix".into(),
         prompt: "repair".into(),
         scope: vec!["src/a.rs".into()],

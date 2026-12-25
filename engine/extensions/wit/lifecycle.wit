@@ -1,0 +1,7 @@
+package forgegentic:lifecycle@1.0.0;
+
+world lifecycle {
+    import fastgentic:runtime/host@0.1.0;
+    import fastgentic:definition/data@0.1.0;
+    export fastgentic:runtime/application@0.1.0;
+}

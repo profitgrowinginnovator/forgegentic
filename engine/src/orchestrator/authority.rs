@@ -178,6 +178,9 @@ impl Authority {
 
 impl Run {
     pub(super) fn check(&self, root: &Path) -> Result<()> {
+        if let Some(gate) = self.plan.tasks.first().and_then(|t| t.solution.as_ref()) {
+            gate.check(self, root)?;
+        }
         if let Some(a) = &self.authority {
             a.check(root, &self.repo, &self.plan, &self.baseline)?;
         }
