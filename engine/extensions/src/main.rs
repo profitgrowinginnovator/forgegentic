@@ -57,6 +57,24 @@ impl Guest for Component {
         if !cfg!(feature = "progress") && checkpoint.is_some() {
             return failure(ErrorCode::InvalidInput);
         }
+        #[cfg(feature = "document")]
+        let input = {
+            use std::io::Read;
+            if input.len() > 65536 {
+                return failure(ErrorCode::InvalidInput);
+            }
+            let mut plan = Vec::new();
+            if std::fs::File::open("/plan/plan.json")
+                .and_then(|file| file.take(65537).read_to_end(&mut plan))
+                .is_err()
+            {
+                return StepResult::Completed(br#"{"document_error":"denied"}"#.to_vec());
+            }
+            if plan != input {
+                return StepResult::Completed(br#"{"document_error":"conflict"}"#.to_vec());
+            }
+            plan
+        };
         let Some(ids) = controls(&input) else {
             return failure(ErrorCode::InvalidInput);
         };
@@ -95,6 +113,23 @@ impl Guest for Component {
             let StepResult::Completed(bytes) = result else {
                 return failure(ErrorCode::Unavailable);
             };
+            // A completed read receipt avoids treating a deterministic refusal as an
+            // unresolved external effect. Only the reviewer can issue a finding.
+            if bytes == br#"{"document_error":"denied"}"# {
+                return failure(ErrorCode::Denied);
+            }
+            if bytes == br#"{"document_error":"conflict"}"# {
+                return failure(ErrorCode::Conflict);
+            }
+            #[cfg(feature = "probe-reviewer")]
+            if let Ok(data) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                for key in ["write", "outside", "connect"] {
+                    let Some(value) = data[key].as_bool() else {
+                        return failure(ErrorCode::InvalidInput);
+                    };
+                    output[key] = json!(value);
+                }
+            }
             if serde_json::from_slice::<serde_json::Value>(&bytes)
                 .ok()
                 .as_ref()
@@ -127,6 +162,19 @@ impl Guest for Component {
             }
         } else if cfg!(feature = "collector") {
             output["bytes"] = json!(input.len());
+        }
+        #[cfg(feature = "isolation-probe")]
+        {
+            let Some(port) = std::fs::read_to_string("/plan/test-port")
+                .ok()
+                .and_then(|s| s.parse::<u16>().ok())
+            else {
+                return failure(ErrorCode::InvalidInput);
+            };
+            output["write"] = json!(std::fs::write("/plan/test-write", b"probe").is_ok());
+            output["outside"] = json!(std::fs::read("/outside/test-read").is_ok());
+            output["connect"] =
+                json!(std::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).is_ok());
         }
         StepResult::Completed(output.to_string().into_bytes())
     }

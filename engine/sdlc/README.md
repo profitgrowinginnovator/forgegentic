@@ -41,3 +41,9 @@ forgegentic integration-status-summary "$RUN"
 The plan binds a single active idea in the selected workspace. Its title, description and attachment metadata are presented to the worker as JSON. The engine checks original uploaded bytes and extracted files at each authority check. Approved document contents must be made available through the operator-selected input set if needed. Do not add upload directories to the worker's writable scope. Unrelated ideas can change independently. A changed idea or attachment requires a newly reviewed plan. The operator supplies the approved solution contract separately. A Studio submission cannot approve the contract or authorize publication.
 
 After the independently authenticated decision, run forgegentic advance "$RUN". The status command exposes the linked Studio idea, the current task, the host receipt and the next action. The worker and reviewer remain subject to the existing integration gates.
+
+## Correct a rejected plan
+
+For an unbuilt local mission whose mandatory reviewer requested independent review, run `forgegentic revise-plan ORIGINAL_RUN > revised.json`. Review the diff. Run `forgegentic run REPO revised.json NEW_RUN` with the original repository and a fresh run directory. Keep the original journal accessible. Its decision, step outputs, signed reviewer deployment, contract, verifier and baseline must remain unchanged. A withdrawn original or stale link blocks the revision.
+
+The command derives the control addition from the retained recommendation and records its decision digest. The resulting plan gets a new subject and a new Fastgentic human task. The old approval covers the contract only. A completed reviewer finding cannot stand in for a human decision. Do not edit the journal, reuse the old approval event or invoke the synthetic test driver to approve a real plan.

@@ -6,6 +6,9 @@ publish = false
 
 [features]
 reviewer = []
+document = ["checker"]
+probe-reviewer = ["reviewer"]
+isolation-probe = ["document"]
 progress = ["reviewer"]
 guidance = ["reviewer"]
 checker = []

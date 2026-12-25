@@ -1125,6 +1125,7 @@ pub(crate) fn authorized(
 
 pub fn dispatch(args: &[OsString]) -> Result<bool> {
     match args {
+        [mode,root] if mode=="revise-plan"=>review::propose(Path::new(root)),
         [mode,repo,id,template] if mode=="studio-plan"=>studio::prepare(Path::new(repo),id.to_str().ok_or("invalid idea ID")?,Path::new(template)),
         [mode, repo, manifest, root, receipt, digest] if mode == "run-authorized" => {
             let bytes = fs::read(manifest)?;
@@ -1156,6 +1157,6 @@ pub fn dispatch(args: &[OsString]) -> Result<bool> {
             let run = load_run(root)?;
             orchestrate(run.authority, &run.repo, run.plan, root)
         }
-        _ => Err("usage: forgegentic run-status|run-cancel|run-pause|run-resume <run-directory> | run-authorized <repo> <native-plan.json> <run-directory> <receipt.json> <approved-sha256> | run <git-repo> <plan.json> <run-directory> | integration-status|integration-status-summary|integration-decision|advance <run-directory> | draft-pr-plan <run-directory> <task> | draft-pr <run-directory> <task> <approval-key>".into()),
+        _ => Err("usage: forgegentic revise-plan <rejected-run> | run-status|run-cancel|run-pause|run-resume <run-directory> | run-authorized <repo> <native-plan.json> <run-directory> <receipt.json> <approved-sha256> | run <git-repo> <plan.json> <run-directory> | integration-status|integration-status-summary|integration-decision|advance <run-directory> | draft-pr-plan <run-directory> <task> | draft-pr <run-directory> <task> <approval-key>".into()),
     }
 }

@@ -20,7 +20,7 @@ struct DefaultBranch {
     name: String,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct PullRequest {
     url: String,
@@ -158,6 +158,9 @@ pub(super) fn dispatch(root: &Path, task_id: &str, expected_key: Option<&str>) -
     {
         return Err("draft pull requests require a single-task integration run".into());
     }
+    if run.plan.tasks[0].solution.is_some() {
+        return Err("local solution trials do not authorize GitHub publication".into());
+    }
     let state = &Store(root.join("run.sqlite")).states()?[0];
     if state.status != "passed" {
         return Err("draft pull requests require a passing, frozen candidate".into());
@@ -234,14 +237,37 @@ pub(super) fn dispatch(root: &Path, task_id: &str, expected_key: Option<&str>) -
     if key != expected_key {
         return Err("stale draft pull request approval".into());
     }
-    integration::save(&dir.join(format!("approved-{key}.json")), &proposal)?;
+    // A remote operation may succeed even if the CLI times out. Keep its
+    // intent under the run lock until we can reconcile by observation.
+    let receipt = dir.join("pull-request.json");
+    let prior = integration::read::<PullRequest>(&receipt)?;
+    let push = dir.join("push-intent.json");
+    let create = dir.join("create-intent.json");
+    let pushed = integration::read::<String>(&push)?;
+    let created = integration::read::<String>(&create)?;
+    if [pushed.as_ref(), created.as_ref()]
+        .into_iter()
+        .flatten()
+        .any(|saved| saved != &key)
+    {
+        return Err("draft intent belongs to another proposal; reconcile first".into());
+    }
+    let approval = dir.join(format!("approved-{key}.json"));
+    let legacy = approval.try_exists()? && pushed.is_none() && created.is_none();
+    if !approval.try_exists()? {
+        integration::save(&approval, &proposal)?;
+    }
     match remote_ref(&mirror, &url, &head_ref, &dir)? {
         Some(oid) if oid != candidate.snapshot.commit => {
             return Err("draft branch already points to a different commit".into());
         }
         Some(_) => {}
+        None if prior.is_some() || legacy || pushed.is_some() || created.is_some() => {
+            return Err("draft branch missing after approval; reconcile before retry".into());
+        }
         None => {
             integration::verify_candidate(&attempt, &candidate, &run.plan.tasks[0].scope)?;
+            integration::save(&push, &key)?;
             execute(
                 remote_git(&mirror).args([
                     // Buffer screenshot-heavy drafts to avoid chunked HTTP uploads.
@@ -265,7 +291,13 @@ pub(super) fn dispatch(root: &Path, task_id: &str, expected_key: Option<&str>) -
     {
         return Err("GitHub did not retain the approved draft commit".into());
     }
-    if existing_pr(&proposal, &dir)?.is_none() {
+    let pr = if let Some(found) = existing_pr(&proposal, &dir)? {
+        found
+    } else {
+        if prior.is_some() || created.is_some() || legacy {
+            return Err("draft PR not visible; reconcile before retry".into());
+        }
+        integration::save(&create, &key)?;
         let body = format!(
             "Accepted candidate: `{}`\n\nBase: `{}`\n\nAcceptance evidence SHA-256: `{}`",
             candidate.snapshot.commit, candidate.snapshot.base, candidate.acceptance
@@ -289,9 +321,15 @@ pub(super) fn dispatch(root: &Path, task_id: &str, expected_key: Option<&str>) -
             &dir,
             "create-pr",
         )?;
+        existing_pr(&proposal, &dir)?.ok_or("GitHub did not return the draft pull request")?
+    };
+    match prior {
+        Some(saved) if saved != pr => {
+            return Err("draft PR receipt changed; reconcile before retry".into());
+        }
+        Some(_) => (),
+        None => integration::save(&receipt, &pr)?,
     }
-    let pr = existing_pr(&proposal, &dir)?.ok_or("GitHub did not return the draft pull request")?;
-    integration::save(&dir.join("pull-request.json"), &pr)?;
     println!("{}", serde_json::to_string(&pr)?);
     Ok(true)
 }

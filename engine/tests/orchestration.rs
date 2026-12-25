@@ -797,6 +797,26 @@ fn exhausted_solution_preserves_one_terminal_diagnostic_on_restart() {
         assert_eq!(fs::read(path).unwrap(), bytes);
     }
     assert!(!f.run_dir().join("task-0-attempt-5").exists());
+    let events = coordinator_events(&f);
+    assert_eq!(events.len(), 9);
+    for (i, pair) in events[..8].chunks_exact(2).enumerate() {
+        assert_eq!(pair[0]["kind"], "dispatch");
+        assert_eq!(pair[0]["attempt"], i + 1);
+        assert_eq!(pair[1]["kind"], "terminal");
+        assert_eq!(pair[1]["attempt"], i + 1);
+        assert_eq!(pair[1]["outcome"], "acceptance_failed");
+    }
+    assert_eq!(
+        events[8],
+        json!({"identity":"failed/0","kind":"task","attempt":4,"outcome":"failed"})
+    );
+    println!("exhaustion journal {}", json!(events));
+    let brief: Value = serde_json::from_slice(
+        &fs::read(f.run_dir().join("task-0-attempt-4/diagnostic.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(brief["acceptance"].is_array() && brief["verifier_sha256"].is_string());
+    println!("terminal diagnostic {brief}");
 }
 
 #[test]
@@ -1062,5 +1082,218 @@ fn studio_idea_is_data_and_changed_attachments_block_dispatch() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("attachment changed"));
     assert!(!bind().status.success());
     assert!(!f.run_dir().join("plan-review").exists());
+    assert!(!f.run_dir().join("task-0-attempt-1").exists());
+}
+
+#[test]
+fn draft_solution_stays_local_even_after_acceptance() {
+    let f = Fixture::new();
+    assert_result(
+        solution_trial(&f, "repair", 4).output().unwrap(),
+        false,
+        "a\tpassed\t2\n",
+    );
+    for mode in ["draft-pr-plan", "draft-pr"] {
+        let mut cmd = f.cli(mode);
+        cmd.arg("a");
+        if mode == "draft-pr" {
+            cmd.arg("stale");
+        }
+        let result = cmd.output().unwrap();
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("local solution trials"));
+    }
+    assert!(!f.run_dir().join("draft-pr").exists());
+}
+
+#[test]
+fn draft_reconciles_ambiguous_push_and_create_without_duplicate_effects() {
+    let f = Fixture::new();
+    let root = f.dir.path();
+    let mut task = f.task("a", "normal", &[], 1, 10);
+    task["scope"] = json!(["result"]);
+    assert_result(
+        f.integration_command(&[task], "accept").output().unwrap(),
+        false,
+        "a\tpassed\t1\n",
+    );
+    f.git(&[
+        "config",
+        "remote.origin.url",
+        "https://github.com/fixture/local.git",
+    ]);
+    let snapshot = &f.integration_status()["tasks"][0]["candidate"]["snapshot"];
+    fs::write(root.join("base"), snapshot["base"].as_str().unwrap()).unwrap();
+    fs::write(root.join("commit"), snapshot["commit"].as_str().unwrap()).unwrap();
+    f.script(
+        "git",
+        r#"#!/bin/sh
+set -eu
+d=$(dirname "$0")
+for last; do :; done
+case " $* " in
+ *" ls-remote "*)
+   case "$last" in
+    refs/heads/main) printf '%s\t%s\n' "$(cat "$d/base")" "$last" ;;
+    *) if test -f "$d/branch"; then printf '%s\t%s\n' "$(cat "$d/commit")" "$last"; fi ;;
+   esac ;;
+ *" push "*) echo push >> "$d/effects"; exit 75 ;;
+ *https://*) exit 99 ;;
+ *) exec /usr/bin/git "$@" ;;
+esac
+"#,
+    );
+    f.script(
+        "gh",
+        r#"#!/bin/sh
+set -eu
+d=$(dirname "$0")
+case "$1 $2" in
+ "repo view") echo '{"nameWithOwner":"fixture/local","defaultBranchRef":{"name":"main"}}' ;;
+ "pr create") echo create >> "$d/effects"; exit 75 ;;
+ "pr list") if test -f "$d/list"; then cat "$d/list"; else echo '[]'; fi ;;
+ *) exit 99 ;;
+esac
+"#,
+    );
+    let plan = f.cli("draft-pr-plan").arg("a").output().unwrap();
+    assert!(
+        plan.status.success(),
+        "{}",
+        String::from_utf8_lossy(&plan.stderr)
+    );
+    let plan: Value = serde_json::from_slice(&plan.stdout).unwrap();
+    let key = plan["key"].as_str().unwrap();
+    let send = || f.cli("draft-pr").args(["a", key]).output().unwrap();
+    let effects = || fs::read_to_string(root.join("effects")).unwrap();
+    for _ in 0..2 {
+        assert!(!send().status.success());
+    }
+    assert_eq!(effects(), "push\n");
+    fs::write(root.join("branch"), "").unwrap();
+    for _ in 0..2 {
+        assert!(!send().status.success());
+    }
+    assert_eq!(effects(), "push\ncreate\n");
+    let show = |id: u32| {
+        fs::write(root.join("list"),json!([{
+        "url":format!("https://github.com/fixture/local/pull/{id}"),
+        "headRefOid":snapshot["commit"],"isDraft":true,"headRepositoryOwner":{"login":"fixture"}
+    }]).to_string()).unwrap()
+    };
+    show(7);
+    let first = send();
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let saved = f.run_dir().join("draft-pr/pull-request.json");
+    let original = fs::read(&saved).unwrap();
+    assert_eq!(first.stdout, send().stdout);
+    show(8);
+    assert!(!send().status.success());
+    fs::write(root.join("list"), "[]").unwrap();
+    assert!(!send().status.success());
+    assert_eq!(original, fs::read(saved).unwrap());
+    assert_eq!(effects(), "push\ncreate\n");
+}
+
+fn coordinator_events(f: &Fixture) -> Vec<Value> {
+    let result = Command::new("sqlite3")
+        .args(["-readonly", "-json"])
+        .arg(f.run_dir().join("run.sqlite"))
+        .arg("SELECT identity,kind,attempt,outcome FROM run_events ORDER BY seq")
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    serde_json::from_slice(&result.stdout).unwrap()
+}
+
+#[test]
+fn solution_budget_stop_survives_reopen_without_worker() {
+    let f = Fixture::new();
+    let mut cmd = solution_trial(&f, "repair", 4);
+    fs::create_dir(f.run_dir()).unwrap();
+    let deadline = f.run_dir().join("deadline.json");
+    fs::write(&deadline, "1").unwrap();
+    for _ in 0..2 {
+        assert!(!cmd.output().unwrap().status.success());
+        assert!(!f.run_dir().join("task-0-attempt-1").exists());
+        assert_eq!(
+            coordinator_events(&f),
+            vec![
+                json!({"identity":"stop","kind":"stop","attempt":null,"outcome":"budget_exhausted"})
+            ]
+        );
+        // Even a subsequently extended deadline cannot reopen a stopped run.
+        fs::write(&deadline, "4102444800").unwrap();
+    }
+    println!("budget journal {}", json!(coordinator_events(&f)));
+}
+
+#[test]
+fn correction_is_derived_from_a_verified_rejection_and_never_grants_approval() {
+    let f = Fixture::new();
+    let root = f.dir.path();
+    let mut cmd = solution_trial(&f, "repair", 4);
+    f.script("review-host",r#"#!/bin/sh
+set -eu
+pin=$(shasum -a 256 "$6" | cut -d ' ' -f1)
+printf '{"execution":"fixture","status":"completed","revision":1,"failure":null,"output_json":"{\\"control\\":\\"independent-review\\",\\"present\\":false,\\"recommendation\\":\\"add\\",\\"plan_sha256\\":\\"%s\\"}"}\n' "$pin"
+"#);
+    fs::write(root.join("release"), "fixture").unwrap();
+    let deployment = root.join("review.json");
+    fs::write(
+        &deployment,
+        r#"{"routes":{"reviewer":{"component":"review-host","release":"release"}}}"#,
+    )
+    .unwrap();
+    attach_reviewer(&f, &root.join("review-host"), &deployment, json!(["audit"]));
+    let plan_path = root.join("plan.json");
+    let mut plan: Value = serde_json::from_slice(&fs::read(&plan_path).unwrap()).unwrap();
+    plan["tasks"][0]["solution"]["mission"] = json!({"adapter":root.join("missing"),"adapter_sha256":"na","deployment":deployment,"deployment_sha256":"na","application_sha256":"na"});
+    fs::write(&plan_path, plan.to_string()).unwrap();
+    let result = cmd.output().unwrap();
+    let err = String::from_utf8_lossy(&result.stderr);
+    assert!(err.contains("plan blocked"), "{err}");
+    let propose = || f.cli("revise-plan").output().unwrap();
+    let output = propose();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, propose().stdout);
+    let revised: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        revised["tasks"][0]["solution"]["review"]["controls"],
+        json!(["audit", "independent-review"])
+    );
+    for key in ["prompt", "attempts"] {
+        let mut changed = revised.clone();
+        changed["tasks"][0][key] = if key == "prompt" {
+            json!("changed")
+        } else {
+            json!(2)
+        };
+        fs::write(&plan_path, changed.to_string()).unwrap();
+        let dir = root.join(key);
+        let result = Command::new(env!("CARGO_BIN_EXE_forgegentic"))
+            .arg("run")
+            .arg(root.join("repo"))
+            .arg(&plan_path)
+            .arg(&dir)
+            .output()
+            .unwrap();
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains("correction differs"),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert!(!dir.join("plan-review").exists());
+    }
+    fs::write(f.run_dir().join("plan-review/step-0.stdout"), "{}").unwrap();
+    assert!(!propose().status.success());
     assert!(!f.run_dir().join("task-0-attempt-1").exists());
 }

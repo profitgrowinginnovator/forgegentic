@@ -89,3 +89,9 @@ node "$HANDOFF/replay-progress.mjs" "$LIB/fastgentic-host"
 ```
 
 Each process uses its own temporary execution store. The driver reads the persisted checkpoints via read-only SQLite and checks their input digests before resuming or cancelling. This measures overlap of two host invocations and time to cancel a persisted wait, including CLI startup. It does not establish simultaneous guest CPU execution, same-store concurrency or interruption during CPU-bound work.
+
+## Document-backed review
+
+Build the reviewer with the reviewer feature and the private checker with document. Use lifecycle_registry with --only reviewer --document. Give both signed manifests fs:plan and grant the reviewer invoke:checker. Mount a dedicated, read-only plan directory at /plan on the checker route only. Keep the execution store enabled. The checker reads at most 65537 bytes from plan.json and requires byte equality with the invocation, bounded at 65536 bytes. A deterministic refusal returns an internal error receipt so the journal can close the read. The reviewer maps that receipt to denied or conflict without a finding.
+
+The isolation-probe and probe-reviewer features are disposable conformance fixtures only. They exercise a generated loopback port and two synthetic files. Never deploy these fixtures as the document reviewer.

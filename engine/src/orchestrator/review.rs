@@ -12,10 +12,85 @@ pub(super) struct Review {
     deployment: PathBuf,
     deployment_sha256: String,
     controls: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    correction: Option<Correction>,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct Correction {
+    source_run: PathBuf,
+    decision_sha256: String,
+}
+
+// Derive exactly one change from the original journal. Never dispatch the old
+// reviewer or use the parent's contract approval as a new mission decision.
+fn corrected(root: &Path) -> Result<Run> {
+    let root = root.canonicalize()?;
+    let db = root.join("run.sqlite");
+    if !db.is_file() || runtime::cancelled(&root) {
+        return Err("expected a live rejected plan journal".into());
+    }
+    let mut old = load_run(&root)?;
+    super::validate(&old.plan)?;
+    let gate = old.plan.tasks[0]
+        .solution
+        .as_ref()
+        .ok_or("missing solution")?;
+    let review = gate.review.as_ref().ok_or("missing original reviewer")?;
+    if old.authority.is_some()
+        || gate.mission.is_none()
+        || review.correction.is_some()
+        || review.controls.iter().any(|c| c == "independent-review")
+        || review.controls.len() >= 255
+        || Store(db).sql("SELECT count(*) FROM attempts")?.trim() != "0"
+    {
+        return Err(
+            "correction requires an unbuilt original plan with a mission approval gate".into(),
+        );
+    }
+    old.check(&root)?;
+    let path = root.join("plan-review/decision.json");
+    let pin = repair::digest(&path)?;
+    let report = review.drive(&old, &root, false)?;
+    if report["admitted"] != false
+        || report["finding"]["recommendation"] != "add"
+        || report.get("steps").is_none()
+        || repair::digest(&path)? != pin
+    {
+        return Err("missing verified recommendation to add independent review".into());
+    }
+    let review = old.plan.tasks[0]
+        .solution
+        .as_mut()
+        .and_then(|g| g.review.as_mut())
+        .ok_or("missing review")?;
+    review.controls.push("independent-review".into());
+    review.correction = Some(Correction {
+        source_run: root,
+        decision_sha256: pin,
+    });
+    Ok(old)
+}
+
+pub(super) fn propose(root: &Path) -> Result<bool> {
+    let revised = corrected(root)?;
+    println!("{}", serde_json::to_string_pretty(&revised.plan)?);
+    Ok(true)
 }
 
 impl Review {
     pub(super) fn validate(&self, run: &Run, root: &Path) -> Result<()> {
+        if let Some(link) = &self.correction {
+            solution::external(&link.source_run.join("run.sqlite"), &run.repo, root)?;
+            let expected = corrected(&link.source_run)?;
+            if run.repo != expected.repo
+                || run.baseline != expected.baseline
+                || run.plan != expected.plan
+            {
+                return Err("correction differs from the reviewed plan or recommendation".into());
+            }
+        }
         for (path, pin) in [
             (&self.host, &self.host_sha256),
             (&self.deployment, &self.deployment_sha256),
@@ -77,14 +152,14 @@ impl Review {
     }
 
     pub(super) fn admit(&self, run: &Run, root: &Path) -> Result<()> {
-        self.drive(run, root, true)
+        allow(&self.drive(run, root, true)?)
     }
 
     pub(super) fn verify_saved(&self, run: &Run, root: &Path) -> Result<()> {
-        self.drive(run, root, false)
+        allow(&self.drive(run, root, false)?)
     }
 
-    fn drive(&self, run: &Run, root: &Path, dispatch: bool) -> Result<()> {
+    fn drive(&self, run: &Run, root: &Path, dispatch: bool) -> Result<Value> {
         self.validate(run, root)?;
         let (subject, bytes) = self.input(run)?;
         let declared = self.controls.iter().any(|c| c == "independent-review");
@@ -106,7 +181,7 @@ impl Review {
             {
                 return Err("plan review evidence changed".into());
             }
-            return allow(old);
+            return Ok(old.clone());
         }
         let artifacts = self.artifacts(run, root)?;
         fs::create_dir_all(&dir)?;
@@ -201,7 +276,7 @@ impl Review {
             if saved_was_missing {
                 run.check(root)?;
             }
-            return allow(&report);
+            return Ok(report);
         }
         Err("mandatory plan reviewer step limit exceeded".into())
     }

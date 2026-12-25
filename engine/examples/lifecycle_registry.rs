@@ -15,6 +15,8 @@ struct Args {
     guests: PathBuf,
     #[arg(long)]
     only: Option<String>,
+    #[arg(long)]
+    document: bool,
 }
 
 fn write(path: &Path, value: &Value) -> Result<()> {
@@ -38,6 +40,10 @@ fn main() -> Result<()> {
             && !registry.exists(),
         "use a freshly initialized local hello project"
     );
+    ensure!(
+        !args.document || args.only.as_deref() == Some("reviewer"),
+        "document checker must be private to reviewer"
+    );
     let roles = ["checker", "collector", "reviewer"];
     if let Some(name) = &args.only {
         ensure!(roles.contains(&name.as_str()), "unknown role");
@@ -59,7 +65,11 @@ fn main() -> Result<()> {
         let bytes = fs::read(args.guests.join(&filename))?;
         fs::write(registry.join(&filename), &bytes)?;
         let kind = format!("forgegentic.{role}@1");
-        let permissions = if role == "reviewer" {
+        let permissions = if role == "reviewer" && args.document {
+            json!(["invoke:checker", "fs:plan"])
+        } else if role == "checker" && args.document {
+            json!(["fs:plan"])
+        } else if role == "reviewer" {
             json!(["invoke:checker"])
         } else {
             json!([])
