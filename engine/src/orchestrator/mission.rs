@@ -1,6 +1,8 @@
 //! The Fastgentic host owns the wait and event. This journal only retains
 //! receipts and verifies the pinned input before a worker can run.
 use super::*;
+
+pub(super) mod decision;
 use serde_json::{Value, json};
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -56,6 +58,15 @@ impl Mission {
         wait: &Value,
         receipt: &Value,
     ) -> Result<()> {
+        let stored = self.store_snapshot(run, root, wait)?;
+        if stored["execution"]["status"] != "completed" {
+            return Err("expected completed host record".into());
+        }
+        compare_store(input, wait, receipt, &stored, &self.application_sha256)?;
+        decision::verify_event(run, root, input, wait, &stored)
+    }
+
+    fn store_snapshot(&self, run: &Run, root: &Path, wait: &Value) -> Result<Value> {
         solution::external(&self.deployment, &run.repo, root)?;
         if repair::digest(&self.deployment)? != self.deployment_sha256 {
             return Err("mission deployment changed".into());
@@ -72,7 +83,7 @@ impl Mission {
             .ok_or("invalid mission ID")?;
         let query=format!("SELECT json_object('execution',json(record),'events',
             (SELECT json_group_array(json(body)) FROM events WHERE tenant='local' AND json_extract(body,'$.execution')='{id}'))
-            FROM executions WHERE id='{id}' AND status='Completed';");
+            FROM executions WHERE id='{id}' AND tenant='local' AND revision=json_extract(record,'$.revision') AND lower(status)=json_extract(record,'$.status');");
         let output = Command::new("/usr/bin/sqlite3")
             .env_clear()
             .args(["-batch", "-init", "/dev/null", "-readonly"])
@@ -83,7 +94,7 @@ impl Mission {
             return Err("mission evidence unavailable".into());
         }
         let stored: Value = serde_json::from_slice(&output.stdout)?;
-        compare_store(input, wait, receipt, &stored, &self.application_sha256)
+        Ok(stored)
     }
 
     pub(super) fn check(&self, run: &Run, root: &Path, dispatch: bool) -> Result<()> {
@@ -139,6 +150,13 @@ impl Mission {
         }
         self.validate(run, root)?;
         run.check(root)?;
+        if let Some(pending) = &wait {
+            let stored = self.store_snapshot(run, root, pending)?;
+            if stored["events"] == json!([]) {
+                return Err("mission awaiting independent plan approval".into());
+            }
+            decision::verify_event(run, root, &input, pending, &stored)?;
+        }
         let result = run_process_at(
             Command::new(&self.adapter)
                 .arg(&self.deployment)
@@ -244,6 +262,14 @@ pub(super) fn status(root: &Path) -> Result<Value> {
             "submitted",
             "Check the host receipt and resume with the same plan",
         ),
+        (Some(_), Some(wait), None)
+            if waiting(wait).is_ok() && dir.join("signed-decision.json").try_exists()? =>
+        {
+            decision::delivery_status(root).unwrap_or((
+                "blocked",
+                "Check the signed decision, reviewer authority and host record before continuing",
+            ))
+        }
         (Some(_), Some(wait), None) if waiting(wait).is_ok() => (
             "waiting",
             "Independent reviewer must decide the pinned plan in Fastgentic",
@@ -304,6 +330,8 @@ fn terminal_failure_supersedes_wait_without_inventing_a_decision() -> Result<()>
         &json!({"status":"waiting","execution":"sample","subscription":"review","revision":2,"failure":null,"output_json":null}),
     )?;
     assert_eq!(status(root.path())?["phase"], "waiting");
+    integration::save(&dir.join("signed-decision.json"), &json!({}))?;
+    assert_eq!(status(root.path())?["phase"], "blocked");
     let failure = json!({"status":"failed","revision":7,"execution":"sample","failure":"invalid-input","output_json":null});
     integration::save(&dir.join("stopped.json"), &failure)?;
     let report = status(root.path())?;

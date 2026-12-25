@@ -24,9 +24,30 @@ The trial deployment uses the signed submit route, the SQLite execution store an
 
 ## Recovery and inspection
 
-Run forgegentic run REPO PLAN RUN_DIR. The first invocation exits nonzero while waiting and saves mission/waiting.json. Inspect forgegentic integration-status RUN_DIR and the exact plan, contract, criteria and reviewer finding. An authorized reviewer delivers one event to subscription review with the waiting execution, current revision, unique event ID and a payload containing choice approve or reject and a nonblank note. Repeat the original run command. The coordinator presents the same subject to Fastgentic and retains the original wait and final response. It also validates the signed reviewer journal and owner contract decision before integration. No release approval is implied.
+Run forgegentic run REPO PLAN RUN_DIR. The first invocation exits nonzero while waiting and saves mission/waiting.json. Inspect forgegentic integration-status RUN_DIR and the exact plan, contract, criteria and reviewer finding. The following commands require the development source after alpha.4.
 
-The development harness uses simulated principals under a single operator. Its event generator is for synthetic acceptance tests only. The human decision is stored by Fastgentic. Worker attempts and verifier results remain in the existing Forgegentic journal. The host does not run Codex directly. Independent identity authentication and final runtime qualification remain open.
+The operator independently verifies the reviewer's identity and provisions their Ed25519 public key at `$FORGEGENTIC_HOME/installed/reviewers/plan.pub`. Protect this directory from the requester and workers. Create a sibling `plan.pub.revoked` marker to withdraw authority. Missing or changed keys block authorization. The private key stays with the reviewer.
+
+Generate the requested decision and send the reviewer the complete plan and evidence with the exact request bytes.
+
+```sh
+forgegentic plan-decision-request "$RUN" approve "Reviewed the pinned plan" > request.json
+```
+
+Use reject for a refusal. The reviewer checks the execution, revision, plan subject, pins, choice and reason independently before signing on their own machine.
+
+```sh
+ssh-keygen -Y sign -f "$REVIEWER_PRIVATE_KEY" -n forgegentic-plan-v1 request.json
+```
+
+Return only the detached signature. The operator submits it and advances the mission.
+
+```sh
+forgegentic plan-decision "$RUN" request.json request.json.sig
+forgegentic advance "$RUN"
+```
+
+Retry an interrupted delivery with the identical files. Forgegentic verifies the signed decision against the host event before proceeding. A plan decision grants no release authority. Local fixture keys exercise the protocol only. Independent human review remains pending.
 
 ## Bind an installed Studio idea to a mission
 

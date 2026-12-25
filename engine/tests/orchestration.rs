@@ -1297,3 +1297,52 @@ printf '{"execution":"fixture","status":"completed","revision":1,"failure":null,
     assert!(!propose().status.success());
     assert!(!f.run_dir().join("task-0-attempt-1").exists());
 }
+
+#[test]
+fn usage_reports_observed_time_and_keeps_untrusted_output_private() {
+    let fixture = Fixture::new();
+    fixture.script("codex", r#"#!/bin/sh
+printf '%s\n' '{"type":"turn.started"}' '{"type":"item.completed","item":"private worker text"}' '{"type":"turn.completed","usage":{"input_tokens":500,"cached_input_tokens":100,"output_tokens":40,"extra":"private usage"}}'
+printf 'verified\n' > result
+"#);
+    let task = fixture.task("example", "private prompt", &[], 1, 20);
+    assert_result(
+        fixture.command(&[task], 1).output().unwrap(),
+        true,
+        "example\tpassed\t1\n",
+    );
+    let read = || {
+        let report = fixture.cli("run-usage").output().unwrap();
+        assert!(
+            report.status.success(),
+            "{}",
+            String::from_utf8_lossy(&report.stderr)
+        );
+        let text = String::from_utf8(report.stdout).unwrap();
+        assert!(!text.contains("private"));
+        serde_json::from_str::<Value>(&text).unwrap()
+    };
+    let first = read();
+    assert_eq!(first, read());
+    assert_eq!(first["reserved_attempt_seconds"], 20);
+    assert_eq!(first["peak_dispatched_attempts"], 1);
+    assert!(first["model_cost"].is_null());
+    assert_eq!(first["reported_token_totals"]["input_tokens"], 500);
+    let row = &first["attempts"][0];
+    assert_eq!(row["reported_tokens"]["input_tokens"], 500);
+    assert_eq!(row["reported_tokens"]["cached_input_tokens"], 100);
+    assert_eq!(row["reported_tokens"]["output_tokens"], 40);
+    assert!(row["reported_tokens"]["reasoning_output_tokens"].is_null());
+    assert!(row["worker_elapsed_ms"].is_u64());
+    assert!(row["acceptance_elapsed_ms"].is_u64());
+    assert!(row["attempt_elapsed_ms"].is_u64());
+    println!("usage observation {first}");
+    let dir = fixture.run_dir().join("task-0-attempt-1");
+    fs::write(dir.join("worker.stdout"), "invalid").unwrap();
+    fs::remove_file(dir.join("worker.elapsed-ms")).unwrap();
+    let missing = read();
+    assert!(missing["reported_token_totals"]["input_tokens"].is_null());
+    assert!(missing["attempts"][0]["reported_tokens"].is_null());
+    assert!(missing["attempts"][0]["worker_elapsed_ms"].is_null());
+    assert_eq!(missing["attempts"][0]["outcome"], "passed");
+}

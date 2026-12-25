@@ -1,3 +1,5 @@
+import { ownerResponse } from "./studio-extension-owner.mjs"
+import { extensionResponse } from "./studio-extensions.mjs"
 import { createReadStream } from 'node:fs'
 import { readFile, readdir } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -43,6 +45,15 @@ const server = createServer((request, response) => {
     return response.writeHead(403).end()
   }
   const path = request.url?.split('?', 1)[0]
+  if (path === "/api/v1/extension-owner") {
+    if (updates.paused) return response.writeHead(503).end()
+    void updates.run(() => ownerResponse(request, response, selected, engine)).catch(() => response.destroy())
+    return
+  }
+  if (path === "/api/v1/extensions") {
+    void extensionResponse(request, response, selected, stateRoot).catch(() => response.destroy())
+    return
+  }
   if (path === '/api/v1/local-restart' && request.method === 'POST' && restartToken &&
       request.headers.authorization === 'Bearer ' + restartToken) {
     response.writeHead(204).end(() => {

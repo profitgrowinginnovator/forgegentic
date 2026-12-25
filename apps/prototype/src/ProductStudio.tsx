@@ -1,3 +1,4 @@
+import ExtensionProfile from "./ExtensionProfile"
 import DiscoveryForm from './DiscoveryForm'
 import { Backlog, Evolve, inBacklog } from './IdeaPlanning'
 import { FilePicker, encodeFile, uploads } from './Attachments'
@@ -586,7 +587,7 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
         </section>}
       </div>}
       {view === 'Releases & environments' && <StudioReleasePanel product={product} ideas={ideas} docker={Boolean(studio?.docker)} busy={busy} mutate={mutate} />}
-      {view === 'Settings' && <>{verifierProfile && <VerifierSettings key={product.id}
+      {view === 'Settings' && <><ExtensionProfile key={product.repository} repository={product.repository} />{verifierProfile && <VerifierSettings key={product.id}
         productId={product.id} approved={verifierProfile.status === 'approved' ? verifierProfile : undefined} busy={busy} mutate={mutate} />}
       <section className="wp-panel">
         <div className="wp-panel-head"><h2>Workspace settings</h2></div>

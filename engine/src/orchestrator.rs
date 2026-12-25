@@ -1,10 +1,12 @@
 mod authority;
 mod mission;
+mod profile;
 mod repair;
 mod review;
 mod runtime;
 mod solution;
 mod studio;
+mod usage;
 use crate::integration::{self, Candidate, Decision};
 use authority::Authority;
 #[path = "cli/draft_pr.rs"]
@@ -634,6 +636,7 @@ fn run_process_at(
     if Instant::now() >= deadline {
         return Ok(ProcessResult::TimedOut);
     }
+    let phase_start = Instant::now();
     let mut child = command
         .current_dir(tree)
         .process_group(0)
@@ -660,6 +663,9 @@ fn run_process_at(
     };
     unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) };
     child.wait()?;
+    if matches!(name, "worker" | "acceptance") {
+        usage::record(dir, name, phase_start.elapsed());
+    }
     Ok(result)
 }
 
@@ -1125,6 +1131,13 @@ pub(crate) fn authorized(
 
 pub fn dispatch(args: &[OsString]) -> Result<bool> {
     match args {
+        [mode,root] if mode=="run-usage"=>usage::report(Path::new(root)),
+        [mode,repo] if mode=="extension-status"=>profile::status(Path::new(repo)),
+        [mode,repo,action,host] if mode=="extension-request" && action=="enable"=>profile::propose(Path::new(repo),Some(Path::new(host))),
+        [mode,repo,action] if mode=="extension-request" && action=="disable"=>profile::propose(Path::new(repo),None),
+        [mode,repo,file,sig] if mode=="extension-apply"=>profile::apply(Path::new(repo),Path::new(file),Path::new(sig)),
+        [mode,root,choice,note] if mode=="plan-decision-request"=>mission::decision::request(Path::new(root),choice.to_str().ok_or("invalid choice")?,note.to_str().ok_or("invalid note")?),
+        [mode,root,body,sig] if mode=="plan-decision"=>mission::decision::deliver(Path::new(root),Path::new(body),Path::new(sig)),
         [mode,root] if mode=="revise-plan"=>review::propose(Path::new(root)),
         [mode,repo,id,template] if mode=="studio-plan"=>studio::prepare(Path::new(repo),id.to_str().ok_or("invalid idea ID")?,Path::new(template)),
         [mode, repo, manifest, root, receipt, digest] if mode == "run-authorized" => {
@@ -1157,6 +1170,6 @@ pub fn dispatch(args: &[OsString]) -> Result<bool> {
             let run = load_run(root)?;
             orchestrate(run.authority, &run.repo, run.plan, root)
         }
-        _ => Err("usage: forgegentic revise-plan <rejected-run> | run-status|run-cancel|run-pause|run-resume <run-directory> | run-authorized <repo> <native-plan.json> <run-directory> <receipt.json> <approved-sha256> | run <git-repo> <plan.json> <run-directory> | integration-status|integration-status-summary|integration-decision|advance <run-directory> | draft-pr-plan <run-directory> <task> | draft-pr <run-directory> <task> <approval-key>".into()),
+        _ => Err("usage: forgegentic extension-status <repo> | extension-request <repo> enable <host> | extension-request <repo> disable | extension-apply <repo> <request> <signature> | plan-decision-request <run> <approve|reject> <note> | plan-decision <run> <request.json> <signature> | revise-plan <rejected-run> | run-usage|run-status|run-cancel|run-pause|run-resume <run-directory> | run-authorized <repo> <native-plan.json> <run-directory> <receipt.json> <approved-sha256> | run <git-repo> <plan.json> <run-directory> | integration-status|integration-status-summary|integration-decision|advance <run-directory> | draft-pr-plan <run-directory> <task> | draft-pr <run-directory> <task> <approval-key>".into()),
     }
 }

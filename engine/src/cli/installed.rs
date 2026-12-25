@@ -45,7 +45,7 @@ fn unpack_bundle(cache: &Path) -> Result<PathBuf> {
     Ok(runtime)
 }
 
-fn installed_root() -> Result<PathBuf> {
+pub(crate) fn installed_root() -> Result<PathBuf> {
     let state_home = if let Some(home) = env::var_os("FORGEGENTIC_HOME") {
         expand_home(Path::new(&home))?
     } else {

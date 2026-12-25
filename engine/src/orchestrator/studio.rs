@@ -139,6 +139,10 @@ pub(super) fn prepare(repo: &Path, id: &str, template: &Path) -> Result<bool> {
     if gate.studio.is_some() || gate.review.is_none() || gate.mission.is_none() {
         return Err("expected an unbound solution with design and mission reviewers".into());
     }
+    gate.review
+        .as_mut()
+        .ok_or("missing reviewer")?
+        .bind_profile(&repo)?;
     gate.studio = Some(Idea::load(&repo, &repo, id)?);
     println!("{}", serde_json::to_string_pretty(&plan)?);
     Ok(true)

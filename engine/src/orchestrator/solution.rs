@@ -126,6 +126,9 @@ impl Solution {
             }
             idea.check(&run.repo, root)?;
         }
+        if self.review.is_none() && profile::enrolled(&run.repo)? {
+            return Err("enrolled checkout requires the approved extension profile".into());
+        }
         if self.mission.is_some() && self.review.is_none() {
             return Err("mission requires plan review".into());
         }

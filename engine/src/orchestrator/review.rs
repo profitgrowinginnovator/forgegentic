@@ -7,10 +7,12 @@ use sha2::{Digest, Sha256};
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Review {
-    host: PathBuf,
+    pub(super) host: PathBuf,
     host_sha256: String,
     deployment: PathBuf,
     deployment_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    profile_sha256: Option<String>,
     controls: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     correction: Option<Correction>,
@@ -80,7 +82,24 @@ pub(super) fn propose(root: &Path) -> Result<bool> {
 }
 
 impl Review {
+    pub(super) fn bind_profile(&mut self, repo: &Path) -> Result<()> {
+        let binding = profile::binding(repo, &self.host, &self.deployment)?;
+        if self.profile_sha256.is_some() && self.profile_sha256 != binding {
+            return Err("stale extension template".into());
+        }
+        if binding.is_some()
+            && (repair::digest(&self.host)? != self.host_sha256
+                || repair::digest(&self.deployment)? != self.deployment_sha256)
+        {
+            return Err("template differs from approved profile".into());
+        }
+        self.profile_sha256 = binding;
+        Ok(())
+    }
     pub(super) fn validate(&self, run: &Run, root: &Path) -> Result<()> {
+        if profile::binding(&run.repo, &self.host, &self.deployment)? != self.profile_sha256 {
+            return Err("extension authorization changed, review a new plan".into());
+        }
         if let Some(link) = &self.correction {
             solution::external(&link.source_run.join("run.sqlite"), &run.repo, root)?;
             let expected = corrected(&link.source_run)?;
