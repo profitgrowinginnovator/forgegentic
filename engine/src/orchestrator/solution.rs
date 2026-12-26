@@ -84,6 +84,17 @@ pub(super) fn external(path: &Path, repo: &Path, root: &Path) -> Result<()> {
     Ok(())
 }
 
+// A path outside the checkout can still share a writable inode with it.
+// Apply this only to protected solution inputs, not runtime databases.
+fn protected_input(path: &Path, repo: &Path, root: &Path) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    external(path, repo, root)?;
+    if path.symlink_metadata()?.nlink() != 1 {
+        return Err("protected solution input has multiple links".into());
+    }
+    Ok(())
+}
+
 pub(super) fn read(path: &Path) -> Result<Vec<u8>> {
     let mut data = Vec::new();
     File::open(path)?.take(1_048_577).read_to_end(&mut data)?;
@@ -132,7 +143,7 @@ impl Solution {
         if self.mission.is_some() && self.review.is_none() {
             return Err("mission requires plan review".into());
         }
-        external(&self.approval, &run.repo, root)?;
+        protected_input(&self.approval, &run.repo, root)?;
         let mut marker = self.approval.as_os_str().to_owned();
         marker.push(".revoked");
         if !matches!(fs::symlink_metadata(marker), Err(e) if e.kind()==io::ErrorKind::NotFound) {
@@ -171,7 +182,7 @@ impl Solution {
         }
         let verifier = Path::new(&run.plan.tasks[0].acceptance[0]);
         for path in [self.contract.as_path(), self.acceptance.as_path(), verifier] {
-            external(path, &run.repo, root)?;
+            protected_input(path, &run.repo, root)?;
         }
         if self.contract.metadata()?.len() == 0
             || repair::digest(&self.contract)? != self.contract_sha256

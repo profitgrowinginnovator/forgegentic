@@ -28,6 +28,8 @@ Run forgegentic run REPO PLAN RUN_DIR. The first invocation exits nonzero while 
 
 The operator independently verifies the reviewer's identity and provisions their Ed25519 public key at `$FORGEGENTIC_HOME/installed/reviewers/plan.pub`. Protect this directory from the requester and workers. Create a sibling `plan.pub.revoked` marker to withdraw authority. Missing or changed keys block authorization. The private key stays with the reviewer.
 
+In the development build after alpha.6, the operator account must own the reviewers directory and the single regular key file. Use modes 0700 and 0600 respectively. Links and group or world write access are rejected. Provision one OpenSSH Ed25519 public key per file. For an enrolled checkout, the plan reviewer must use a different key from the extension owner. Different keys alone cannot establish that two people are acting independently.
+
 Generate the requested decision and send the reviewer the complete plan and evidence with the exact request bytes.
 
 ```sh
@@ -68,3 +70,7 @@ After the independently authenticated decision, run forgegentic advance "$RUN". 
 For an unbuilt local mission whose mandatory reviewer requested independent review, run `forgegentic revise-plan ORIGINAL_RUN > revised.json`. Review the diff. Run `forgegentic run REPO revised.json NEW_RUN` with the original repository and a fresh run directory. Keep the original journal accessible. Its decision, step outputs, signed reviewer deployment, contract, verifier and baseline must remain unchanged. A withdrawn original or stale link blocks the revision.
 
 The command derives the control addition from the retained recommendation and records its decision digest. The resulting plan gets a new subject and a new Fastgentic human task. The old approval covers the contract only. A completed reviewer finding cannot stand in for a human decision. Do not edit the journal, reuse the old approval event or invoke the synthetic test driver to approve a real plan.
+
+### Protected solution inputs
+
+The development build after alpha.6 requires a separate regular file with one hard link for each of the owner decision, contract, acceptance criteria and verifier executable. Provision independent copies outside the checkout and run directory. A shared inode blocks dispatch and resume with the audit code `shared_solution_input`. The operator still controls write access and verifier isolation.

@@ -825,6 +825,30 @@ fn exhausted_solution_preserves_one_terminal_diagnostic_on_restart() {
 }
 
 #[test]
+fn solution_rejects_checkout_aliases_before_dispatch_and_on_resume() {
+    for name in ["contract.md", "approval.json", "acceptance.json", "accept"] {
+        let f = Fixture::new();
+        let cmd = solution_trial(&f, "repair", 4);
+        let path = f.dir.path().join(name);
+        let bytes = fs::read(&path).unwrap();
+        fs::hard_link(&path, f.dir.path().join("repo/alias")).unwrap();
+        for (index, mut command) in [cmd, f.cli("advance")].into_iter().enumerate() {
+            let output = command.output().unwrap();
+            assert!(!output.status.success(), "{name}");
+            let status = f.cli("run-status").output().unwrap();
+            assert!(status.status.success());
+            let state: Value = serde_json::from_slice(&status.stdout).unwrap();
+            assert_eq!(
+                state["events"][index]["outcome"], "shared_solution_input",
+                "{name}"
+            );
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+            assert!(!f.run_dir().join("task-0-attempt-1").exists());
+        }
+    }
+}
+
+#[test]
 fn solution_rejects_resealed_wrong_role_stale_or_nonapproval_receipts() {
     use sha2::{Digest, Sha256};
     for (key, value) in [

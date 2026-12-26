@@ -38,6 +38,7 @@ impl Store {
             }
             "exact owner contract approval required" => "incomplete_approval",
             "contract approval revoked or inaccessible" => "approval_revoked_or_unavailable",
+            "protected solution input has multiple links" => "shared_solution_input",
             "contract decision changed" => "approval_digest_changed",
             "solution contract or verifier digest mismatch" => "contract_or_verifier_changed",
             "acceptance digest changed" => "acceptance_changed",
@@ -46,6 +47,11 @@ impl Store {
             }
             "Studio idea changed, review a new plan"
             | "wrong workspace, inactive idea or pending attachments" => "idea_changed_or_inactive",
+            "plan reviewer must be distinct from the extension owner" => "reviewer_role_conflict",
+            "independent reviewer key not provisioned" => "reviewer_not_provisioned",
+            "unsafe reviewer key or directory" => "unsafe_reviewer_key",
+            "invalid reviewer public key"
+            | "expected an operator-provisioned Ed25519 public key" => "invalid_reviewer_key",
             "reviewer revoked" => "reviewer_revoked",
             "independent reviewer signature required" => "invalid_reviewer_signature",
             "stale or substituted reviewer decision" => "stale_reviewer_decision",

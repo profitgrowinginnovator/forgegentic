@@ -38,6 +38,9 @@ fn current(dir: &Path) -> Result<Option<Value>> {
         }
     }
 }
+pub(super) fn owner_key(repo: &Path) -> Result<String> {
+    owner(&directory(repo)?, repo)
+}
 fn owner(dir: &Path, repo: &Path) -> Result<String> {
     use std::os::unix::fs::MetadataExt;
     let stat = dir.symlink_metadata()?;
@@ -61,10 +64,10 @@ fn owner(dir: &Path, repo: &Path) -> Result<String> {
     let data = fields.next().ok_or("missing owner key")?;
     if kind != Some("ssh-ed25519")
         || text.lines().count() != 1
-        || data.len() > 128
+        || data.len() != 68
         || !data
             .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"+/=".contains(&c))
+            .all(|c| c.is_ascii_alphanumeric() || b"+/".contains(&c))
     {
         return Err("expected a provisioned owner Ed25519 key".into());
     }

@@ -9,28 +9,79 @@ fn hash(bytes: &[u8]) -> String {
 }
 
 fn reviewer(run: &Run, root: &Path) -> Result<String> {
-    let file = crate::cli::installed::installed_root()?.join("reviewers/plan.pub");
-    if !matches!(file.with_extension("pub.revoked").symlink_metadata(),Err(e) if e.kind()==io::ErrorKind::NotFound)
+    let dir = crate::cli::installed::installed_root()?.join("reviewers");
+    let owner = if profile::enrolled(&run.repo)? {
+        Some(profile::owner_key(&run.repo)?)
+    } else {
+        None
+    };
+    reviewer_key(&dir, &run.repo, root, owner.as_deref())
+}
+
+fn reviewer_key(dir: &Path, repo: &Path, root: &Path, owner: Option<&str>) -> Result<String> {
+    use std::os::unix::fs::MetadataExt;
+    let file = dir.join("plan.pub");
+    if !matches!(dir.join("plan.pub.revoked").symlink_metadata(),Err(e) if e.kind()==io::ErrorKind::NotFound)
     {
         return Err("reviewer revoked".into());
     }
-    solution::external(&file, &run.repo, root)?;
-    let text = String::from_utf8(solution::read(&file)?)?;
-    if text.lines().count() != 1 {
-        return Err("expected one reviewer key".into());
+    let metadata = match file.symlink_metadata() {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            return Err("independent reviewer key not provisioned".into());
+        }
+        result => result?,
+    };
+    let directory = dir.symlink_metadata()?;
+    // SAFETY: geteuid takes no arguments and has no preconditions.
+    let uid = unsafe { libc::geteuid() };
+    if !directory.is_dir()
+        || directory.uid() != uid
+        || directory.mode() & 0o022 != 0
+        || !metadata.is_file()
+        || metadata.uid() != uid
+        || metadata.nlink() != 1
+        || metadata.mode() & 0o022 != 0
+    {
+        return Err("unsafe reviewer key or directory".into());
     }
+    solution::external(&file, repo, root)?;
+    let text = String::from_utf8(solution::read(&file)?)?;
     let mut fields = text.split_whitespace();
     let kind = fields.next();
     let data = fields.next().ok_or("missing reviewer key")?;
+    // SSH Ed25519 public keys encode 51 bytes in exactly 68 base64 characters.
     if kind != Some("ssh-ed25519")
-        || data.len() > 128
+        || text.lines().count() != 1
+        || data.len() != 68
         || !data
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b))
+            .all(|b| b.is_ascii_alphanumeric() || b"+/".contains(&b))
     {
         return Err("expected an operator-provisioned Ed25519 public key".into());
     }
-    Ok(format!("ssh-ed25519 {data}"))
+    let key = format!("ssh-ed25519 {data}");
+    if owner == Some(key.as_str()) {
+        return Err("plan reviewer must be distinct from the extension owner".into());
+    }
+    // Validate the exact bytes just read, without accessing a sibling private key.
+    let mut child = Command::new("/usr/bin/ssh-keygen")
+        .env_clear()
+        .args(["-l", "-f", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let written = child
+        .stdin
+        .take()
+        .ok_or("missing ssh-keygen input")?
+        .write_all(format!("{key}\n").as_bytes());
+    let status = child.wait()?;
+    written?;
+    if !status.success() {
+        return Err("invalid reviewer public key".into());
+    }
+    Ok(key)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -380,5 +431,73 @@ fn detached_signature_is_bound_to_identity_choice_and_subject() -> Result<()> {
     assert!(authenticate(&key, &signed, &input, &wait).is_err());
     assert!(body(&input, &wait, &key, "approve", " ").is_err());
     assert!(body(&input, &wait, &key, "release", "bad").is_err());
+    Ok(())
+}
+
+#[test]
+fn reviewer_provisioning_rejects_shared_authority_and_unsafe_files() -> Result<()> {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let sandbox = tempfile::tempdir()?;
+    let base = sandbox.path().canonicalize()?;
+    let dir = base.join("reviewers");
+    let repo = base.join("repo");
+    let root = base.join("run");
+    fs::create_dir(&dir)?;
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+    let file = dir.join("plan.pub");
+    let read = |owner: Option<&str>| reviewer_key(&dir, &repo, &root, owner);
+    assert!(
+        read(None)
+            .unwrap_err()
+            .to_string()
+            .contains("not provisioned")
+    );
+    let make_key = |name: &str| -> Result<String> {
+        let secret = base.join(name);
+        assert!(
+            Command::new("/usr/bin/ssh-keygen")
+                .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+                .arg(&secret)
+                .status()?
+                .success()
+        );
+        Ok(fs::read_to_string(secret.with_extension("pub"))?
+            .split_whitespace()
+            .take(2)
+            .collect::<Vec<_>>()
+            .join(" "))
+    };
+    let owner = make_key("owner")?;
+    let separate = make_key("separate")?;
+    fs::write(&file, format!("{owner} reviewer-label\n"))?;
+    assert!(
+        read(Some(&owner))
+            .unwrap_err()
+            .to_string()
+            .contains("distinct")
+    );
+    fs::write(&file, format!("{separate} reviewer-label\n"))?;
+    assert_eq!(read(Some(&owner))?, separate);
+    assert_eq!(read(None)?, separate);
+    let marker = dir.join("plan.pub.revoked");
+    fs::write(&marker, "")?;
+    assert_eq!(read(None).unwrap_err().to_string(), "reviewer revoked");
+    fs::remove_file(marker)?;
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o770))?;
+    assert!(read(None).is_err());
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o660))?;
+    assert!(read(None).is_err());
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600))?;
+    fs::hard_link(&file, base.join("alias"))?;
+    assert!(read(None).is_err());
+    fs::remove_file(&file)?;
+    symlink(base.join("alias"), &file)?;
+    assert!(read(None).is_err());
+    fs::remove_file(&file)?;
+    fs::write(&file, format!("ssh-ed25519 {}", "A".repeat(68)))?;
+    assert!(read(None).is_err());
+    fs::write(&file, format!("{separate}\n{owner}"))?;
+    assert!(read(None).is_err());
     Ok(())
 }
