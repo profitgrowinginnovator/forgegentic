@@ -114,10 +114,6 @@ async function exercise(engine, fail) {
 
 try {
   await mkdir(runtime)
-  // Both temporary engine crates embed this module via a repository-relative include_str!.
-  const prototype = join(root, 'apps', 'prototype')
-  await mkdir(prototype, { recursive: true })
-  await cp('apps/prototype/studio-extensions.mjs', join(prototype, 'studio-extensions.mjs'))
   for (const file of await readdir('apps/prototype')) {
     if (file === 'dist' || (file.endsWith('.mjs') && !file.endsWith('.test.mjs') && file !== 'update-smoke.mjs'))
       await cp(join('apps/prototype',file),join(runtime,file),{ recursive:true })

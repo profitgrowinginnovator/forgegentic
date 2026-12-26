@@ -77,7 +77,7 @@ fn snapshot(dir: &Path, host: &Path) -> Result<Value> {
     // Use the same bounded, read-only release verifier as Studio. Embed it
     // in the operator binary so the project cannot replace its implementation.
     let script = concat!(
-        include_str!("../../../apps/prototype/studio-extensions.mjs"),
+        include_str!("studio-extensions.mjs"),
         "\nconsole.log(JSON.stringify(await inspectExtensions(process.argv[1])))"
     );
     let output = Command::new("node")
@@ -249,4 +249,15 @@ fn checked(repo: &Path, dir: &Path) -> Result<(Value, String)> {
             .ok_or("missing owner signature")?,
     )?;
     Ok((body.clone(), id))
+}
+
+#[test]
+fn packaged_extension_verifier_matches_studio() {
+    let studio = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../apps/prototype/studio-extensions.mjs");
+    assert_eq!(
+        include_str!("studio-extensions.mjs"),
+        std::fs::read_to_string(studio).unwrap(),
+        "Sync the packaged verifier from apps/prototype/studio-extensions.mjs"
+    );
 }
