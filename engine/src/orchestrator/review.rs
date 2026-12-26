@@ -81,6 +81,44 @@ pub(super) fn propose(root: &Path) -> Result<bool> {
     Ok(true)
 }
 
+// The reviewer contract requires a nested call to the local checker.
+// Check the declared graph before starting the host. Fastgentic remains
+// responsible for authenticating the releases and enforcing the grants.
+pub(super) fn dependencies(config: &Value, base: &Path) -> Result<()> {
+    let scopes = config["identities"]["planner"]["scopes"]
+        .as_array()
+        .ok_or("missing planner scopes for plan review")?;
+    for role in ["reviewer", "checker"] {
+        let route = &config["routes"][role];
+        let name = route["release"]
+            .as_str()
+            .ok_or_else(|| format!("missing {role} dependency route"))?;
+        let signed: Value = serde_json::from_slice(&solution::read(&base.join(name))?)?;
+        let manifest: Value = serde_json::from_str(
+            signed["manifest"]
+                .as_str()
+                .ok_or("missing review manifest")?,
+        )?;
+        if manifest["capability"] != role
+            || manifest["contract"] != format!("forgegentic.{role}@1")
+            || manifest["abi"] != "fastgentic:runtime/application@0.1.0"
+        {
+            return Err(format!("incompatible {role} dependency contract").into());
+        }
+        if !scopes.contains(&json!(format!("invoke:{role}"))) {
+            return Err(format!("missing planner scope invoke:{role}").into());
+        }
+        if role == "reviewer"
+            && !manifest["max_grants"]
+                .as_array()
+                .is_some_and(|grants| grants.contains(&json!("invoke:checker")))
+        {
+            return Err("undeclared reviewer dependency invoke:checker".into());
+        }
+    }
+    Ok(())
+}
+
 impl Review {
     pub(super) fn bind_profile(&mut self, repo: &Path) -> Result<()> {
         let binding = profile::binding(repo, &self.host, &self.deployment)?;
@@ -159,6 +197,7 @@ impl Review {
                 }
             }
         }
+        dependencies(&config, base)?;
         Ok(serde_json::to_value(pins)?)
     }
 

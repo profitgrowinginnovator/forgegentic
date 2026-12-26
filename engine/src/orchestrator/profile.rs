@@ -99,6 +99,7 @@ fn snapshot(dir: &Path, host: &Path) -> Result<Value> {
     {
         return Err("reviewer profile changed or unavailable".into());
     }
+    review::dependencies(&profile, dir)?;
     let mut releases = std::collections::BTreeMap::new();
     for route in profile["routes"]
         .as_object()

@@ -80,7 +80,7 @@ The control must return the exact input digest and missing-control recommendatio
 
 ## Checkpointed reviewer
 
-Build with the progress feature in place of reviewer for this variant. The reviewer binds its parsed and checked checkpoints to the SHA-256 of the original input. It dispatches the checker under a stable effect ID. The synthetic await-evidence control exercises a blocked wait for cancellation. Keep this variant confined to development.
+Build with the progress feature in place of reviewer for this variant. The reviewer binds its parsed and checked checkpoints to the SHA-256 of the original input. It dispatches the checker under stable per-stage effect IDs. Finalization uses recheck-plan so a previous check-plan receipt cannot mask a changed document. The synthetic await-evidence control exercises a blocked wait for cancellation. Keep this variant confined to development.
 
 Extract progress-replay.zip in an empty directory. Verify the outer handoff manifest and the extracted SHA256SUMS, then run the following from the extracted directory with the authenticated 0.5.3 host.
 
@@ -95,3 +95,14 @@ Each process uses its own temporary execution store. The driver reads the persis
 Build the reviewer with the reviewer feature and the private checker with document. Use lifecycle_registry with --only reviewer --document. Give both signed manifests fs:plan and grant the reviewer invoke:checker. Mount a dedicated, read-only plan directory at /plan on the checker route only. Keep the execution store enabled. The checker reads at most 65537 bytes from plan.json and requires byte equality with the invocation, bounded at 65536 bytes. A deterministic refusal returns an internal error receipt so the journal can close the read. The reviewer maps that receipt to denied or conflict without a finding.
 
 The isolation-probe and probe-reviewer features are disposable conformance fixtures only. They exercise a generated loopback port and two synthetic files. Never deploy these fixtures as the document reviewer.
+
+## Resume regression
+
+Use the combined review fixture on Apple Silicon with the pinned Fastgentic 0.5.4 host. From the integration checkout run the following with REVIEW pointing to the extracted fixture.
+
+```sh
+WORK=$(bash "$REVIEW/build.sh" | tail -1)
+node engine/extensions/replay-combined.mjs "$LIB/fastgentic-host" "$WORK" "$REVIEW"
+```
+
+The negative case changes plan.json after observing the checked checkpoint. A conflict must terminate the review without a recommendation. The other cases require a matching finding, cancellation of a waiting operation and denial without a document grant. Each concurrent invocation owns a separate writable store.

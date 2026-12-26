@@ -1,3 +1,4 @@
+import { MissionDetails, useMissions, type Mission } from './MissionStatus'
 import ExtensionProfile from "./ExtensionProfile"
 import DiscoveryForm from './DiscoveryForm'
 import { Backlog, Evolve, inBacklog } from './IdeaPlanning'
@@ -23,6 +24,7 @@ type DiscoveryResult = {
   requirements: string[]; assumptions: string[]; questions: string[]; acceptance: string[]
 }
 export type Idea = {
+  mission?: Mission
   draftOwner?: string
   workType?: 'bug-fix'
   bugFixToken?: string
@@ -53,6 +55,7 @@ export type Mutation = (action: Action, signal?: AbortSignal) => Promise<Studio 
 type Stage = typeof stages[number]
 
 function ideaStatus(idea: Idea) {
+  if (idea.mission) return idea.mission.label
   if (idea.localDeployment?.status === 'implemented') return 'Implemented'
   if (idea.prototype?.invalid) return 'Preview changed'
   if (idea.lifecycle === 'stopped') return 'Stopped'
@@ -395,7 +398,11 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
     ? products[0] : products.find(item => item.id === workspace)
   const bugForm = Boolean(bugWorkspace && bugWorkspace === product?.id && product.bugFixEnabled)
   const verifierProfile = product ? studio?.verifierProfiles?.[product.id] : undefined
+  const linked = useMissions(product)
   const ideas = (studio?.ideas ?? []).filter(item => item.productId === product?.id).reverse()
+    .map(item=>({...item,mission:linked?.rows.find(row=>row.idea===item.id)}))
+  const reviews = ideas.filter(item=>item.mission?.approval)
+
   const idea = ideas.find(item => item.id === ideaId)
   const [search, setSearch] = useState('')
   const [stageFilter, setStageFilter] = useState('')
@@ -520,20 +527,23 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
       <nav className="wp-tabs" aria-label="Workspace views">
         {views.map(item => <button key={item} aria-current={view === item ? 'page' : undefined} onClick={() => { if (item === 'Work') setIdeaId(undefined); setView(item) }}>{item}</button>)}
       </nav>
+      {linked?.failed && <p role="status">Local mission status unavailable. Check the CLI before acting.</p>}
       {view === 'Overview' && <>
         <div className="summary" aria-label="Workspace overview">
           <div><small>Features</small><strong>{features.length}</strong></div>
-          <div><small>In progress</small><strong>{ideas.filter(item => item.discovery?.status === 'running').length}</strong></div>
-          <div><small>Approvals pending</small><strong>{awaiting.length + Number(Boolean(deploymentPending))}</strong></div>
+          <div><small>In progress</small><strong>{ideas.filter(item => item.mission ? item.mission.active : item.discovery?.status === 'running').length}</strong></div>
+          <div><small>Approvals pending</small><strong>{awaiting.length + reviews.length + Number(Boolean(deploymentPending))}</strong></div>
           <div><small>Running release</small><strong>{current?.version ?? '—'}</strong></div>
         </div>
         <section className="wp-panel" aria-label="Approvals">
           <div className="wp-panel-head"><h2>Approvals</h2></div>
+          {reviews.map(item => <button className="wp-row" key={'mission-'+item.id} onClick={() => {setIdeaId(item.id);setView('Work')}}>
+            <span><strong>{item.mission?.label}</strong><small>{item.title} · {item.mission?.action}</small></span><ChevronRight size={16} /></button>)}
           {awaiting.map(item => <button className="wp-row" key={item.id} onClick={() => { setIdeaId(item.id); setView('Work') }}>
             <span><strong>Prototype review</strong><small>{item.title} · Revision {item.prototype?.revision}</small></span><ChevronRight size={16} /></button>)}
           {deploymentPending && <button className="wp-row" onClick={() => setView('Releases & environments')}>
             <span><strong>Deployment review</strong><small>{deploymentPending.version} → Local candidate</small></span><ChevronRight size={16} /></button>}
-          {!awaiting.length && !deploymentPending && <p className="wp-empty">No approvals pending.</p>}
+          {!awaiting.length && !reviews.length && !deploymentPending && <p className="wp-empty">No approvals pending.</p>}
         </section>
         <div className="wp-grid">
           <section className="wp-panel"><div className="wp-panel-head"><h2>In delivery</h2>
@@ -657,8 +667,8 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
         {!idea && !newIdea && !backlog && <>
           <div className="summary" aria-label="Workspace activity">
             <div><small>Ideas</small><strong>{ideas.length}</strong></div>
-            <div><small>In delivery</small><strong>{ideas.filter(item => isCandidateRunning(item.latest)).length}</strong></div>
-            <div><small>Needs a decision</small><strong>{awaiting.length + ideas.filter(item => item.latest?.status === 'blocked').length}</strong></div>
+            <div><small>In delivery</small><strong>{ideas.filter(item => item.mission ? item.mission.active : isCandidateRunning(item.latest)).length}</strong></div>
+            <div><small>Needs a decision</small><strong>{awaiting.length + reviews.length + ideas.filter(item => item.latest?.status === 'blocked').length}</strong></div>
             <div><small>Features</small><strong>{features.length}</strong></div>
           </div>
           <section className="wp-panel" aria-label="Workspace ideas">
@@ -674,16 +684,17 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
               <thead><tr><th>Idea</th><th>Feature</th><th>Stage</th><th>Latest update</th></tr></thead>
               <tbody>{ideas.map(item => {
                 const name = features.find(feature => feature.id === item.featureId)?.name ?? '—'
-                const stage = item.lifecycle === 'stopped' ? 'Stopped' : ['checking', 'implemented'].includes(item.localDeployment?.status ?? '') ? 'Operate' : current?.ideaIds?.includes(item.id) ? 'Released'
+                const stage = item.mission?.stage || (item.lifecycle === 'stopped' ? 'Stopped' : ['checking', 'implemented'].includes(item.localDeployment?.status ?? '') ? 'Operate' : current?.ideaIds?.includes(item.id) ? 'Released'
                   : item.latest?.pr ? 'Deploy' : item.latest?.status === 'blocked' ? 'Decision needed' : ['passed','integrated'].includes(item.latest?.status ?? '') ? 'Review' : item.latest?.phase === 'verifying' ? 'Verify'
-                  : item.latest && item.latest.status !== 'idle' ? 'Build' : item.prototype ? 'Prototype' : item.discovery ? 'Discovery' : 'Idea'
+                  : item.latest && item.latest.status !== 'idle' ? 'Build' : item.prototype ? 'Prototype' : item.discovery ? 'Discovery' : 'Idea')
                 if ((stageFilter && stageFilter !== stage) || !(item.title + ' ' + name).toLowerCase().includes(search.trim().toLowerCase())) return null
                 return <tr key={item.id}><td><button className="wp-link" onClick={() => setIdeaId(item.id)}>{item.title}</button></td>
-                  <td>{name}</td><td>{stage}</td><td>{stage === 'Operate' ? ideaStatus(item) : stage === 'Review' ? 'Ready for review' : stage === 'Deploy' ? 'Draft PR published' : item.latest?.status || ideaStatus(item)}</td></tr>
+                  <td>{name}</td><td>{stage}</td><td>{item.mission ? item.mission.label : stage === 'Operate' ? ideaStatus(item) : stage === 'Review' ? 'Ready for review' : stage === 'Deploy' ? 'Draft PR published' : item.latest?.status || ideaStatus(item)}</td></tr>
               })}</tbody>
             </table><p className="wp-empty">{ideas.length ? 'No matches. Try another search or stage.' : 'Submit your first idea to start discovery.'}</p></div>
           </section>
         </>}
+        {idea?.mission && <MissionDetails mission={idea.mission} title={idea.title} />}
         {idea && <StagePanel ideas={ideas} error={error} open={setIdeaId} key={idea.id} idea={idea} product={product} busy={busy} mutate={mutate}
           candidateBuild={Boolean(idea.planned || studio?.candidateBuild || verifierProfile?.status === 'approved')}
           verifier={verifierProfile} openSettings={() => setView('Settings')} />}

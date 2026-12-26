@@ -15,6 +15,73 @@ pub(super) fn deadline(root: &Path, seconds: u64) -> Result<Instant> {
 }
 
 impl Store {
+    // Journal only fixed policy codes. Host diagnostics and submitted data
+    // can contain private text. A wait is a normal state, not a denial.
+    pub(super) fn guard<T>(&self, result: Result<T>) -> Result<T> {
+        let Err(error) = &result else { return result };
+        let code = match error.to_string().as_str() {
+            "mission awaiting independent plan approval" | "candidate produced no changes" => {
+                return result;
+            }
+            "candidate contains no changes or changes outside its approved scope" => {
+                "candidate_outside_scope"
+            }
+            "worker changed the candidate baseline" => "candidate_baseline_changed",
+            "mission no longer accepts decisions" => "mission_closed",
+            "mission pins changed" => "mission_inputs_changed",
+            "mission does not match live review task" => "review_task_changed",
+            "exact owner contract approval required (wrong role)" => "owner_role_required",
+            "exact owner contract approval required (not approved)" => "owner_not_approved",
+            "exact owner contract approval required (stale contract)" => "stale_contract",
+            "exact owner contract approval required (release outside scope)" => {
+                "release_outside_scope"
+            }
+            "exact owner contract approval required" => "incomplete_approval",
+            "contract approval revoked or inaccessible" => "approval_revoked_or_unavailable",
+            "contract decision changed" => "approval_digest_changed",
+            "solution contract or verifier digest mismatch" => "contract_or_verifier_changed",
+            "acceptance digest changed" => "acceptance_changed",
+            "Studio attachment changed or untrusted" | "untrusted Studio attachment" => {
+                "attachment_changed_or_untrusted"
+            }
+            "Studio idea changed, review a new plan"
+            | "wrong workspace, inactive idea or pending attachments" => "idea_changed_or_inactive",
+            "reviewer revoked" => "reviewer_revoked",
+            "independent reviewer signature required" => "invalid_reviewer_signature",
+            "stale or substituted reviewer decision" => "stale_reviewer_decision",
+            "expected exact request bytes" => "decision_bytes_changed",
+            "different reviewer decision already recorded" => "conflicting_reviewer_decision",
+            "mandate revoked or expired" => "mandate_revoked_or_expired",
+            "extension authorization changed, review a new plan" => "extension_authority_changed",
+            "undeclared reviewer dependency invoke:checker" => "undeclared_checker",
+            "missing checker dependency route" => "missing_checker",
+            "missing planner scope invoke:checker" => "missing_checker_scope",
+            "incompatible checker dependency contract" => "incompatible_checker",
+            "receipt replaced or digest mismatch" => "mandate_changed",
+            "mandate identity, scope or budget mismatch" => "mandate_scope_mismatch",
+            "stale integration approval" => "stale_integration_approval",
+            "integration decision already recorded" => "integration_already_decided",
+            "invalid integration decision" => "invalid_integration_decision",
+            "solution evidence no longer matches the passing candidate" => {
+                "solution_evidence_changed"
+            }
+            "plan blocked: add independent-review and obtain approval for the revised plan" => {
+                "missing_independent_review"
+            }
+            "mission rejected, stale or incomplete" => "mission_not_approved",
+            "mission approval does not match pinned inputs" => "mission_inputs_changed",
+            "mandatory plan reviewer unavailable" => "reviewer_unavailable",
+            "plan review checkpoint changed" => "review_checkpoint_changed",
+            _ => "gate_check_failed",
+        };
+        self.sql(&format!(
+            "INSERT INTO run_events(identity,kind,outcome)
+            VALUES(lower(hex(randomblob(16))),'gate_denied','{code}');"
+        ))
+        .map_err(|e| format!("{error}; denial journal unavailable: {e}"))?;
+        result
+    }
+
     pub(super) fn prepare_runtime(&self) -> Result<()> {
         self.sql("BEGIN;
         CREATE TABLE IF NOT EXISTS run_events(
@@ -120,6 +187,10 @@ pub(super) fn project(root: &Path, mode: &OsString) -> Result<bool> {
         return Err("unknown run".into());
     }
     let run = load_run(&root)?;
+    // Never unpause a revoked run. Pause and cancellation remain available.
+    if mode == "run-resume" {
+        store.guard(run.check(&root))?;
+    }
     if mode == "run-pause" || mode == "run-resume" {
         let kind = if mode == "run-pause" {
             "pause"
@@ -196,6 +267,27 @@ fn pause_survives_reopen_without_rewriting_in_flight_attempts() -> Result<()> {
             .sql("SELECT kind FROM run_events ORDER BY seq;")?
             .trim(),
         "dispatch\npause\nresume\ndispatch"
+    );
+    Ok(())
+}
+
+#[test]
+fn audit_excludes_untrusted_diagnostics_and_ordinary_waits() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store(dir.path().join("state.sqlite"));
+    store.sql("CREATE TABLE tasks(status TEXT); CREATE TABLE attempts(outcome TEXT);")?;
+    store.prepare_runtime()?;
+    for message in [
+        "mission awaiting independent plan approval",
+        "candidate produced no changes",
+        "sensitive ' raw text",
+    ] {
+        let error = store.guard::<()>(Err(message.into())).unwrap_err();
+        assert_eq!(error.to_string(), message);
+    }
+    assert_eq!(
+        store.sql("SELECT kind,outcome FROM run_events;")?.trim(),
+        "gate_denied|gate_check_failed"
     );
     Ok(())
 }

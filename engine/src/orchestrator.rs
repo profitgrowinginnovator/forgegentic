@@ -389,11 +389,20 @@ fn orchestrate(authority: Option<Authority>, repo: &Path, plan: Plan, root: &Pat
     let repo = repo.canonicalize()?;
     let lock = lock_run(&root)?;
     let store = Store(root.join("run.sqlite"));
+    let first_link = !store.0.try_exists()?
+        && plan
+            .tasks
+            .first()
+            .and_then(|t| t.solution.as_ref())
+            .is_some_and(|s| s.studio.is_some());
     let run = initialize(&store, &root, repo, plan, authority)?;
-    if run.plan.tasks[0].solution.is_some() {
-        run.check(&root)?;
-    }
     store.prepare_runtime()?;
+    if run.plan.tasks[0].solution.is_some() {
+        store.guard(run.check(&root))?;
+    }
+    if first_link {
+        studio::track(&run, &root)?;
+    }
     if let Some(auth) = &run.authority
         && !root.join("deadline.json").try_exists()?
     {
@@ -454,19 +463,19 @@ fn orchestrate(authority: Option<Authority>, repo: &Path, plan: Plan, root: &Pat
             thread::sleep(POLL_INTERVAL);
             continue;
         }
-        run.check(&root)?;
+        store.guard(run.check(&root))?;
         if let Some(review) = run.plan.tasks[0]
             .solution
             .as_ref()
             .and_then(|gate| gate.review.as_ref())
         {
-            review.admit(&run, &root)?;
+            store.guard(review.admit(&run, &root))?;
             if let Some(mission) = run.plan.tasks[0]
                 .solution
                 .as_ref()
                 .and_then(|s| s.mission.as_ref())
             {
-                mission.check(&run, &root, true)?;
+                store.guard(mission.check(&run, &root, true))?;
             }
         }
         if let Some(policy) = &run.plan.integration {
@@ -532,7 +541,7 @@ fn orchestrate(authority: Option<Authority>, repo: &Path, plan: Plan, root: &Pat
                     }
                 }
                 let attempt = states[position].attempts + 1;
-                run.check(&root)?;
+                store.guard(run.check(&root))?;
                 if run.authority.is_some()
                     && integration::head(&run.repo, run.plan.integration.as_ref().unwrap())?
                         != baseline
@@ -673,10 +682,11 @@ fn supervise(dir: &Path, freeze: Option<(&str, u32)>) -> Result<bool> {
     let task: Task = serde_json::from_slice(&fs::read(dir.join("task.json"))?)?;
     let root = dir.parent().ok_or("missing run")?;
     let run = load_run(root)?;
+    let store = Store(root.join("run.sqlite"));
     if !run.plan.tasks.contains(&task) {
         return Err("attempt differs from frozen task".into());
     }
-    run.check(root)?;
+    store.guard(run.check(root))?;
     let mut prompt = task.prompt;
     if let Some(source) = task.solution.as_ref().and_then(|gate| gate.studio.as_ref()) {
         prompt.push_str(&source.brief()?);
@@ -718,7 +728,7 @@ fn supervise(dir: &Path, freeze: Option<(&str, u32)>) -> Result<bool> {
                     }
                 })
                 .transpose();
-            match snapshot {
+            match store.guard(snapshot) {
                 Err(error) => {
                     eprintln!("{error}");
                     if error.to_string() == "candidate produced no changes" {
@@ -730,7 +740,7 @@ fn supervise(dir: &Path, freeze: Option<(&str, u32)>) -> Result<bool> {
                     }
                 }
                 Ok(snapshot) => {
-                    run.check(root)?;
+                    store.guard(run.check(root))?;
                     let acceptance = &task.acceptance;
                     if run.authority.is_some() || task.solution.is_some() {
                         integration::save(
@@ -770,7 +780,7 @@ fn supervise(dir: &Path, freeze: Option<(&str, u32)>) -> Result<bool> {
                         (ProcessResult::TimedOut, _) => "timed_out",
                         (ProcessResult::Cancelled, _) => "cancelled",
                         (_, Some((gate, commit, attempt))) => {
-                            run.check(root)?;
+                            store.guard(run.check(root))?;
                             gate.assess(
                                 dir,
                                 commit,
@@ -782,7 +792,7 @@ fn supervise(dir: &Path, freeze: Option<(&str, u32)>) -> Result<bool> {
                         (ProcessResult::Passed, None) => "passed",
                     };
                     if verdict == "passed" {
-                        run.check(root)?;
+                        store.guard(run.check(root))?;
                         if let Some((snapshot, (_, attempt))) = snapshot.zip(freeze) {
                             integration::ensure_clean(&tree, &snapshot.commit)?;
                             integration::attest(dir, &task.id, attempt, snapshot)?;
@@ -963,6 +973,13 @@ struct ApprovalInput {
 fn decide(root: &Path) -> Result<bool> {
     let _lock = lock_run(root)?;
     let run = load_run(root)?;
+    let store = Store(root.join("run.sqlite"));
+    let (path, decision) = store.guard(validate_decision(root, &run))?;
+    integration::save(&path, &decision)?;
+    Ok(true)
+}
+
+fn validate_decision(root: &Path, run: &Run) -> Result<(PathBuf, Decision)> {
     let policy = run
         .plan
         .integration
@@ -989,7 +1006,7 @@ fn decide(root: &Path) -> Result<bool> {
     }
     let dir = attempt_dir(root, position, state.attempts);
     let candidate = integration::read(&dir.join("candidate.json"))?.ok_or("missing candidate")?;
-    check_solution_evidence(&run, root, task, &dir, &candidate, state.attempts)?;
+    check_solution_evidence(run, root, task, &dir, &candidate, state.attempts)?;
     integration::verify_candidate(&dir, &candidate, &task.scope)?;
     let proposal = integration::binding(&run.repo, policy, candidate, &task.scope)?;
     let key = integration::key(&proposal)?;
@@ -1000,9 +1017,9 @@ fn decide(root: &Path) -> Result<bool> {
     if path.exists() {
         return Err("integration decision already recorded".into());
     }
-    integration::save(
-        &path,
-        &Decision {
+    Ok((
+        path,
+        Decision {
             binding: proposal,
             action: input.action,
             feedback: input.feedback,
@@ -1010,8 +1027,7 @@ fn decide(root: &Path) -> Result<bool> {
                 .duration_since(std::time::UNIX_EPOCH)?
                 .as_secs(),
         },
-    )?;
-    Ok(true)
+    ))
 }
 
 fn status(root: &Path, include_diff: bool) -> Result<bool> {
@@ -1131,6 +1147,8 @@ pub(crate) fn authorized(
 
 pub fn dispatch(args: &[OsString]) -> Result<bool> {
     match args {
+        [mode,root] if mode=="studio-link"=>studio::attach(Path::new(root)),
+        [mode,repo,product] if mode=="studio-missions"=>studio::missions(Path::new(repo),product.to_str().ok_or("invalid product")?),
         [mode,root] if mode=="run-usage"=>usage::report(Path::new(root)),
         [mode,repo] if mode=="extension-status"=>profile::status(Path::new(repo)),
         [mode,repo,action,host] if mode=="extension-request" && action=="enable"=>profile::propose(Path::new(repo),Some(Path::new(host))),
@@ -1170,6 +1188,6 @@ pub fn dispatch(args: &[OsString]) -> Result<bool> {
             let run = load_run(root)?;
             orchestrate(run.authority, &run.repo, run.plan, root)
         }
-        _ => Err("usage: forgegentic extension-status <repo> | extension-request <repo> enable <host> | extension-request <repo> disable | extension-apply <repo> <request> <signature> | plan-decision-request <run> <approve|reject> <note> | plan-decision <run> <request.json> <signature> | revise-plan <rejected-run> | run-usage|run-status|run-cancel|run-pause|run-resume <run-directory> | run-authorized <repo> <native-plan.json> <run-directory> <receipt.json> <approved-sha256> | run <git-repo> <plan.json> <run-directory> | integration-status|integration-status-summary|integration-decision|advance <run-directory> | draft-pr-plan <run-directory> <task> | draft-pr <run-directory> <task> <approval-key>".into()),
+        _ => Err("usage: forgegentic studio-link <run> | studio-missions <repo> <product> | extension-status <repo> | extension-request <repo> enable <host> | extension-request <repo> disable | extension-apply <repo> <request> <signature> | plan-decision-request <run> <approve|reject> <note> | plan-decision <run> <request.json> <signature> | revise-plan <rejected-run> | run-usage|run-status|run-cancel|run-pause|run-resume <run-directory> | run-authorized <repo> <native-plan.json> <run-directory> <receipt.json> <approved-sha256> | run <git-repo> <plan.json> <run-directory> | integration-status|integration-status-summary|integration-decision|advance <run-directory> | draft-pr-plan <run-directory> <task> | draft-pr <run-directory> <task> <approval-key>".into()),
     }
 }

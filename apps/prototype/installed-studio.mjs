@@ -1,3 +1,4 @@
+import { missionReader } from "./studio-missions.mjs"
 import { ownerResponse } from "./studio-extension-owner.mjs"
 import { extensionResponse } from "./studio-extensions.mjs"
 import { createReadStream } from 'node:fs'
@@ -36,6 +37,7 @@ delete process.env.FORGEGENTIC_LOCAL_RESTART_TOKEN
 delete process.env.FORGEGENTIC_UPDATE_TRANSACTION
 let studio
 const selected = process.env.FORGEGENTIC_SELECTED_REPOSITORY
+const readMissions = missionReader(engine, selected)
 delete process.env.FORGEGENTIC_SELECTED_REPOSITORY
 const bridge = studioBridge({ updates, repositories: selected ? [selected] : [], stateRoot, engine, localUpgrade: selected ? undefined : localUpgrade, docker: process.env.FORGEGENTIC_STUDIO_DOCKER === '1', store: fileStudioStore(stateRoot), enableGitHubSetup: !selected })
 bridge.configureServer({ middlewares: { use: (_, handler) => { studio = handler } } })
@@ -45,6 +47,10 @@ const server = createServer((request, response) => {
     return response.writeHead(403).end()
   }
   const path = request.url?.split('?', 1)[0]
+  if (path === "/api/v1/studio-missions") {
+    void readMissions(request, response).catch(() => response.destroy())
+    return
+  }
   if (path === "/api/v1/extension-owner") {
     if (updates.paused) return response.writeHead(503).end()
     void updates.run(() => ownerResponse(request, response, selected, engine)).catch(() => response.destroy())

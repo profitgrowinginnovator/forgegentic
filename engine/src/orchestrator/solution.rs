@@ -143,18 +143,26 @@ impl Solution {
             return Err("contract decision changed".into());
         }
         let decision: ContractDecision = serde_json::from_slice(&bytes)?;
-        if decision.role != "owner"
-            || decision.decision != "APPROVED"
-            || decision.contract_sha256 != self.contract_sha256
-            || decision.release_authorized
-            || [
-                decision.source,
-                decision.scope,
-                decision.date,
-                decision.quote,
-            ]
-            .iter()
-            .any(|s| s.trim().is_empty())
+        if decision.role != "owner" {
+            return Err("exact owner contract approval required (wrong role)".into());
+        }
+        if decision.decision != "APPROVED" {
+            return Err("exact owner contract approval required (not approved)".into());
+        }
+        if decision.contract_sha256 != self.contract_sha256 {
+            return Err("exact owner contract approval required (stale contract)".into());
+        }
+        if decision.release_authorized {
+            return Err("exact owner contract approval required (release outside scope)".into());
+        }
+        if [
+            decision.source,
+            decision.scope,
+            decision.date,
+            decision.quote,
+        ]
+        .iter()
+        .any(|s| s.trim().is_empty())
         {
             return Err("exact owner contract approval required".into());
         }

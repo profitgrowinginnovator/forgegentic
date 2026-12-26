@@ -43,7 +43,8 @@ export default function ExtensionProfile({ repository }: { repository:string }) 
     <div className="wp-panel-head"><h2>Local extensions</h2>
       <button className="wp-button" disabled={busy} onClick={inspect}>{busy ? 'Checking…' : 'Inspect profile'}</button>
     </div>
-    <p>Read-only snapshot. Inspection checks signatures and file hashes. It cannot enable extensions or grant access.</p>
+    <div className="wp-content extension-content">
+    <p>Inspection checks signatures and file hashes. Changing access requires a signed owner decision.</p>
     {authority && <p style={{overflowWrap:'anywhere'}}>{authority}</p>}
     {message && <p role="status">{message}</p>}
     {profile && <div style={{overflowWrap:'anywhere'}}>
@@ -57,5 +58,6 @@ export default function ExtensionProfile({ repository }: { repository:string }) 
       </details>)}
     </div>}
     <ExtensionDecision repository={repository} refresh={inspect} />
+    </div>
   </section>
 }

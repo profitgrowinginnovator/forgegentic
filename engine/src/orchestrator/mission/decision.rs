@@ -163,6 +163,32 @@ fn pending(root: &Path) -> Result<Pending> {
     let run = load_run(root)?;
     validate(&run.plan)?;
     run.check(root)?;
+    let (input, wait, events) = checked_task(&run, root)?;
+    let gate = run.plan.tasks[0]
+        .solution
+        .as_ref()
+        .ok_or("missing solution")?;
+    let review = gate.review.as_ref().ok_or("missing reviewer")?;
+    let mission = gate.mission.as_ref().ok_or("missing mission")?;
+    Ok(Pending {
+        key: reviewer(&run, root)?,
+        input,
+        wait,
+        host: review.host.clone(),
+        deployment: mission.deployment.clone(),
+        events,
+    })
+}
+
+pub(in crate::orchestrator) fn confirm_wait(run: &Run, root: &Path) -> Result<()> {
+    let (_, _, events) = checked_task(run, root)?;
+    if !events.is_empty() {
+        return Err("unexpected host event".into());
+    }
+    Ok(())
+}
+
+fn checked_task(run: &Run, root: &Path) -> Result<(Value, Value, Vec<Value>)> {
     let dir = root.join("mission");
     if runtime::cancelled(root)
         || dir.join("stopped.json").try_exists()?
@@ -180,9 +206,9 @@ fn pending(root: &Path) -> Result<Pending> {
         .as_ref()
         .ok_or("missing solution")?;
     let review = gate.review.as_ref().ok_or("missing reviewer")?;
-    review.verify_saved(&run, root)?;
+    review.verify_saved(run, root)?;
     let mission = gate.mission.as_ref().ok_or("missing mission")?;
-    mission.validate(&run, root)?;
+    mission.validate(run, root)?;
     let report = root.join("plan-review/decision.json");
     let decision: Value = serde_json::from_slice(&solution::read(&report)?)?;
     let subject = &decision["subject_sha256"];
@@ -194,7 +220,7 @@ fn pending(root: &Path) -> Result<Pending> {
     let wait: Value =
         integration::read(&dir.join("waiting.json"))?.ok_or("mission is not waiting")?;
     waiting(&wait)?;
-    let stored = mission.store_snapshot(&run, root, &wait)?;
+    let stored = mission.store_snapshot(run, root, &wait)?;
     let e = &stored["execution"];
     let events = stored["events"]
         .as_array()
@@ -215,14 +241,7 @@ fn pending(root: &Path) -> Result<Pending> {
     {
         return Err("mission does not match live review task".into());
     }
-    Ok(Pending {
-        key: reviewer(&run, root)?,
-        input,
-        wait,
-        host: review.host.clone(),
-        deployment: mission.deployment.clone(),
-        events,
-    })
+    Ok((input, wait, events))
 }
 pub(in crate::orchestrator) fn request(root: &Path, choice: &str, note: &str) -> Result<bool> {
     let root = root.canonicalize()?;
@@ -237,21 +256,28 @@ pub(in crate::orchestrator) fn request(root: &Path, choice: &str, note: &str) ->
 pub(in crate::orchestrator) fn deliver(root: &Path, file: &Path, signature: &Path) -> Result<bool> {
     let root = root.canonicalize()?;
     let _lock = lock_run(&root)?;
-    let p = pending(&root)?;
-    let raw = solution::read(file)?;
-    let signed = Signed {
-        body: serde_json::from_slice(&raw)?,
-        signature: String::from_utf8(solution::read(signature)?)?,
-    };
-    if raw != bytes(&signed.body)? {
-        return Err("expected exact request bytes".into());
+    let store = Store(root.join("run.sqlite"));
+    if !store.0.is_file() {
+        return Err("unknown run".into());
     }
-    let id = authenticate(&p.key, &signed, &p.input, &p.wait)?;
+    let p = store.guard(pending(&root))?;
+    let (signed, id) = store.guard((|| -> Result<_> {
+        let raw = solution::read(file)?;
+        let signed = Signed {
+            body: serde_json::from_slice(&raw)?,
+            signature: String::from_utf8(solution::read(signature)?)?,
+        };
+        if raw != bytes(&signed.body)? {
+            return Err("expected exact request bytes".into());
+        }
+        let id = authenticate(&p.key, &signed, &p.input, &p.wait)?;
+        Ok((signed, id))
+    })())?;
     let payload = json!({"choice":signed.body["choice"],"note":signed.body["note"]});
     let record = root.join("mission/signed-decision.json");
     if let Some(previous) = integration::read::<Signed>(&record)? {
         if previous.body != signed.body || previous.signature != signed.signature {
-            return Err("different reviewer decision already recorded".into());
+            return store.guard(Err("different reviewer decision already recorded".into()));
         }
     } else {
         if !p.events.is_empty() {

@@ -521,6 +521,11 @@ exit 1
     let status = fixture.integration_status();
     assert!(status["tasks"][1]["candidate"].is_null());
     assert!(
+        coordinator_events(&fixture)
+            .iter()
+            .any(|row| row["kind"] == "gate_denied" && row["outcome"] == "candidate_outside_scope")
+    );
+    assert!(
         fixture
             .decide("a", status["tasks"][0]["key"].as_str().unwrap())
             .status
@@ -846,6 +851,35 @@ fn solution_rejects_resealed_wrong_role_stale_or_nonapproval_receipts() {
         assert!(
             String::from_utf8_lossy(&out.stderr).contains("exact owner contract approval required")
         );
+        let reason = match key {
+            "role" => "owner_role_required",
+            "decision" => "owner_not_approved",
+            "release_authorized" => "release_outside_scope",
+            "contract_sha256" => "stale_contract",
+            _ => unreachable!(),
+        };
+        let status = || {
+            let out = f.cli("run-status").output().unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            serde_json::from_slice::<Value>(&out.stdout).unwrap()
+        };
+        let first = status();
+        assert_eq!(first["events"].as_array().unwrap().len(), 1);
+        assert_eq!(first["events"][0]["kind"], "gate_denied");
+        assert_eq!(first["events"][0]["outcome"], reason);
+        assert!(first["events"][0]["recorded_at"].is_string());
+        assert_eq!(first, status());
+        assert!(!f.cli("advance").output().unwrap().status.success());
+        let after = status();
+        assert_eq!(after["tasks"], first["tasks"]);
+        assert_eq!(after["tasks"][0]["attempt"], 0);
+        assert_eq!(after["events"].as_array().unwrap().len(), 2);
+        assert_eq!(after["events"][1]["outcome"], reason);
+        assert_eq!(after["events"][0], first["events"][0]);
         assert!(!f.run_dir().join("task-0-attempt-1").exists());
     }
 }
@@ -868,7 +902,129 @@ fn solution_lost_receipt_or_revoked_approval_blocks_integration() {
     assert_eq!(f.integration_status()["tasks"][0]["key"], key);
     fs::write(f.dir.path().join("approval.json.revoked"), "withdrawn").unwrap();
     assert!(!f.decide("a", key).status.success());
+    let journal = coordinator_events(&f);
+    assert_eq!(
+        journal.last().unwrap()["outcome"],
+        "approval_revoked_or_unavailable"
+    );
     assert!(f.integration_status()["tasks"][0]["key"].is_null());
+}
+
+#[test]
+fn resume_checks_current_authority_before_changing_pause_state() {
+    let f = Fixture::new();
+    let mut cmd = solution_trial(&f, "repair", 4);
+    let marker = f.dir.path().join("approval.json.revoked");
+    fs::write(&marker, "sensitive reason that must stay private").unwrap();
+    assert!(!cmd.output().unwrap().status.success());
+    let status = |mode| {
+        let out = f.cli(mode).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    let paused = status("run-pause");
+    assert_eq!(paused["paused"], true);
+    let refused = f.cli("run-resume").output().unwrap();
+    assert!(!refused.status.success());
+    let after = status("run-status");
+    assert_eq!(after["paused"], true);
+    assert_eq!(after["tasks"], paused["tasks"]);
+    assert_eq!(
+        after["events"][2]["outcome"],
+        "approval_revoked_or_unavailable"
+    );
+    assert!(!after.to_string().contains("sensitive reason"));
+    assert!(!f.run_dir().join("task-0-attempt-1").exists());
+    fs::remove_file(marker).unwrap();
+    let resumed = status("run-resume");
+    assert_eq!(resumed["paused"], false);
+    assert_eq!(resumed["events"][3]["kind"], "resume");
+    assert_eq!(resumed["tasks"], paused["tasks"]);
+}
+
+fn mock_review_graph(root: &Path) -> Value {
+    for role in ["reviewer", "checker"] {
+        let grants = if role == "reviewer" {
+            vec!["invoke:checker"]
+        } else {
+            vec![]
+        };
+        let manifest = json!({"abi":"fastgentic:runtime/application@0.1.0","capability":role,"contract":format!("forgegentic.{role}@1"),"max_grants":grants});
+        fs::write(
+            root.join(format!("{role}.json")),
+            json!({"manifest":manifest.to_string()}).to_string(),
+        )
+        .unwrap();
+    }
+    json!({"routes":{"reviewer":{"component":"review-host","release":"reviewer.json"},"checker":{"component":"review-host","release":"checker.json"}},"identities":{"planner":{"scopes":["invoke:reviewer","invoke:checker"]}}})
+}
+
+#[test]
+fn invalid_review_dependencies_stop_before_host_or_worker() {
+    for (case, reason) in [
+        ("route", "missing checker dependency route"),
+        ("scope", "missing planner scope invoke:checker"),
+        ("grant", "undeclared reviewer dependency invoke:checker"),
+        ("contract", "incompatible checker dependency contract"),
+    ] {
+        let f = Fixture::new();
+        let root = f.dir.path();
+        let mut cmd = solution_trial(&f, "repair", 4);
+        f.script(
+            "review-host",
+            &format!(
+                "#!/bin/sh\ntouch '{}'\nexit 1\n",
+                root.join("called").display()
+            ),
+        );
+        let mut cfg = mock_review_graph(root);
+        match case {
+            "route" => {
+                cfg["routes"].as_object_mut().unwrap().remove("checker");
+            }
+            "scope" => cfg["identities"]["planner"]["scopes"] = json!(["invoke:reviewer"]),
+            _ => {
+                let file = root.join(if case == "grant" {
+                    "reviewer.json"
+                } else {
+                    "checker.json"
+                });
+                let mut release: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+                let mut m: Value =
+                    serde_json::from_str(release["manifest"].as_str().unwrap()).unwrap();
+                if case == "grant" {
+                    m["max_grants"] = json!([])
+                } else {
+                    m["contract"] = json!("forgegentic.checker@2")
+                }
+                release["manifest"] = json!(m.to_string());
+                fs::write(file, release.to_string()).unwrap();
+            }
+        }
+        let deployment = root.join("deployment.json");
+        fs::write(&deployment, cfg.to_string()).unwrap();
+        attach_reviewer(
+            &f,
+            &root.join("review-host"),
+            &deployment,
+            json!(["independent-review"]),
+        );
+        for _ in 0..2 {
+            let out = cmd.output().unwrap();
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                !out.status.success() && err.contains(reason),
+                "{case}: {err}"
+            );
+            assert!(!root.join("called").exists());
+            assert!(!f.run_dir().join("plan-review/step-0.intent").exists());
+            assert!(!f.run_dir().join("task-0-attempt-1").exists());
+        }
+    }
 }
 
 fn attach_reviewer(f: &Fixture, host: &Path, deployment: &Path, controls: Value) {
@@ -966,10 +1122,9 @@ fi
 "#,
     );
     let root = f.dir.path();
-    fs::write(root.join("review-release.json"), "revision 1").unwrap();
     fs::write(
         root.join("mock-deployment.json"),
-        r#"{"routes":{"reviewer":{"component":"review-host","release":"review-release.json"}}}"#,
+        mock_review_graph(root).to_string(),
     )
     .unwrap();
     attach_reviewer(
@@ -991,7 +1146,8 @@ fi
         );
         assert!(!f.run_dir().join("task-0-attempt-1").exists());
     }
-    fs::write(root.join("review-release.json"), "revision 2").unwrap();
+    let file = root.join("reviewer.json");
+    fs::write(&file, format!("{} ", fs::read_to_string(&file).unwrap())).unwrap();
     let changed = cmd.output().unwrap();
     assert!(!changed.status.success());
     assert!(String::from_utf8_lossy(&changed.stderr).contains("checkpoint changed"));
@@ -1080,7 +1236,44 @@ fn studio_idea_is_data_and_changed_attachments_block_dispatch() {
     fs::write(folder.join("0"), "tampered").unwrap();
     let output = run.output().unwrap();
     assert!(String::from_utf8_lossy(&output.stderr).contains("attachment changed"));
+    assert_eq!(
+        coordinator_events(&f).last().unwrap()["outcome"],
+        "attachment_changed_or_untrusted"
+    );
     assert!(!bind().status.success());
+    let list = |product: &str| {
+        Command::new(env!("CARGO_BIN_EXE_forgegentic"))
+            .env("FORGEGENTIC_HOME", &root)
+            .arg("studio-missions")
+            .arg(&repo)
+            .arg(product)
+            .output()
+            .unwrap()
+    };
+    assert!(!list("another").status.success());
+    let empty = list("product");
+    assert!(empty.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&empty.stdout).unwrap(),
+        json!([])
+    );
+    let links = studio.join("mission-links");
+    fs::create_dir_all(&links).unwrap();
+    let name = digest(
+        serde_json::to_string(&json!(["product", "idea"]))
+            .unwrap()
+            .as_bytes(),
+    );
+    fs::write(
+        links.join(format!("{name}.json")),
+        json!({"root":f.run_dir(),"definition":"changed"}).to_string(),
+    )
+    .unwrap();
+    let result = list("product");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&result.stdout).unwrap(),
+        json!([{"idea":"idea","phase":"blocked"}])
+    );
     assert!(!f.run_dir().join("plan-review").exists());
     assert!(!f.run_dir().join("task-0-attempt-1").exists());
 }
@@ -1242,13 +1435,8 @@ set -eu
 pin=$(shasum -a 256 "$6" | cut -d ' ' -f1)
 printf '{"execution":"fixture","status":"completed","revision":1,"failure":null,"output_json":"{\\"control\\":\\"independent-review\\",\\"present\\":false,\\"recommendation\\":\\"add\\",\\"plan_sha256\\":\\"%s\\"}"}\n' "$pin"
 "#);
-    fs::write(root.join("release"), "fixture").unwrap();
     let deployment = root.join("review.json");
-    fs::write(
-        &deployment,
-        r#"{"routes":{"reviewer":{"component":"review-host","release":"release"}}}"#,
-    )
-    .unwrap();
+    fs::write(&deployment, mock_review_graph(root).to_string()).unwrap();
     attach_reviewer(&f, &root.join("review-host"), &deployment, json!(["audit"]));
     let plan_path = root.join("plan.json");
     let mut plan: Value = serde_json::from_slice(&fs::read(&plan_path).unwrap()).unwrap();

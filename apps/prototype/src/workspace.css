@@ -200,3 +200,9 @@
   gap: 10px;
   overflow-wrap: anywhere;
 }
+
+.wp-content code { overflow-wrap: anywhere; }
+.extension-content details { padding: 12px 0; margin-top: 8px; border-top: 1px solid #e8ece5; }
+.extension-content summary { cursor: pointer; font-weight: 600; font-size: 14px; color: #225841; }
+.extension-content details[open] > summary { margin-bottom: 10px; }
+.extension-content input[type=file] { display: block; margin: 6px 0 12px; max-width: 100%; }

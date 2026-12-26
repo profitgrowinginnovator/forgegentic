@@ -107,7 +107,16 @@ impl Guest for Component {
                 "checker".into(),
                 "forgegentic.checker@1".into(),
                 input,
-                "check-plan".into(),
+                // Retries of a stage replay its receipt. Finalization needs a fresh read.
+                if cfg!(feature = "progress")
+                    && checkpoint
+                        .as_deref()
+                        .is_some_and(|b| b.starts_with(b"checked:"))
+                {
+                    "recheck-plan".into()
+                } else {
+                    "check-plan".into()
+                },
             )
             .await;
             let StepResult::Completed(bytes) = result else {
