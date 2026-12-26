@@ -95,3 +95,9 @@ cargo test --locked --test orchestration signed_reviewer_precedes_worker_and_rep
 ```
 
 The test uses synthetic owner receipts and a fixture worker. The missing-control and present-control plans use separate temporary repositories. Review decisions and replayed decisions appear on lines beginning with FG_REVIEW.
+
+## Unresolved Fastgentic effects
+
+An effect with an unknown outcome requires reconciliation before another attempt. The procurement verifier stops when a host output has failure `unknown-effect` or subscription `effects`. It records the affected execution and revision in protected evidence and returns mandatory BLOCKED cases. The coordinator also checks these two markers in the structured receipt inside an older finding's observed JSON string. Either marker overrides PASS and FAIL labels. Ordinary text mentioning effects has no special meaning.
+
+When the solution reason is `effect reconciliation required`, retain the verifier report, provider records and execution journal. Inspect the exact execution and revision under independent operator authority. A missing purchase row alone does not establish that every effect was absent. Do not resubmit the request, reset attempts or edit the saved evidence. A completed technical reconciliation does not approve integration or release.

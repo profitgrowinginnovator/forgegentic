@@ -674,7 +674,12 @@ observed=$(cat result)
 status=FAIL
 if test "$observed" = verified; then status=PASS; fi
 case "$1" in
+ effect-fail|effect-pass)
+   if test "$1" = effect-pass; then status=PASS; fi
+   cases='{"id":"TC-01","status":"'"$status"'","observed":"{\"receipt\":{\"failure\":\"unknown-effect\",\"status\":\"waiting\",\"subscription\":\"effects\",\"execution\":\"private-test-id\",\"revision\":8},\"row\":null}"}'
+   ;;
  unavailable) exit 75 ;;
+ unresolved) cases='{"id":"TC-01","status":"BLOCKED","observed":"effect reconciliation required"}' ;;
  missing) cases='' ;;
  stale) FORGEGENTIC_COMMIT=stale; cases='' ;;
  *) cases=$(printf '{"id":"TC-01","status":"%s","observed":"%s"}' "$status" "$observed") ;;
@@ -731,6 +736,61 @@ fn solution_blocks_incomplete_or_stale_reports_without_retry() {
         assert_eq!(d["next_action"], "stop");
         assert!(!dir.join("candidate.json").exists());
     }
+}
+
+#[test]
+fn legacy_effect_receipts_prevent_repair_and_integration() {
+    for mode in ["effect-pass", "effect-fail"] {
+        let f = Fixture::new();
+        let output = solution_trial(&f, mode, 4).output().unwrap();
+        let dir = f.run_dir().join("task-0-attempt-1");
+        let report: Value =
+            serde_json::from_slice(&fs::read(dir.join("acceptance.stdout")).unwrap()).unwrap();
+        assert_eq!(
+            report["cases"][0]["status"],
+            if mode == "effect-pass" {
+                "PASS"
+            } else {
+                "FAIL"
+            }
+        );
+        let observed: Value =
+            serde_json::from_str(report["cases"][0]["observed"].as_str().unwrap()).unwrap();
+        assert_eq!(observed["receipt"]["failure"], "unknown-effect");
+        assert_result(output, false, "a\tfailed\t1\n");
+        for _ in 0..2 {
+            let status = f.integration_status();
+            let task = &status["tasks"][0];
+            assert_eq!(task["solution"]["outcome"], "evidence_blocked");
+            assert_eq!(task["solution"]["reason"], "effect reconciliation required");
+            assert!(task["key"].is_null() && task["candidate"].is_null());
+            let diagnostic = fs::read_to_string(dir.join("diagnostic.json")).unwrap();
+            assert!(!diagnostic.contains("private-test-id"));
+            assert!(!f.cli("advance").output().unwrap().status.success());
+        }
+        assert!(!f.run_dir().join("task-0-attempt-2").exists());
+    }
+}
+
+#[test]
+fn unresolved_effect_stops_repairs_across_restart() {
+    let f = Fixture::new();
+    let mut cmd = solution_trial(&f, "unresolved", 4);
+    assert_result(cmd.output().unwrap(), false, "a\tfailed\t1\n");
+    let dir = f.run_dir().join("task-0-attempt-1");
+    let path = dir.join("diagnostic.json");
+    let bytes = fs::read(&path).unwrap();
+    let actual: Value =
+        serde_json::from_slice(&fs::read(dir.join("acceptance.stdout")).unwrap()).unwrap();
+    assert_eq!(actual["cases"][0]["status"], "BLOCKED");
+    let diagnostic: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(diagnostic["reason"], "mandatory case TC-01 unresolved");
+    assert_eq!(diagnostic["outcome"], "evidence_blocked");
+    assert_eq!(diagnostic["next_action"], "stop");
+    assert!(!f.cli("advance").output().unwrap().status.success());
+    assert_eq!(bytes, fs::read(path).unwrap());
+    assert!(!f.run_dir().join("task-0-attempt-2").exists());
+    assert!(!dir.join("candidate.json").exists());
 }
 
 #[test]

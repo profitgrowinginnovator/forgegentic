@@ -1,6 +1,6 @@
 [package]
 name = "forgegentic"
-version = "1.0.0-alpha.7-dev.1"
+version = "1.0.0-alpha.7-dev.2"
 edition = "2024"
 description = "Forgegentic Studio and workflow engine"
 license = "MIT"

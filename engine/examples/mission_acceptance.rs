@@ -28,6 +28,37 @@ fn write(p: impl AsRef<Path>, v: &Value) -> Result<()> {
     fs::write(p, serde_json::to_vec(v)?)?;
     Ok(())
 }
+#[derive(Debug)]
+struct UnresolvedEffect(Value);
+impl std::fmt::Display for UnresolvedEffect {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("effect reconciliation required before verification can continue")
+    }
+}
+impl std::error::Error for UnresolvedEffect {}
+
+fn check_effect(response: &Value) -> Result<()> {
+    let r = &response["output"];
+    if r["failure"] == "unknown-effect" || r["subscription"] == "effects" {
+        return Err(UnresolvedEffect(r.clone()).into());
+    }
+    Ok(())
+}
+
+fn report_cases(result: Result<Vec<Value>>) -> Result<Vec<Value>> {
+    match result {
+        Ok(cases) => Ok(cases),
+        Err(error) => {
+            let effect = error.downcast::<UnresolvedEffect>()?;
+            let observed=json!({"reason":"effect reconciliation required","execution":effect.0["execution"],"revision":effect.0["revision"]}).to_string();
+            Ok(["GBP-99999", "GBP-100000", "GBP-100001", "REVIEW-REPLAY"]
+                .into_iter()
+                .map(|id| json!({"id":id,"status":"BLOCKED","observed":observed}))
+                .collect())
+        }
+    }
+}
+
 struct Host {
     child: Child,
     out: BufReader<ChildStdout>,
@@ -56,6 +87,7 @@ impl Host {
         self.out.read_line(&mut line)?;
         let r: Value = serde_json::from_str(&line).context("host response")?;
         eprintln!("{}", json!({"op":op,"principal":user,"response":r}));
+        check_effect(&r)?;
         Ok(r)
     }
     fn call(&mut self, op: &str, user: &str, args: &Value) -> Result<Value> {
@@ -107,10 +139,10 @@ fn stage(profile: &Path, pin: &str, work: &Path) -> Result<()> {
     write(work.join("deployment.json"), &deployment)?;
     Ok(())
 }
-fn build(work: &Path) -> Result<bool> {
+fn build(work: &Path, source: &Path) -> Result<bool> {
     let mut app = read(work.join("application-template.json"))?;
     for role in ["submit", "review", "confirm"] {
-        let config = read(format!("{role}.json"))?;
+        let config = read(source.join(format!("{role}.json")))?;
         fn safe(v: &Value) -> bool {
             match v {
                 Value::Object(o) => o.iter().all(|(k, v)| !k.starts_with('$') && safe(v)),
@@ -198,10 +230,10 @@ fn row(work: &Path, id: &str) -> Result<Value> {
     Ok(record)
 }
 fn verify(work: &Path) -> Result<Vec<Value>> {
-    verify_amounts(work, [99999, 100000, 100001], false)
+    verify_amounts(work, [99999, 100000, 100001])
 }
 
-fn verify_amounts(work: &Path, amounts: [u64; 3], revoke: bool) -> Result<Vec<Value>> {
+fn verify_amounts(work: &Path, amounts: [u64; 3]) -> Result<Vec<Value>> {
     ensure!(
         amounts[0] < 100000 && amounts[1] >= 100000 && amounts[2] > amounts[1],
         "expected one automatic and two ordered review amounts"
@@ -214,12 +246,14 @@ fn verify_amounts(work: &Path, amounts: [u64; 3], revoke: bool) -> Result<Vec<Va
         &json!({"records":plans["migrate"],"arguments":{}}),
     )?;
     ensure!(init["version"] == 1, "migration");
+    let mut expected_events = vec![];
     let mut pending = vec![];
     let mut cases = vec![];
     let mut record = |id: &str, pass: bool, why: Value| {
         cases
             .push(json!({"id":id,"status":if pass{"PASS"}else{"FAIL"},"observed":why.to_string()}));
     };
+    reject_empty_id(&mut host, work, amounts[1], amounts[0])?;
     let invalid = host.run(
         "submit",
         "caller",
@@ -234,6 +268,10 @@ fn verify_amounts(work: &Path, amounts: [u64; 3], revoke: bool) -> Result<Vec<Va
             "{}-{amount}",
             work.file_name().unwrap().to_string_lossy().replace('.', "")
         );
+        expected_events.push((id.clone(), "requester"));
+        if amount >= 100000 {
+            expected_events.push((format!("resolve-{id}"), "reviewer"));
+        }
         let advisory = read(work.join(format!("model-{amount}.json")))?;
         ensure!(
             advisory["advisory"] == true && advisory["amount"] == amount,
@@ -266,7 +304,7 @@ fn verify_amounts(work: &Path, amounts: [u64; 3], revoke: bool) -> Result<Vec<Va
         }
     }
     drop(host);
-    if revoke {
+    {
         let file = work.join("deployment.json");
         let original = read(&file)?;
         let mut limited = original.clone();
@@ -280,7 +318,7 @@ fn verify_amounts(work: &Path, amounts: [u64; 3], revoke: bool) -> Result<Vec<Va
         scopes.retain(|s| s != "deliver:review");
         write(file.clone(), &limited)?;
         let mut restricted = Host::start(work)?;
-        ensure!(pending.len() == 2, "missing review waits");
+        // Preserve boundary FAIL diagnostics even when only one submission reached review.
         for (id, input, receipt, initial) in &pending {
             let event = json!({"execution":receipt["execution"],"revision":receipt["revision"],"event_id":format!("revoked-{id}"),"payload":{"choice":"approve","note":"Denied"}});
             let denied = restricted.dispatch("deliver", "reviewer", &event)?;
@@ -358,13 +396,14 @@ fn verify_amounts(work: &Path, amounts: [u64; 3], revoke: bool) -> Result<Vec<Va
         work,
         "select request_id,json_extract(payload,'$.actor') as actor from fg7procure_outbox order by request_id",
     )?;
-    let rows = events.as_array().context("outbox")?;
+    expected_events.sort_unstable();
+    let expected: Vec<Value> = expected_events
+        .into_iter()
+        .map(|(id, actor)| json!({"request_id":id,"actor":actor}))
+        .collect();
     record(
         "REVIEW-REPLAY",
-        verified == 2
-            && rows.len() == 5
-            && rows.iter().filter(|e| e["actor"] == "reviewer").count() == 2
-            && rows.iter().filter(|e| e["actor"] == "requester").count() == 3,
+        verified == 2 && events == Value::Array(expected),
         events,
     );
     Ok(cases)
@@ -382,8 +421,11 @@ fn main() -> Result<()> {
     let contract = digest(Path::new(&env::var("FORGEGENTIC_CONTRACT")?))?;
     let acceptance = digest(Path::new(&env::var("FORGEGENTIC_ACCEPTANCE")?))?;
     let attempt = env::var("FORGEGENTIC_ATTEMPT")?.parse::<u32>()?;
-    ensure!(build(work.path())?, "application could not be built");
-    let cases = verify(work.path())?;
+    ensure!(
+        build(work.path(), Path::new("."))?,
+        "application could not be built"
+    );
+    let cases = report_cases(verify(work.path()))?;
     println!(
         "{}",
         json!({"contract_sha256":contract,"acceptance_sha256":acceptance,"commit":commit,"attempt":attempt,"cases":cases})
@@ -408,11 +450,31 @@ fn replay_revoked_review() -> Result<()> {
 
 #[cfg(test)]
 fn replay(fresh: Option<(PathBuf, [u64; 3])>) -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let work = replay_workspace(&temp)?;
+    let results = if let Some((dir, amounts)) = fresh {
+        for amount in amounts {
+            let file = format!("model-{amount}.json");
+            fs::copy(dir.join(&file), work.join(file))?;
+        }
+        verify_amounts(&work, amounts)?
+    } else {
+        verify(&work)?
+    };
+    println!("{}", json!(results));
+    ensure!(
+        results.len() == 4 && results.iter().all(|r| r["status"] == "PASS"),
+        "journey did not pass"
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+fn replay_workspace(temp: &tempfile::TempDir) -> Result<PathBuf> {
     let source = PathBuf::from(env::var_os("FG_MISSION_RUNTIME").context("runtime fixture")?)
         .canonicalize()?;
     let host = PathBuf::from(env::var_os("FG_MISSION_HOST").context("operator-selected adapter")?)
         .canonicalize()?;
-    let temp = tempfile::tempdir()?;
     let work = temp.path().canonicalize()?;
     let routes = read(source.join("application.routes.json"))?;
     let mut deployment = read(source.join("deployment-template.json"))?;
@@ -445,19 +507,220 @@ fn replay(fresh: Option<(PathBuf, [u64; 3])>) -> Result<()> {
         deployment["routes"][route]["files"][0]["path"] = json!(work.join(dir));
     }
     write(work.join("deployment.json"), &deployment)?;
-    let results = if let Some((dir, amounts)) = fresh {
-        for amount in amounts {
-            let file = format!("model-{amount}.json");
-            fs::copy(dir.join(&file), work.join(file))?;
-        }
-        verify_amounts(&work, amounts, true)?
-    } else {
-        verify(&work)?
-    };
-    println!("{}", json!(results));
+    Ok(work)
+}
+
+#[test]
+#[ignore = "requires authenticated mission adapter and signed runtime fixture"]
+fn reject_empty_request_id_below_threshold() -> Result<()> {
+    check_empty_id(99999, 100000)
+}
+#[test]
+#[ignore = "requires authenticated mission adapter and signed runtime fixture"]
+fn reject_empty_request_id_at_threshold() -> Result<()> {
+    check_empty_id(100000, 99999)
+}
+
+#[cfg(test)]
+fn check_empty_id(amount: u64, other: u64) -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let work = replay_workspace(&temp)?;
+    let mut host = Host::start(&work)?;
+    let plans = read(work.join("plans.json"))?;
+    let init = host.call(
+        "records",
+        "setup",
+        &json!({"records":plans["migrate"],"arguments":{}}),
+    )?;
+    ensure!(init["version"] == 1, "migration");
+    reject_empty_id(&mut host, &work, amount, other)
+}
+
+fn reject_empty_id(host: &mut Host, work: &Path, amount: u64, other: u64) -> Result<()> {
+    let purchases = || inspect(work, "select * from fg7procure_e_purchase order by c_id");
+    ensure!(purchases()? == json!([]), "expected empty fixture");
+    {
+        let receipt = host.run(
+            "submit",
+            "caller",
+            &json!({"request_id":"","amount":amount,"rationale":"test"}),
+        )?;
+        ensure!(
+            receipt["status"] == "failed"
+                && receipt["failure"] == "invalid-input"
+                && receipt["output_json"].is_null(),
+            "empty ID admitted at {amount}"
+        );
+        ensure!(
+            purchases()? == json!([]),
+            "invalid ID persisted at {amount}"
+        );
+    }
+    let conflict = host.dispatch(
+        "submit",
+        "caller",
+        &json!({"request_id":"","amount":other,"rationale":"test"}),
+    )?;
     ensure!(
-        results.len() == 4 && results.iter().all(|r| r["status"] == "PASS"),
-        "journey did not pass"
+        conflict["error"] == "idempotency key conflict" && purchases()? == json!([]),
+        "conflicting empty ID changed records"
     );
+    Ok(())
+}
+
+#[test]
+#[ignore = "local signed procurement fixture required"]
+fn routing_comparison_inclusive() -> Result<()> {
+    comparison_fixture(false)
+}
+
+#[test]
+#[ignore = "local signed procurement fixture required"]
+fn routing_comparison_strict() -> Result<()> {
+    comparison_fixture(true)
+}
+
+// A development mutation test. No change to an enrolled checkout or mission.
+#[cfg(test)]
+fn comparison_fixture(strict: bool) -> Result<()> {
+    let root = PathBuf::from(env::var_os("FG_COMPARISON_INPUTS").context("fixture")?);
+    let profile = PathBuf::from(env::var_os("FG_COMPARISON_PROFILE").context("profile")?);
+    let temp = tempfile::tempdir()?;
+    let work = temp.path().canonicalize()?;
+    stage(
+        &profile,
+        "4e05edb09b63cf2724ff67348871fa452f91806eb9483b5eb678a8e7eb534d98",
+        &work,
+    )?;
+    for (name, pin) in [
+        (
+            "submit.json",
+            "8927eebd1dc520cf978f6a7b7e78c767a09c436ba32b0bdaac8c2b33cda03b94",
+        ),
+        (
+            "review.json",
+            "9aa35798a3bafe55eeaf4de1a7d5136aed3b9370c0ec36ea4d191c810321bb7f",
+        ),
+        (
+            "confirm.json",
+            "576826cb071f33e79a2162334c8e0f411d6b57bcbdbf42abeeb99c61008f3ba6",
+        ),
+    ] {
+        // Preserve the original amount checks in confirmation on both sides.
+        let attempt = if name == "confirm.json" {
+            "attempt-1"
+        } else {
+            "attempt-2"
+        };
+        fs::copy(root.join(attempt).join(name), work.join(name))?;
+        ensure!(digest(&work.join(name))? == pin, "fixture drift");
+    }
+    let path = work.join("submit.json");
+    let mut config = read(&path)?;
+    let rules = &mut config["steps"][0]["bindings"];
+    ensure!(
+        rules["valid"]["source"] == "request_id != '' && amount >= 0",
+        "guard drift"
+    );
+    ensure!(
+        rules["requires_review"]["source"] == "amount >= 100000",
+        "routing drift"
+    );
+    if strict {
+        rules["requires_review"]["source"] = json!("amount > 100000");
+    }
+    write(path, &config)?;
+    ensure!(build(&work, &work)?, "build failed");
+    let app = digest(&work.join("application.wasm"))?;
+    let mut host = Host::start(&work)?;
+    let plans = read(work.join("plans.json"))?;
+    host.call(
+        "records",
+        "setup",
+        &json!({"records":plans["migrate"],"arguments":{}}),
+    )?;
+    let mut expected = vec![];
+    for amount in [99999, 100000, 100001] {
+        let id = format!("comparison-{amount}");
+        let note = read(work.join(format!("model-{amount}.json")))?;
+        let input =
+            json!({"request_id":id,"amount":amount,"rationale":note["reply"]["result"]["text"]});
+        let result = host.run("submit", "caller", &input);
+        let receipt = if strict && amount == 100000 {
+            // Only this isolated diagnostic inspects the stop and continues
+            // with an unrelated request. The verifier returns immediately.
+            let error = result.expect_err("unresolved effect must interrupt verification");
+            let receipt = error
+                .downcast_ref::<UnresolvedEffect>()
+                .context("missing effect receipt")?
+                .0
+                .clone();
+            let blocked = report_cases(Err(error))?;
+            ensure!(
+                blocked.len() == 4 && blocked.iter().all(|c| c["status"] == "BLOCKED"),
+                "effect was retryable"
+            );
+            println!("{}", json!({"blocked_cases":blocked}));
+            receipt
+        } else {
+            result?
+        };
+        let purchase = row(&work, &id)?;
+        let events = inspect(
+            &work,
+            "select request_id from fg7procure_outbox order by request_id",
+        )?;
+        println!(
+            "{}",
+            json!({"comparison_test":true,"strict":strict,"app":app,"amount":amount,"receipt":receipt,"row":purchase,"events":events})
+        );
+        if strict && amount == 100000 {
+            ensure!(
+                receipt["status"] == "waiting"
+                    && receipt["subscription"] == "effects"
+                    && receipt["failure"] == "unknown-effect"
+                    && receipt["output_json"].is_null()
+                    && purchase.is_null(),
+                "expected unresolved effect with no purchase, never a review or approval"
+            );
+        } else {
+            expected.push(json!({"request_id":id}));
+            let (status, state) = if amount < 100000 {
+                ("completed", "completed")
+            } else {
+                ("waiting", "pending")
+            };
+            ensure!(
+                receipt["status"] == status
+                    && receipt["failure"].is_null()
+                    && purchase["c_status"] == state
+                    && purchase["c_amount"] == amount
+                    && purchase["c_revision"] == 1,
+                "unexpected routing"
+            );
+            if amount >= 100000 {
+                ensure!(receipt["subscription"] == "review", "wrong wait");
+            }
+        }
+        expected.sort_by_key(|e| e["request_id"].to_string());
+        ensure!(events.as_array() == Some(&expected), "outbox mismatch");
+    }
+    Ok(())
+}
+
+#[test]
+fn unresolved_effects_block_without_masking_other_errors() -> Result<()> {
+    for marker in [
+        json!({"failure":"unknown-effect"}),
+        json!({"subscription":"effects"}),
+    ] {
+        let error = check_effect(&json!({"output":marker})).unwrap_err();
+        let blocked = report_cases(Err(error))?;
+        assert_eq!(blocked.len(), 4);
+        assert!(blocked.iter().all(|case| case["status"] == "BLOCKED"));
+    }
+    check_effect(&json!({"output":{"status":"waiting","subscription":"review"}}))?;
+    check_effect(&json!({"output":{"status":"failed","failure":"invalid-input"}}))?;
+    assert!(report_cases(Err(anyhow::anyhow!("other"))).is_err());
     Ok(())
 }

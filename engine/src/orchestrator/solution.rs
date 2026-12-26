@@ -217,6 +217,19 @@ impl Solution {
             if !required.remove(&finding.id) || finding.observed.trim().is_empty() {
                 return Err("duplicate, unexpected or unsupported result".into());
             }
+            // Legacy procurement reports embed the Fastgentic receipt in
+            // observed. An unresolved effect overrides even a PASS label.
+            // Never include provider data or execution IDs in the diagnosis.
+            if let Ok(observed) = serde_json::from_str::<serde_json::Value>(&finding.observed) {
+                let receipt = &observed["receipt"];
+                if receipt["failure"] == "unknown-effect"
+                    || receipt["subscription"] == "effects"
+                    || (matches!(finding.status, Status::Blocked)
+                        && observed["reason"] == "effect reconciliation required")
+                {
+                    return Err("effect reconciliation required".into());
+                }
+            }
             match finding.status {
                 Status::Pass => (),
                 Status::Fail => failures.push(finding.id),
@@ -332,6 +345,24 @@ fn incomplete_or_ambiguous_evidence_never_triggers_repair_or_pass() -> Result<()
         write(&invalid)?;
         assert_eq!(gate.assess(dir, "candidate", 1, true)?, "evidence_blocked");
     }
+    for marker in [
+        json!({"failure":"unknown-effect"}),
+        json!({"subscription":"effects"}),
+    ] {
+        for label in ["PASS", "FAIL"] {
+            let mut effect = report.clone();
+            effect["cases"][1]["status"] = json!(label);
+            effect["cases"][1]["observed"] = json!(json!({"receipt":marker}).to_string());
+            write(&effect)?;
+            assert_eq!(gate.assess(dir, "candidate", 1, true)?, "evidence_blocked");
+            assert!(gate.verify_pass(dir, "candidate", 1).is_err());
+        }
+    }
+    let mut ordinary = report.clone();
+    ordinary["cases"][1]["observed"] =
+        json!(json!({"receipt":{"subscription":"review"},"note":"unknown-effect"}).to_string());
+    write(&ordinary)?;
+    assert_eq!(gate.assess(dir, "candidate", 1, true)?, "acceptance_failed");
     for field in ["contract_sha256", "acceptance_sha256", "commit"] {
         let mut invalid = report.clone();
         invalid[field] = json!("stale");
