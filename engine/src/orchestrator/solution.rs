@@ -224,8 +224,7 @@ impl Solution {
                 let receipt = &observed["receipt"];
                 if receipt["failure"] == "unknown-effect"
                     || receipt["subscription"] == "effects"
-                    || (matches!(finding.status, Status::Blocked)
-                        && observed["reason"] == "effect reconciliation required")
+                    || observed["reason"] == "effect reconciliation required"
                 {
                     return Err("effect reconciliation required".into());
                 }
@@ -386,6 +385,20 @@ fn incomplete_or_ambiguous_evidence_never_triggers_repair_or_pass() -> Result<()
             assert_eq!(gate.assess(dir, "candidate", 1, true)?, "evidence_blocked");
             assert!(gate.verify_pass(dir, "candidate", 1).is_err());
         }
+    }
+    for label in ["PASS", "FAIL", "BLOCKED", "SKIPPED"] {
+        let mut effect = report.clone();
+        effect["cases"][0]["status"] = json!("PASS");
+        effect["cases"][1]["status"] = json!(label);
+        effect["cases"][1]["observed"] = json!(
+            json!({
+                "reason":"effect reconciliation required","execution":"fixture","revision":8
+            })
+            .to_string()
+        );
+        write(&effect)?;
+        assert_eq!(gate.assess(dir, "candidate", 1, true)?, "evidence_blocked");
+        assert!(gate.verify_pass(dir, "candidate", 1).is_err());
     }
     let mut ordinary = report.clone();
     ordinary["cases"][1]["observed"] =
