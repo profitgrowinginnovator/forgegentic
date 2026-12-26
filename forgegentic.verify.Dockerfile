@@ -3,7 +3,7 @@ FROM rust:1.96-slim-bookworm
 COPY --from=node /usr/local/bin/node /usr/local/bin/
 COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 RUN ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
-    && apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev git sqlite3 coreutils tar gzip chromium fonts-liberation \
+    && apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev git openssh-client sqlite3 coreutils tar gzip chromium fonts-liberation \
     && rm -rf /var/lib/apt/lists/* \
     && rustup component add rustfmt clippy
 ENV CARGO_HOME=/opt/dependencies/cargo
