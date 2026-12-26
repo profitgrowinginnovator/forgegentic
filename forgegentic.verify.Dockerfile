@@ -17,3 +17,6 @@ RUN mkdir -p /opt/dependencies/engine/src \
     && npm ci --ignore-scripts --no-audit --no-fund \
     && rm -rf /tmp/npm-cache /opt/dependencies/cargo/registry/src \
     && chmod -R a+rX /opt/dependencies
+
+# ssh-keygen resolves the unprivileged UID selected by the verifier.
+RUN groupadd --gid 1000 verifier && useradd --uid 1000 --gid 1000 --no-create-home --home-dir /work/home --shell /usr/sbin/nologin verifier
