@@ -1618,3 +1618,50 @@ printf 'verified\n' > result
     assert!(missing["attempts"][0]["worker_elapsed_ms"].is_null());
     assert_eq!(missing["attempts"][0]["outcome"], "passed");
 }
+
+#[test]
+fn queued_legacy_repair_rechecks_effect_before_dispatch() {
+    let f = Fixture::new();
+    let mut cmd = solution_trial(&f, "effect-fail", 4);
+    assert_result(cmd.output().unwrap(), false, "a\tfailed\t1\n");
+    let run = f.run_dir();
+    let attempt = run.join("task-0-attempt-1");
+    let report = fs::read(attempt.join("acceptance.stdout")).unwrap();
+    // Simulate restart with the old coordinator's saved retry decision.
+    for name in ["solution.json", "diagnostic.json"] {
+        let path = attempt.join(name);
+        let mut v: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        v["outcome"] = json!("acceptance_failed");
+        v["failed_checks"] = json!(["TC-01"]);
+        if name == "diagnostic.json" {
+            v["next_action"] = json!("retry");
+            v["category"] = json!("verification");
+            v["reason"] = json!("acceptance_failed: retry within approved scope");
+        } else {
+            v["reason"] = json!("mandatory assertion failed");
+        }
+        fs::write(path, v.to_string()).unwrap();
+    }
+    fs::write(attempt.join("outcome"), "acceptance_failed").unwrap();
+    assert!(Command::new("sqlite3").arg(run.join("run.sqlite"))
+        .arg("UPDATE attempts SET outcome='acceptance_failed'; UPDATE tasks SET status='pending' WHERE position=0;")
+        .status().unwrap().success());
+    for _ in 0..2 {
+        let out = f.cli("advance").output().unwrap();
+        assert!(!out.status.success());
+        assert!(
+            !run.join("task-0-attempt-2").exists(),
+            "queued retry launched"
+        );
+        assert_eq!(fs::read(attempt.join("acceptance.stdout")).unwrap(), report);
+    }
+    let status: Value =
+        serde_json::from_slice(&f.cli("run-status").output().unwrap().stdout).unwrap();
+    assert!(
+        status["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|event| event["outcome"] == "effect_reconciliation_required")
+    );
+}

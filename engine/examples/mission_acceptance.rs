@@ -118,7 +118,16 @@ impl Host {
         Ok(done)
     }
 }
-fn stage(profile: &Path, pin: &str, work: &Path) -> Result<()> {
+// Keep provider stores outside disposable build material (which includes
+// signing credentials). Never reopen a prior attempt's stores for writing.
+fn create_store(path: &Path) -> Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    ensure!(path.is_absolute(), "absolute reconciliation path required");
+    fs::DirBuilder::new().mode(0o700).create(path)?;
+    Ok(())
+}
+
+fn stage(profile: &Path, pin: &str, work: &Path, data: &Path) -> Result<()> {
     let manifest = profile.join("pins.json");
     ensure!(digest(&manifest)? == pin, "profile mismatch");
     let pins = read(manifest)?;
@@ -129,12 +138,12 @@ fn stage(profile: &Path, pin: &str, work: &Path) -> Result<()> {
         fs::copy(src, &dest)?;
         ensure!(digest(&dest)? == *hash, "profile file changed: {file}");
     }
-    for dir in ["state", "business", "home"] {
-        fs::create_dir(work.join(dir))?;
-    }
+    fs::create_dir(work.join("home"))?;
+    create_store(&data.join("state"))?;
+    create_store(&data.join("business"))?;
     let mut deployment = read(work.join("deployment-template.json"))?;
     for (route, dir) in [("execution-store", "state"), ("sql", "business")] {
-        deployment["routes"][route]["files"][0]["path"] = json!(work.join(dir));
+        deployment["routes"][route]["files"][0]["path"] = json!(data.join(dir));
     }
     write(work.join("deployment.json"), &deployment)?;
     Ok(())
@@ -194,14 +203,18 @@ fn build(work: &Path, source: &Path) -> Result<bool> {
     Ok(true)
 }
 fn inspect(work: &Path, query: &str) -> Result<Value> {
+    let deployment = read(work.join("deployment.json"))?;
+    let business = deployment["routes"]["sql"]["files"][0]["path"]
+        .as_str()
+        .context("missing business store")?;
     let r = Command::new("/usr/bin/sqlite3")
-        .current_dir(work)
+        .current_dir(business)
         .args([
             "-init",
             "/dev/null",
             "-readonly",
             "-json",
-            "business/business.sqlite",
+            "business.sqlite",
             query,
         ])
         .output()?;
@@ -412,7 +425,19 @@ fn main() -> Result<()> {
     let a: Vec<String> = env::args().collect();
     let profile = PathBuf::from(&a[1]).canonicalize()?;
     let work = tempfile::tempdir()?;
-    stage(&profile, &a[2], work.path())?;
+    let data = match env::var_os("FORGEGENTIC_RECONCILIATION_DIR") {
+        Some(path) => {
+            let path = PathBuf::from(path);
+            create_store(&path)?;
+            path
+        }
+        None => {
+            let path = tempfile::tempdir()?.keep();
+            eprintln!("Standalone provider stores retained at {}", path.display());
+            path
+        }
+    };
+    stage(&profile, &a[2], work.path(), &data)?;
     let commit = env::var("FORGEGENTIC_COMMIT")?;
     let head = Command::new("/usr/bin/git")
         .args(["rev-parse", "HEAD"])
@@ -425,7 +450,14 @@ fn main() -> Result<()> {
         build(work.path(), Path::new("."))?,
         "application could not be built"
     );
+    write(
+        data.join("subject.json"),
+        &json!({"commit":commit,"attempt":attempt,"profile_sha256":a[2],"application_sha256":digest(&work.path().join("application.wasm"))?}),
+    )?;
     let cases = report_cases(verify(work.path()))?;
+    if cases.iter().any(|c| c["status"] == "BLOCKED") {
+        write(data.join("blocked.json"), &json!(cases))?;
+    }
     println!(
         "{}",
         json!({"contract_sha256":contract,"acceptance_sha256":acceptance,"commit":commit,"attempt":attempt,"cases":cases})
@@ -587,10 +619,14 @@ fn comparison_fixture(strict: bool) -> Result<()> {
     let profile = PathBuf::from(env::var_os("FG_COMPARISON_PROFILE").context("profile")?);
     let temp = tempfile::tempdir()?;
     let work = temp.path().canonicalize()?;
+    let retained = tempfile::tempdir()?;
+    let data = retained.path().canonicalize()?.join("reconciliation");
+    create_store(&data)?;
     stage(
         &profile,
         "4e05edb09b63cf2724ff67348871fa452f91806eb9483b5eb678a8e7eb534d98",
         &work,
+        &data,
     )?;
     for (name, pin) in [
         (
@@ -705,6 +741,35 @@ fn comparison_fixture(strict: bool) -> Result<()> {
         expected.sort_by_key(|e| e["request_id"].to_string());
         ensure!(events.as_array() == Some(&expected), "outbox mismatch");
     }
+    drop(host);
+    temp.close()?;
+    ensure!(
+        data.join("business/business.sqlite").is_file(),
+        "business database not retained"
+    );
+    ensure!(
+        fs::read_dir(data.join("state"))?
+            .next()
+            .transpose()?
+            .is_some(),
+        "execution journal missing"
+    );
+    ensure!(
+        fs::read_dir(&data)?.count() == 2,
+        "unexpected build material retained"
+    );
+    Ok(())
+}
+
+#[test]
+fn private_provider_directory_rejects_reuse() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir()?;
+    let dir = root.path().join("reconciliation");
+    create_store(&dir)?;
+    assert_eq!(fs::metadata(&dir)?.permissions().mode() & 0o777, 0o700);
+    assert!(create_store(&dir).is_err());
+    assert!(create_store(Path::new("relative")).is_err());
     Ok(())
 }
 

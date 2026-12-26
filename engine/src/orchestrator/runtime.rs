@@ -67,6 +67,8 @@ impl Store {
             "mandate identity, scope or budget mismatch" => "mandate_scope_mismatch",
             "stale integration approval" => "stale_integration_approval",
             "integration decision already recorded" => "integration_already_decided",
+            "effect reconciliation required" => "effect_reconciliation_required",
+            "queued repair evidence changed" => "invalid_repair_evidence",
             "invalid integration decision" => "invalid_integration_decision",
             "solution evidence no longer matches the passing candidate" => {
                 "solution_evidence_changed"

@@ -540,6 +540,15 @@ fn orchestrate(authority: Option<Authority>, repo: &Path, plan: Plan, root: &Pat
                         }
                     }
                 }
+                // Re-evaluate persisted failures under current policy before
+                // allocating another attempt, including queues from older builds.
+                if let Some(gate) = &task.solution {
+                    for previous in 1..=states[position].attempts {
+                        store.guard(
+                            gate.verify_retry(&attempt_dir(&root, position, previous), previous),
+                        )?;
+                    }
+                }
                 let attempt = states[position].attempts + 1;
                 store.guard(run.check(&root))?;
                 if run.authority.is_some()
@@ -771,6 +780,8 @@ fn supervise(dir: &Path, freeze: Option<(&str, u32)>) -> Result<bool> {
                                 &snapshot.as_ref().ok_or("missing frozen candidate")?.commit;
                             let attempt = freeze.ok_or("missing frozen attempt")?.1;
                             gate.configure(&mut command, commit, attempt);
+                            command
+                                .env("FORGEGENTIC_RECONCILIATION_DIR", dir.join("reconciliation"));
                             Some((gate, commit, attempt))
                         }
                         None => None,

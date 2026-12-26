@@ -259,6 +259,35 @@ impl Solution {
             "outcome":outcome,"failed_checks":failed,"reason":reason
         }))
     }
+    pub(super) fn verify_retry(&self, dir: &Path, attempt: u32) -> Result<()> {
+        let snapshot: integration::Snapshot =
+            integration::read(&dir.join("snapshot.json"))?.ok_or("missing repair snapshot")?;
+        let failed = self.evaluate(dir, &snapshot.commit, attempt)?;
+        let expected = self.evidence(
+            dir,
+            &snapshot.commit,
+            attempt,
+            ("acceptance_failed", &failed, "mandatory assertion failed"),
+        )?;
+        let saved: serde_json::Value =
+            integration::read(&dir.join("solution.json"))?.ok_or("missing repair evidence")?;
+        let diagnostic: serde_json::Value =
+            integration::read(&dir.join("diagnostic.json"))?.ok_or("missing repair diagnostic")?;
+        if failed.is_empty()
+            || saved != expected
+            || diagnostic["next_action"] != "retry"
+            || diagnostic["attempt"] != attempt
+            || diagnostic["category"] != "verification"
+            || diagnostic["outcome"] != "acceptance_failed"
+            || diagnostic["failed_checks"] != expected["failed_checks"]
+            || diagnostic["log_sha256"]["stdout"] != expected["report_sha256"]
+            || diagnostic["candidate"] != json!(snapshot)
+        {
+            return Err("queued repair evidence changed".into());
+        }
+        Ok(())
+    }
+
     pub(super) fn verify_pass(&self, dir: &Path, commit: &str, attempt: u32) -> Result<()> {
         let actual: serde_json::Value = serde_json::from_slice(&read(&dir.join("solution.json"))?)?;
         if !self.evaluate(dir, commit, attempt)?.is_empty()
