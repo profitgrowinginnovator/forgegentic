@@ -26,7 +26,7 @@ test('a Cargo patch changes only the package and its local lock entry', async ()
     .toBe(lock.replace('name = "forgegentic"\nversion = "' + current + '"', 'name = "forgegentic"\nversion = "' + next + '"'))
   expect(updateReleaseVersion('{"version":"1.2.3","dependencies":{"example":"1.2.3"}}', { format: 'json' }, '1.2.3', '1.2.4'))
     .toBe('{"version":"1.2.4","dependencies":{"example":"1.2.3"}}')
-  expect(() => updateReleaseVersion(manifest, { format: 'cargo' }, '1.0.0', '1.0.1')).toThrow()
+  expect(() => updateReleaseVersion(manifest, { format: 'cargo' }, next, [major, minor, Number(patch) + 2].join('.'))).toThrow()
 })
 
 async function fixture() {
