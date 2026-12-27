@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { onTestFinished, test } from 'vitest'
-import { bugOutcome, parseReleaseProfile, studioReleaseHandoff } from './studio-release-handoff.mjs'
+import { bugOutcome, releaseIntent, parseReleaseProfile, studioReleaseHandoff } from './studio-release-handoff.mjs'
 
 const repository = 'https://github.com/example/project'
 const prUrl = repository + '/pull/9'
@@ -25,6 +25,9 @@ async function fixture(profile) {
       if (endpoint === 'git/refs') state.tags.set(body.ref.slice('refs/tags/'.length), body.sha)
       return
     }
+    if (endpoint.startsWith('contents/Cargo.toml?')) return state.cargo
+      ? file('[package]\nname="example"\nversion="'+state.version+'"\n[package.metadata.binstall]\npkg-url="{ repo }/releases/download/v{ version }/example"') : missing()
+    if (endpoint.startsWith('contents/.github/workflows/release.yml?')) return file('run: gh release create tag\nrun: cargo publish --locked')
     if (endpoint === '') return { default_branch: 'main' }
     if (endpoint === 'pulls/9') return { merged: state.merged, merge_commit_sha: revision, base: { ref: 'main' } }
     if (endpoint === 'commits/main') return { sha: state.head ?? policyRevision }
@@ -44,8 +47,8 @@ async function fixture(profile) {
     if (endpoint === 'actions/runs/123/artifacts') return { artifacts: state.artifacts ?? [] }
     throw new Error('Unexpected request: ' + endpoint)
   }
-  const service = studioReleaseHandoff(root, api, async () => state.cratePublished)
-  return { state, retry: approval => service(repository, prUrl, status, approval), inspect: () => service(repository, prUrl, status),
+  const service = studioReleaseHandoff(root, api, async (_, version) => state.cratePublished === true || state.cratePublished === version)
+  return { state, intent: () => releaseIntent(repository,{commit:policyRevision,baseCommit:revision},api,async (_, version) => state.cratePublished === true || state.cratePublished === version), retry: approval => service(repository, prUrl, status, approval), inspect: () => service(repository, prUrl, status),
     start: (plan, action = 'release-handoff-start', fields) => service(repository, prUrl,
       { action, token: plan.token, revision: plan.revision, ...fields }) }
 }
@@ -174,4 +177,50 @@ test('source-only releases need separate defect evidence pinned to the deploymen
   assert.equal((await bugOutcome(root,idea,release,submit)).status,'recorded')
   assert.equal((await bugOutcome(root,idea,{...release,revision:policyRevision},status)).status,'waiting-external')
   assert.equal((await bugOutcome(root,{},release,status)).status,'released')
+})
+
+test('Cargo publication on main proposes a version PR before dispatch and requires both publication receipts', async () => {
+  const { state, inspect, start, intent } = await fixture({
+    trigger:'github_workflow', workflow:'release.yml', dispatchDefault:true, outcomeJobs:['Install arm']
+  })
+  state.head = revision
+  state.cargo = true
+  state.tags.set('v1.2.3', policyRevision)
+  state.runs = [{ id:123, head_branch:'main', head_sha:revision, event:'workflow_dispatch', status:'waiting' }]
+  const plan = await inspect()
+  assert.equal(plan.status, 'version-bump')
+  assert.equal(plan.nextTag, 'v1.2.4')
+  assert.deepEqual(plan.versionFiles.map(f => f.path), ['Cargo.toml','Cargo.lock'])
+  assert.equal((await intent()).mode, 'patch')
+  await assert.rejects(start(plan))
+  assert.deepEqual(state.mutations, [])
+  state.runs = []
+  state.version = '1.2.4'
+  const fresh = await inspect()
+  assert.equal(fresh.profileKey, plan.profileKey)
+  assert.equal(fresh.status, 'approval-required')
+  await start(fresh)
+  assert.deepEqual(state.mutations, [{endpoint:'actions/workflows/release.yml/dispatches',body:{ref:'main','inputs[expected_sha]':revision}}])
+  state.runs = [{ id:123, head_branch:'main', head_sha:revision, event:'workflow_dispatch', status:'completed', conclusion:'success' }]
+  state.jobs = [{name:'Install arm',head_sha:revision,conclusion:'success'}]
+  assert.equal((await inspect()).status, 'waiting-artifact')
+  state.tags.set('v1.2.4',revision)
+  state.published = true
+  assert.equal((await inspect()).status, 'waiting-artifact')
+  state.cratePublished = true
+  assert.equal((await inspect()).status, 'released')
+})
+
+test('a failed dispatch cannot mask a registry-only collision', async () => {
+  const profile = { trigger:'github_workflow', workflow:'publish.yml', dispatchDefault:true,
+    versionSource:{format:'cargo',path:'engine/Cargo.toml'}, registry:{provider:'crates.io',package:'example'},
+    versioning:{strategy:'patch'} }
+  const {state, inspect, intent} = await fixture(profile)
+  state.head = revision
+  state.cratePublished = '1.2.3'
+  state.tags.set('v1.2.4', policyRevision)
+  state.runs = [{ id:123, head_branch:'main', head_sha:revision, event:'workflow_dispatch', status:'completed', conclusion:'failure' }]
+  assert.equal((await intent()).tag, 'v1.2.5')
+  assert.equal((await inspect()).nextVersion, '1.2.5')
+  assert.deepEqual(state.mutations, [])
 })

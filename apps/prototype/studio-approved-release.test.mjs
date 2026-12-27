@@ -90,3 +90,17 @@ test('review proposes the next available patch and pins it to the verified candi
   expect(plan).toMatchObject({ mode: 'patch', version: '0.3.5', tag: 'v0.3.5' })
   expect((await releaseIntent(repository, { ...target, commit: 'e'.repeat(64) }, api)).token).not.toBe(plan.token)
 })
+
+test('a previous workflow-only approval surfaces a fresh version decision without publishing', async () => {
+  const { state, service, handoff, versions, approve, status, waitForChecks } = await fixture()
+  await approve({mode:'workflow',workflow:'release.yml',profileKey:'old-profile'})
+  await waitForChecks()
+  state.merge = 'merged'
+  state.view.workflow = 'release.yml'
+  await service.reconcile()
+  expect(await status()).toEqual(state.view)
+  expect(versions.approve).not.toHaveBeenCalled()
+  expect(handoff.mock.calls.every(call => call[2].action === 'release-handoff-status')).toBe(true)
+  state.view.profileRevision = 'e'.repeat(64)
+  expect((await status()).status).toBe('release-blocked')
+})

@@ -60,20 +60,21 @@ export function parseReleaseProfile(raw) {
   if (!['ask', 'observe'].includes(policy)) throw new Error('Choose ask or observe as the release policy.')
   if ((trigger === 'github_workflow' || trigger === 'on_merge' || trigger === 'git_tag') &&
       (typeof workflow !== 'string' || !workflowName.test(workflow))) throw new Error('Specify a GitHub workflow filename.')
-  if (trigger === 'git_tag' && (!versionSource || !validPath(versionSource.path) ||
+  const versioned = trigger === 'git_tag' || (dispatchDefault && versionSource !== undefined)
+  if (versioned && (!versionSource || !validPath(versionSource.path) ||
       !['cargo', 'json', 'text'].includes(versionSource.format) || typeof prefix !== 'string' || !tagPrefix.test(prefix))) {
     throw new Error('Specify a supported version file and tag prefix.')
   }
   if (artifact !== undefined && (typeof artifact !== 'string' || !/^[\w .-]{1,120}$/.test(artifact))) {
     throw new Error('Specify the exact name of the expected GitHub Actions artifact.')
   }
-  if (registry !== undefined && (trigger !== 'git_tag' || registry?.provider !== 'crates.io' ||
+  if (registry !== undefined && (!versioned || registry?.provider !== 'crates.io' ||
       typeof registry.package !== 'string' || !/^[a-z][a-z0-9_-]{0,63}$/.test(registry.package))) {
-    throw new Error('Use a valid crates.io package name with a Git tag release.')
+    throw new Error('Use a valid crates.io package name with a versioned release.')
   }
   if (versioning !== undefined) {
     const companions = versioning?.companions ?? []
-    if (trigger !== 'git_tag' || versioning?.strategy !== 'patch' || !Array.isArray(companions) || companions.length > 4 ||
+    if (!versioned || versioning?.strategy !== 'patch' || !Array.isArray(companions) || companions.length > 4 ||
         !companions.every(file => validPath(file?.path) && file.format === 'cargo-lock' &&
           typeof file.package === 'string' && /^[a-zA-Z0-9_-]+$/.test(file.package)) ||
         ![versionSource.path, ...companions.map(file => file.path)].every(path => !path.split('/').some(item => item.startsWith('.'))) ||
@@ -92,7 +93,7 @@ export function versionFrom(source, format) {
   return section?.match(/^\s*version\s*=\s*["']([^"']+)["']\s*(?:#.*)?$/m)?.[1]
 }
 
-async function crateExists(registry, version) {
+async function crateExists(registry, version, includeYanked = false) {
   const name = registry.package
   const prefix = name.length < 3 ? String(name.length)
     : name.length === 3 ? '3/' + name[0] : name.slice(0, 2) + '/' + name.slice(2, 4)
@@ -103,7 +104,7 @@ async function crateExists(registry, version) {
   if (!response.ok) throw new Error('Could not check the crates.io publication.')
   return (await response.text()).trim().split('\n').some(line => {
     const entry = JSON.parse(line)
-    return entry.vers === version && !entry.yanked
+    return entry.vers === version && (includeYanked || !entry.yanked)
   })
 }
 
@@ -128,9 +129,31 @@ async function readTracked(request, path, revision) {
   return Buffer.from(file.content, 'base64').toString('utf8')
 }
 
+// Older default-branch publishers predate explicit versionSource support.
+// Only infer the standard root Cargo layout for a versioned Binstall URL
+// and a workflow publishing to both GitHub and crates.io.
+async function trackedProfile(request, raw, revision) {
+  const profile = parseReleaseProfile(raw)
+  if (!profile.dispatchDefault || profile.policy !== 'ask' || profile.versionSource ||
+      profile.workflow !== 'release.yml' || !profile.outcomeJobs) return profile
+  const cargo = await readTracked(request, 'Cargo.toml', revision)
+  if (!cargo) return profile
+  const sections = cargo.split(/(?=^\[)/m)
+  const pkg = sections.find(s => s.startsWith('[package]'))
+  const binstall = sections.find(s => s.startsWith('[package.metadata.binstall]'))
+  if (!/^pkg-url\s*=\s*["'][^"'\n]*\/releases\/download\/v\{\s*version\s*\}\//m.test(binstall ?? '')) return profile
+  const workflow = await readTracked(request, '.github/workflows/' + profile.workflow, revision)
+  if (!workflow || !/\bgh release create\b/.test(workflow) || !/\bcargo publish\b/.test(workflow)) return profile
+  const name = /^name\s*=\s*["']([a-z][a-z0-9_-]{0,63})["']/m.exec(pkg ?? '')?.[1]
+  if (!name) throw Error('Configure the Cargo release package explicitly.')
+  return { ...profile, versionSource:{path:'Cargo.toml',format:'cargo'},
+    registry:{provider:'crates.io',package:name},
+    versioning:{strategy:'patch',companions:[{path:'Cargo.lock',format:'cargo-lock',package:name}]} }
+}
+
 async function versionUsed(request, registryExists, profile, version) {
   return Boolean(await optional(() => request('git/ref/tags/' + part(profile.prefix + version)))) ||
-    Boolean(profile.registry && await registryExists(profile.registry, version))
+    Boolean(profile.registry && await registryExists(profile.registry, version, true))
 }
 
 async function nextReleaseVersion(request, registryExists, profile, baseVersion) {
@@ -149,16 +172,16 @@ export async function releaseIntent(repository, candidate, api = github, registr
       !oid.test(candidate.commit) || !oid.test(candidate.baseCommit)) throw new Error('The verified candidate could not be pinned.')
   const request = path => api('repos/' + slug + '/' + path)
   const raw = await readTracked(request, profilePath, candidate.baseCommit)
-  const profile = raw !== undefined ? parseReleaseProfile(raw) : undefined
+  const profile = raw !== undefined ? await trackedProfile(request, raw, candidate.baseCommit) : undefined
   const plan = { mode: 'merge', profileKey: profile ? digest(profile) : undefined, workflow: profile?.workflow }
-  if (profile?.policy === 'ask' && profile.trigger === 'github_workflow') plan.mode = 'workflow'
-  if (profile?.policy === 'ask' && profile.trigger === 'git_tag') {
+  if (profile?.policy === 'ask' && profile.trigger === 'github_workflow' && !profile.versionSource) plan.mode = 'workflow'
+  if (profile?.policy === 'ask' && (profile.trigger === 'git_tag' || profile.dispatchDefault && profile.versionSource)) {
     const source = await readTracked(request, profile.versionSource.path, candidate.baseCommit)
     const version = source !== undefined ? versionFrom(source, profile.versionSource.format) : undefined
     if (typeof version === 'string' && semver.test(version) && version.length <= 64) {
       const used = await versionUsed(request, registryExists, profile, version)
       const next = used ? await nextReleaseVersion(request, registryExists, profile, version) : version
-      if (next) Object.assign(plan, { mode: used ? 'patch' : 'tag', version: next, tag: profile.prefix + next })
+      if (next) Object.assign(plan, { mode: used ? 'patch' : profile.dispatchDefault ? 'workflow' : 'tag', version: next, tag: profile.prefix + next })
     }
   }
   return { ...plan, token: digest([repository, candidate.commit, candidate.baseCommit, plan]) }
@@ -202,7 +225,7 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
     if (!oid.test(profileRevision ?? '')) throw new Error('Could not pin the default branch release profile.')
     const raw = await readAt(profilePath, profileRevision)
     if (raw === undefined) return { status: 'unconfigured', revision, prUrl }
-    const profile = parseReleaseProfile(raw)
+    const profile = await trackedProfile(request, raw, profileRevision)
     const context = { slug, revision, profile, pr: number[2], base: pr.base.ref }
     const id = digest(context)
     const record = join(root, 'release-handoffs', id + '.json')
@@ -225,13 +248,15 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
     }
 
     let tag
-    if (profile.trigger === 'git_tag') {
+    const versionedWorkflow = profile.dispatchDefault && profile.versionSource
+    if (profile.trigger === 'git_tag' || versionedWorkflow) {
       const source = await readAt(profile.versionSource.path, revision)
       const version = source === undefined ? undefined : versionFrom(source, profile.versionSource.format)
       if (typeof version !== 'string' || !semver.test(version)) throw new Error('The merged version file must contain a valid release version.')
       tag = profile.prefix + version
       Object.assign(result, { version, tag, versionPath: profile.versionSource.path })
-    } else if (profile.dispatchDefault) {
+    }
+    if (profile.dispatchDefault) {
       result.dispatchDefault = true
       if (pr.base.ref !== result.releaseBase) return { ...result, status: 'ref-conflict' }
     } else if (profile.trigger === 'github_workflow') {
@@ -245,7 +270,7 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
       const query = new URLSearchParams({ head_sha: sha, event: expectedEvent, per_page: '30' })
       const lookup = await optional(() => request('actions/workflows/' + part(profile.workflow) + '/runs?' + query))
       return lookup?.workflow_runs?.find(item => item.head_sha === sha && item.event === expectedEvent &&
-        item.head_branch === (tag ?? pr.base.ref) && Number.isSafeInteger(item.id))
+        item.head_branch === (profile.dispatchDefault ? pr.base.ref : tag ?? pr.base.ref) && Number.isSafeInteger(item.id))
     }
     let run = await matchingRun(revision)
     // A first merge may predate setup. Only accept its direct child adding
@@ -270,11 +295,16 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
       if (ref) {
         const resolved = ref.object?.type === 'tag' ? await request('commits/' + part('tags/' + tag)) : ref.object
         if (resolved?.sha !== revision) {
-          return profile.trigger === 'git_tag' ? versionBump() : { ...result, status: 'ref-conflict' }
+          return profile.trigger === 'git_tag' || versionedWorkflow ? versionBump() : { ...result, status: 'ref-conflict' }
         }
         result.tagExists = true
       }
     }
+
+    // An older dispatch may still be waiting for approval or have failed.
+    // Never retry an occupied crate version just because its tag is missing.
+    if (!result.tagExists && (profile.trigger === 'git_tag' || versionedWorkflow) &&
+        profile.registry && await registryExists(profile.registry, result.version, true)) return versionBump()
 
     if (profile.outcomeJobs && run?.status === 'completed') {
       const report = await request('actions/runs/' + run.id + '/jobs?filter=latest&per_page=100')
@@ -304,7 +334,7 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
           return { ...result, status: 'waiting-artifact' }
         }
       }
-      if (profile.trigger === 'git_tag') {
+      if (profile.trigger === 'git_tag' || versionedWorkflow) {
         const release = await optional(() => request('releases/tags/' + part(tag)))
         if (!result.tagExists || !release || release.draft || !release.published_at ||
             profile.registry && !(await registryExists(profile.registry, result.version))) {
@@ -316,10 +346,7 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
       return { ...result, status: 'released' }
     }
     if (run) return { ...result, status: run.status === 'completed' ? 'failed' : 'running' }
-    if (result.tagExists && profile.trigger === 'git_tag') return { ...result, status: 'waiting-run' }
-    if (profile.trigger === 'git_tag' && profile.registry && await registryExists(profile.registry, result.version)) {
-      return versionBump()
-    }
+    if (result.tagExists && (profile.trigger === 'git_tag' || versionedWorkflow)) return { ...result, status: 'waiting-run' }
     if (profile.trigger === 'on_merge' || profile.policy === 'observe') return { ...result, status: 'waiting-run' }
     if (profile.dispatchDefault && revision !== profileRevision) return { ...result, status: 'ref-conflict', releaseError:'The default branch has advanced. Review the current revision before dispatch.' }
     if (await readRecord(record)) return { ...result, status: 'requested' }
