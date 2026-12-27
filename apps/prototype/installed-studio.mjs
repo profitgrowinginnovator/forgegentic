@@ -28,7 +28,7 @@ const contentTypes = new Map([
 
 const version = (await readFile(new URL('./version.txt', import.meta.url), 'utf8')).trim()
 const localUpgrade = localStudioUpgrade({ stateRoot, version })
-const updates = await studioUpdates({ engine, stateRoot, port, version, inspect: verify => bridge.inspectWork(verify), shutdown: () => {
+const updates = await studioUpdates({ engine, stateRoot, port, version, releaseBusy: () => bridge.releaseBusy(), inspect: verify => bridge.inspectWork(verify), shutdown: () => {
   server.close(() => process.exit(0))
   server.closeAllConnections()
 } })

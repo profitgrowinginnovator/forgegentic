@@ -24,7 +24,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
 })
 
-async function fixture(bundled = '1') {
+async function fixture(bundled = '1', releaseBusy) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'studio-update-')))
   roots.push(root)
   const engine = join(root, binary)
@@ -45,7 +45,7 @@ async function fixture(bundled = '1') {
     verifyEngine: vi.fn(async (path, hash) => expect(sha(await readFile(path))).toBe(hash)),
     supervise: vi.fn(),
   }
-  const updates = await studioUpdates({ engine, stateRoot: root, version: old, port: 9229, inspect, shutdown, services,
+  const updates = await studioUpdates({ engine, stateRoot: root, version: old, port: 9229, releaseBusy, inspect, shutdown, services,
     env: { FORGEGENTIC_ENGINE_VERSION: old, FORGEGENTIC_ENGINE_BUNDLED: bundled, FORGEGENTIC_ENGINE_TARGET: target } })
   return { root, engine, updates, services, inspect, shutdown, history }
 }
@@ -215,4 +215,21 @@ test('a pinned background job can continue through an approved update', async ()
   expect(offer.continuing).toEqual(continuing)
   updates.approve(offer.approval)
   await vi.waitFor(() => expect(shutdown).toHaveBeenCalledOnce())
+})
+
+test('update approval lets in-flight requests and release polling finish before staging', async () => {
+  let polling = true
+  const { updates, services, shutdown } = await fixture('1', () => polling)
+  const { approval } = await updates.check()
+  let finish
+  const pending = updates.run(() => new Promise(resolve => { finish = resolve }))
+  updates.approve(approval)
+  expect(updates.paused).toBe(true)
+  expect(services.stage).not.toHaveBeenCalled()
+  finish()
+  await pending
+  await new Promise(resolve => setTimeout(resolve, 300))
+  expect(services.stage).not.toHaveBeenCalled()
+  polling = false
+  await vi.waitFor(() => expect(shutdown).toHaveBeenCalledOnce(), {timeout:3000})
 })

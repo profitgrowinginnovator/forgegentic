@@ -679,10 +679,11 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
         }
       }
     }
-    if ([deployApprovals, approvedReleases, versionReleases].some(service => service?.busy)) jobs.push('Release in progress')
+    if (verifyFiles && releaseBusy()) jobs.push('Release in progress')
     const digest = createHash('sha256').update(JSON.stringify(state))
     if (verifyFiles && managed) digest.update(JSON.stringify(await store.read()))
     return { jobs, continuing, fingerprint: digest.digest('hex') }
   }
-  return { inspectWork, name: 'forgegentic-studio', configureServer: install, configurePreviewServer: install }
+  const releaseBusy = () => [deployApprovals, approvedReleases, versionReleases].some(service => service?.busy)
+  return { inspectWork, releaseBusy, name: 'forgegentic-studio', configureServer: install, configurePreviewServer: install }
 }
