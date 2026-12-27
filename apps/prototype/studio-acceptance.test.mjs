@@ -81,11 +81,16 @@ test('verified R1 merge, acceptance digest, owner and qualified SDK are all nece
   const check = (h=history(r1.spec))=>prerequisites(root,gate,h,version,lock)
   await expect(check()).rejects.toThrow(/R1.*SDK/)
   await approve(root,r1.id)
-  await expect(check()).rejects.toThrow(/validator SDK/)
+  await expect(check()).rejects.toThrow(/Validator SDK/)
   const {dir} = await sdk(root)
   await expect(qualify(root,dir,version,lock,async()=>{throw Error('Missing export')})).rejects.toThrow(/Missing export/)
   await expect(check()).rejects.toThrow(/SDK/)
   await qualify(root,dir,version,lock,async()=>{})
+  const {acceptanceStatus}=await import('./studio-acceptance.mjs')
+  const status=await acceptanceStatus(root,version,lock)
+  expect(status.validator.trustedKey).toBe(true)
+  expect(status.validator.qualifications[0].version).toBe('1')
+  expect(await prerequisites(root,gate,undefined,version,lock,true)).toBeUndefined()
   const ready = await check()
   expect(ready.previous.subject).toBe(r1.id)
   expect(ready.validator.version).toBe('1')
@@ -225,4 +230,35 @@ test('merge backfill waits for real case evidence, reviews once and requires exp
   await restart.start(target,record)
   expect(restart.get(target).owner).toBe('APPROVED')
   expect(count).toBe(1)
+})
+
+test('R2 preflight survives refresh without checkout or worker dispatch', async()=>{
+  const {studioCandidates,candidateFingerprint}=await import('./studio-candidate.mjs')
+  const {saveFiles,sourcePin}=await import('./studio-files.mjs')
+  const {acceptanceStatus}=await import('./studio-acceptance.mjs')
+  const root=await temp()
+  const product={repository:repo,id:'project'}
+  const idea={id:'next',title:'Next',description:'Regulatory intelligence'}
+  const spec=JSON.stringify({schema:'gentics.acceptance.v1',package:'R2'})
+  await saveFiles(root,idea,product,[{name:'acceptance.json',data:Buffer.from(spec).toString('base64')}],10000)
+  idea.prototype={digest:'test',sourcePin:sourcePin(idea),decision:{status:'approved'}}
+  let setups=0
+  const controller=()=>studioCandidates(root,'missing-engine','{}',{handle:async()=>{setups++},approved:async()=>({})},async()=>{setups++})
+  const old=process.env.FORGEGENTIC_ENGINE_VERSION
+  process.env.FORGEGENTIC_ENGINE_VERSION=version
+  try {
+    const request={scope:['./'],prototypeFingerprint:candidateFingerprint(product,idea)}
+    await expect(controller().handle('candidate-start',product,idea,request)).rejects.toThrow(/R2 blocked.*R1.*publisher key.*acceptance status/)
+    expect(setups).toBe(0)
+    const latest=await controller().handle('candidate-status',product,idea,{})
+    await expect(controller().handle('candidate-review',product,idea,{})).rejects.toThrow('locally authorized')
+    expect(latest.failure).toMatch(/R2 blocked.*Work → Review/)
+    const status=await acceptanceStatus(root,version,lock)
+    expect(status.validator).toEqual({trustedKey:false,qualifications:[]})
+    const {readdir}=await import('node:fs/promises')
+    expect((await readdir(join(root,'candidates'),{recursive:true})).some(f=>f.endsWith('source')||f.endsWith('plan.json'))).toBe(false)
+  } finally {
+    if(old===undefined) delete process.env.FORGEGENTIC_ENGINE_VERSION
+    else process.env.FORGEGENTIC_ENGINE_VERSION=old
+  }
 })

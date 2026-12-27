@@ -2,10 +2,11 @@ import { review } from './studio-independent.mjs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline/promises'
-import { freeze, importFG, inventory, subject, recordDecision, qualify, runtimeLock, packageSDK } from './studio-acceptance.mjs'
+import { freeze, importFG, inventory, subject, recordDecision, qualify, runtimeLock, packageSDK, acceptanceStatus } from './studio-acceptance.mjs'
 
 async function main([root,version,action,arg,pin]) {
   if (action === 'import-fg') return importFG(root,arg,pin)
+  if (action === 'status') return acceptanceStatus(root,version,await runtimeLock())
   if (action === 'list') return inventory(root)
   if (action === 'review') {
     const id = await freeze(root,arg)
@@ -34,7 +35,7 @@ async function main([root,version,action,arg,pin]) {
     const lock = await runtimeLock()
     return qualify(root,arg,version,lock)
   }
-  throw Error('Use acceptance list, review DIR, inspect SUBJECT, owner SUBJECT or qualify-sdk DIR')
+  throw Error('Use acceptance status, list, package-sdk INPUT OUTPUT, review DIR, inspect SUBJECT, owner SUBJECT or qualify-sdk DIR')
 }
 
 try { console.log(JSON.stringify(await main(process.argv.slice(2)),null,2)) }

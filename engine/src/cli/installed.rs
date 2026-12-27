@@ -187,8 +187,66 @@ pub(super) fn run(port: u16, workspace: Option<&Path>) -> Result<()> {
     }
 }
 
+// A Studio update changes the active engine without replacing the Cargo launcher.
+// Never delegate to an older release, a pending transaction or an unverified path.
+fn acceptance_upgrade(installed: &Path) -> Result<Option<PathBuf>> {
+    let upgrades = installed.join("studio/local-upgrades");
+    let receipt = upgrades.join("update.json");
+    if !receipt.try_exists()? {
+        return Ok(None);
+    }
+    let update: serde_json::Value = serde_json::from_slice(&fs::read(receipt)?)?;
+    if update["status"] != "implemented" {
+        return Ok(None);
+    }
+    let release = |version: &str| -> Option<[u64; 3]> {
+        version
+            .split('.')
+            .map(str::parse)
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?
+            .try_into()
+            .ok()
+    };
+    let version = update["version"].as_str().and_then(release);
+    if version <= release(env!("CARGO_PKG_VERSION")) {
+        return Ok(None);
+    }
+    let path: PathBuf = serde_json::from_slice(&fs::read(upgrades.join("current.json"))?)?;
+    let target = path.canonicalize()?;
+    ensure!(
+        target.starts_with(upgrades.canonicalize()?) && target.is_file(),
+        "Invalid active Studio engine path"
+    );
+    let hash = format!("{:x}", Sha256::digest(fs::read(&target)?));
+    ensure!(
+        update["expected"].as_str() == Some(hash.as_str()),
+        "Active Studio engine digest mismatch"
+    );
+    Ok(Some(target))
+}
+
 pub(super) fn acceptance(workspace: Option<&Path>, args: &[std::ffi::OsString]) -> Result<()> {
     let installed = installed_root()?;
+    if workspace.is_none()
+        && has_bundle()
+        && let Some(target) = acceptance_upgrade(&installed)?
+    {
+        ensure!(
+            target != env::current_exe()?.canonicalize()?,
+            "Studio receipt version mismatch"
+        );
+        let status = Command::new(target)
+            .arg("acceptance")
+            .args(args)
+            .env_remove("FORGEGENTIC_STUDIO_RUNTIME")
+            .status()?;
+        ensure!(
+            status.success(),
+            "Updated Studio acceptance operation failed"
+        );
+        return Ok(());
+    }
     let state = match workspace {
         Some(path) => studio_root(&path.canonicalize()?)?,
         None => installed.join("studio"),
@@ -206,4 +264,36 @@ pub(super) fn acceptance(workspace: Option<&Path>, args: &[std::ffi::OsString]) 
         .status()?;
     ensure!(status.success(), "Acceptance operation failed");
     Ok(())
+}
+
+#[cfg(test)]
+mod acceptance_upgrade_tests {
+    use super::*;
+
+    #[test]
+    fn only_follow_newer_committed_engine_with_matching_digest() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let dir = root.path().join("studio/local-upgrades");
+        fs::create_dir_all(&dir)?;
+        let binary = dir.join("engine");
+        fs::write(&binary, b"verified")?;
+        fs::write(dir.join("current.json"), serde_json::to_vec(&binary)?)?;
+        let receipt = |version: &str, status: &str| {
+            fs::write(dir.join("update.json"), serde_json::json!({
+                "version":version,"status":status,"expected":format!("{:x}", Sha256::digest(b"verified"))
+            }).to_string())
+        };
+        receipt("1.0.3", "implemented")?;
+        assert!(acceptance_upgrade(root.path())?.is_none());
+        receipt("100.0.0", "checking")?;
+        assert!(acceptance_upgrade(root.path())?.is_none());
+        receipt("100.0.0", "implemented")?;
+        assert_eq!(
+            acceptance_upgrade(root.path())?,
+            Some(binary.canonicalize()?)
+        );
+        fs::write(binary, b"changed")?;
+        assert!(acceptance_upgrade(root.path()).is_err());
+        Ok(())
+    }
 }

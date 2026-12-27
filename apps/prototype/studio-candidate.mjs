@@ -11,7 +11,7 @@ import { plannedRuns } from './studio-planned-run.mjs'
 import { validateDraft } from './studio-generated-preview.mjs'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, open, readFile, readdir, writeFile, access } from 'node:fs/promises'
+import { mkdir, open, readFile, readdir, writeFile, access, rm } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { isDeepStrictEqual, promisify } from 'node:util'
 
@@ -167,7 +167,8 @@ export function studioCandidates(root, engine, configuration, profiles, ensureCh
     const publication = join(dir, 'publication.json')
     const failed = await exists(join(dir, 'launcher-error'))
     if (!await exists(join(evidence, 'run.sqlite'))) {
-      return failed ? { status: 'failed', failure: 'The development worker could not start.' }
+      const blocked = failed && await readFile(join(dir,'acceptance-blocked'),'utf8').catch(()=>null)
+      return failed ? { status: 'failed', failure: blocked || 'The development worker could not start.' }
         : await exists(dir) ? { status: 'running', activity: 'Preparing the project' } : { status: 'idle' }
     }
     let result
@@ -319,6 +320,10 @@ export function studioCandidates(root, engine, configuration, profiles, ensureCh
           number: rework.previousAttempt, commit: rework.commit,
         }), { flag: 'wx', mode: 0o600 })
       }
+      const files = await discoveryFiles(root,idea,product,true)
+      const gate = await packageGate(files)
+      // Local readiness can reject a launch, but only the full checkout-bound check can admit one.
+      if (gate && (retry || rework)) await preflight(root,gate,undefined,true)
       const { branch, checkout } = await run('studio-candidate-checkout', product.repository, dir)
       if (retry) {
         const { stdout } = await exec('git', ['-C', checkout, 'rev-parse', 'HEAD'])
@@ -339,7 +344,6 @@ export function studioCandidates(root, engine, configuration, profiles, ensureCh
         const { diff, patch, ...decision } = rework
         await writeFile(join(dir, 'review-feedback.json'), JSON.stringify(decision), { flag: 'wx', mode: 0o600 })
       }
-      const files = await discoveryFiles(root,idea,product,true)
       if (files.sha256) verifier.splice(2,0,process.execPath,join(import.meta.dirname,'studio-source-check.mjs'),files.manifest,files.sha256)
       if (rework?.patch) {
         // Keep the entire binary-safe diff outside the bounded discovery prompt.
@@ -371,7 +375,6 @@ export function studioCandidates(root, engine, configuration, profiles, ensureCh
       }
       const projectContextText = contextJSON(context)
       let evidenceText = ''
-      const gate = await packageGate(files)
       if (gate || (!retry && ideas && isAbsolute(checkout))) {
         const records = await priorRecords(product, idea, ideas ?? [])
         const history = await projectContext({ checkout, repository: product.repository, records })
@@ -411,6 +414,8 @@ ${await runtimeHint(projectContextText + evidenceText)}
       return retry ? { status: 'running', phase: 'verifying', activity: 'Verifying saved candidate' }
         : { status: 'running', activity: 'Preparing the project' }
     } catch (error) {
+      if (/^R[1-5] blocked before worker dispatch\./.test(error.message))
+        await writeFile(join(dir,'acceptance-blocked'),error.message.slice(0,4096),{mode:0o600})
       await writeFile(join(dir, 'launcher-error'), '', { mode: 0o600 })
       throw error
     }
@@ -445,8 +450,6 @@ ${await runtimeHint(projectContextText + evidenceText)}
     }
     if (['candidate-exception', 'candidate-pause', 'candidate-resume', 'candidate-cancel'].includes(action))
       throw new Error('Run controls require a planned run.')
-    const approved = await profiles?.approved(product.repository)
-    if (!approved && !hasCustomVerifier(product.repository)) throw new Error('Approve a workspace verifier before starting a candidate.')
     if (!idea?.prototype?.digest || idea.prototype.decision?.status !== 'approved' || idea.lifecycle === 'stopped') {
       throw new Error('Approve an active prototype before working on a candidate.')
     }
@@ -456,6 +459,32 @@ ${await runtimeHint(projectContextText + evidenceText)}
     if (!readOnly) active.add(directory)
     try {
       const number = await latest(directory)
+      const notice = join(directory,'blocked-'+candidateFingerprint(product,idea))
+      if (action==='candidate-status' && await exists(notice))
+        return {status:'failed',failure:await readFile(notice,'utf8')}
+      if (action==='candidate-start') {
+        if (data.prototypeFingerprint !== candidateFingerprint(product,idea))
+          throw Error('Review the current approved prototype before building a candidate.')
+        if (idea.sources) {
+          const gate = await packageGate(await discoveryFiles(root,idea,product,true))
+          if (gate) {
+            const previous = number && await status(attempt(directory,number),idea)
+            if (['running','pending','queued'].includes(previous?.status)) return reviewSummary(previous)
+            try { await preflight(root,gate,undefined,true) }
+            catch (error) {
+              if (previous?.status!=='passed' && /^R[1-5] blocked before worker dispatch\./.test(error.message)) {
+                await mkdir(directory,{recursive:true,mode:0o700})
+                await writeFile(notice,error.message.slice(0,4096),{mode:0o600})
+              }
+              throw error
+            }
+            await rm(notice,{force:true})
+          }
+        }
+        if (!hasCustomVerifier(product.repository)) await profiles?.handle?.('verifier-auto',product.repository)
+      }
+      const approved = await profiles?.approved(product.repository)
+      if (!approved && !hasCustomVerifier(product.repository)) throw new Error('Approve a workspace verifier before starting a candidate.')
       const reviewedAttempt = ['candidate-review', 'candidate-content'].includes(action) ? data.previousAttempt : undefined
       if (reviewedAttempt !== undefined && (!Number.isInteger(reviewedAttempt) || reviewedAttempt < 1 || reviewedAttempt >= number)) {
         throw new Error('Select a previous candidate from review history.')
@@ -480,9 +509,6 @@ ${await runtimeHint(projectContextText + evidenceText)}
         return { ...result, updatingBase: true }
       }
       if (action === 'candidate-start') {
-        if (data.prototypeFingerprint !== candidateFingerprint(product, idea)) {
-          throw new Error('Review the current approved prototype before building a candidate.')
-        }
         if (data.reverify !== undefined) {
           const saved = number && await savedVerification(entry, await status(entry, idea), idea)
           if (!saved || saved.snapshot.commit !== data.reverify ||
@@ -494,7 +520,7 @@ ${await runtimeHint(projectContextText + evidenceText)}
         if (number > 0) {
           const previous = await status(entry, idea)
           if (['running', 'pending', 'queued'].includes(previous.status)) return reviewSummary(previous)
-          if (previous.status === 'failed') {
+          if (previous.status === 'failed' && !await exists(join(entry.dir,'acceptance-blocked'))) {
             const lines = (previous.checks ?? '').replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/)
             const errors = lines.filter(line => /error|fail|ENOENT/i.test(line))
             recovery = {
@@ -520,7 +546,8 @@ ${await runtimeHint(projectContextText + evidenceText)}
       // Older launches could fail during preparation before recording approval.
       if (!receipt && action === 'candidate-status' && await exists(join(entry.dir, 'launcher-error')) &&
           !await exists(join(entry.dir, 'plan.json')) && !await exists(join(entry.evidence, 'run.sqlite'))) {
-        return { status: 'failed', failure: 'Project preparation failed before the worker started.' }
+        const reason = await readFile(join(entry.dir,'acceptance-blocked'),'utf8').catch(()=>null)
+        return { status: 'failed', failure: reason || 'Project preparation failed before the worker started.' }
       }
       if (receipt !== candidateFingerprint(product, idea)) throw new Error('This candidate no longer matches the locally authorized prototype.')
       const current = await status(entry, idea)

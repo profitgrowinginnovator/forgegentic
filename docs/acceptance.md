@@ -63,3 +63,11 @@ FORGEGENTIC_SIGNING_KEY=/secure/publisher.pem forgegentic acceptance package-sdk
 ```
 
 Distribute the four files in the new output directory together. Never distribute the private key. The publisher attests to actual execution and component signature verification. Packaging validates the report, accepted revision, component structure and ABI. Recipients independently pin the public key and run `forgegentic acceptance qualify-sdk NEW_OUTPUT` or set `FORGEGENTIC_VALIDATOR_BUNDLE` to the trusted distribution directory before starting Studio for automatic registration during preflight. A changed version requires a new compatibility run and signed distribution.
+
+## Diagnose a blocked launch in 1.0.5
+
+Run `forgegentic acceptance status` to see the active version, approved subjects, merge revisions, evidence directories, missing submissions, publisher key presence and SDK qualification results. File presence alone cannot establish acceptance. Inspect the independent and owner decisions and the qualification result. For a workspace-specific Studio, pass the same `--workspace` after `acceptance`.
+
+A Studio upgrade can leave an older launcher on PATH. Use the active executable shown in the blocked build message if the shell command predates 1.0.5. Starting with the 1.0.5 bundled launcher, default-store acceptance commands follow a newer completed Studio update after checking its executable digest. Workspace-specific commands stay with the selected installation.
+
+A blocked single-candidate launch retains its last reason across refresh. After supplying the missing evidence, retry the build to evaluate the latest records. Local readiness checks happen before automatic verifier setup and checkout. A successful local check still requires verification against the repository, merge and exact approved specification before dispatch.

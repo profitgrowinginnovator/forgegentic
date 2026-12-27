@@ -438,11 +438,6 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
             else await collect(target)
             return send(200,await load())
           }
-          if (data.action === 'candidate-start' && idea.prototype && !await candidates.planned(product, idea) && !candidates.hasCustomVerifier(product.repository) &&
-              idea.prototype?.decision?.status === 'approved' && idea.lifecycle !== 'stopped' &&
-              data.prototypeFingerprint === candidateFingerprint(product, idea)) {
-            await verifiers.handle('verifier-auto', product.repository)
-          }
           const candidate = await candidates.handle(data.action, product, idea,
             data.action === 'candidate-start' ? { prototypeFingerprint: data.prototypeFingerprint, reverify: data.reverify, scope: ['./'] } : data,
             bindings.find(item => item.repository === product.repository)?.checkout, snapshot.ideas)
@@ -495,9 +490,6 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
             try {
               if (!bound(approved.product)) {
                 throw new Error('Automatic builds require a locally connected GitHub workspace.')
-              }
-              if (!await candidates.planned(approved.product, approved.idea) && !candidates.hasCustomVerifier(approved.product.repository)) {
-                await verifiers.handle('verifier-auto', approved.product.repository)
               }
               candidate = await candidates.handle('candidate-start', approved.product, approved.idea, {
                 prototypeFingerprint: candidateFingerprint(approved.product, approved.idea), scope: buildScope,

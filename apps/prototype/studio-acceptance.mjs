@@ -323,15 +323,44 @@ export async function packageGate(files, capture) {
   return found[0]
 }
 
-export async function prerequisites(root,gate,history,version,lock) {
+export async function acceptanceStatus(root,version,lock) {
+  const merges = []
+  for (const id of await ids(join(store(root),'merges'))) {
+    const dir = join(store(root),'merges',id)
+    try {
+      const merge = await json(join(dir,'merge.json'))
+      const checklist = await json(join(dir,'checklist.json'))
+      const bundle = join(dir,'bundle')
+      const files = await readdir(bundle)
+      merges.push({package:checklist.package,pr:merge.pr,revision:merge.revision,
+        acceptance:merge.acceptance_sha256,bundle,
+        missing:[...(!files.includes('contract.md')?['contract.md']:[]),
+          ...(!files.includes('results.json')&&!files.includes('evidence.json')?['results.json or evidence.json']:[])]})
+    } catch { merges.push({id,error:'Incomplete merge receipt'}) }
+  }
+  const key = await readFile(join(store(root),'validator.pub'),'utf8').catch(()=> '')
+  const validator = {trustedKey:hex.test(key.trim()),qualifications:[]}
+  for (const id of await ids(join(store(root),'sdk'))) {
+    try {
+      const verified = await sdk(root,join(store(root),'sdk',id),version,lock)
+      check(verified.id===id,'SDK receipt digest mismatch')
+      validator.qualifications.push({id,version:verified.q.sdkVersion,expires:verified.q.expires})
+    } catch(error) { validator.qualifications.push({id,error:error.message}) }
+  }
+  return {version,subjects:await inventory(root),merges,validator}
+}
+
+export async function prerequisites(root,gate,history,version,lock,localOnly=false) {
   if (!gate) return
   const n = Number(gate.name.slice(1))
   const missing = []
-  const receipt = {gate,base:history.project.base,repository:history.project.repository}
+  const rows = await inventory(root)
+  const receipt = localOnly ? {} : {gate,base:history.project.base,repository:history.project.repository}
   if (n > 1) {
     const prior = 'R'+(n-1)
-    const rows = await inventory(root)
-    for (const item of history.evidence) {
+    const possible = rows.some(r=>r.package===prior && r.owner==='APPROVED')
+    if (localOnly && !possible) missing.push(prior+' needs independent and owner approvals. Open the merged '+prior+' idea in Work → Review and check its acceptance evidence')
+    for (const item of localOnly ? [] : history.evidence) {
       for (const row of rows.filter(r=>r.package===prior && r.owner==='APPROVED')) {
         const {id,e,reviews} = await accepted(root,row.id)
         if (item.acceptance !== e.acceptance_sha256 ||
@@ -343,14 +372,18 @@ export async function prerequisites(root,gate,history,version,lock) {
       }
       if (receipt.previous) break
     }
-    if (!receipt.previous) missing.push(prior+' needs independent and owner approval for its verified merge and exact acceptance specification')
+    if (!localOnly && !receipt.previous) missing.push(prior+' needs independent and owner approval for its verified merge and exact acceptance specification')
   }
   if ([1,2,4].includes(n)) {
-    if (process.env.FORGEGENTIC_VALIDATOR_BUNDLE)
-      await qualify(root,process.env.FORGEGENTIC_VALIDATOR_BUNDLE,version,lock)
-    const fg = (await inventory(root)).some(row=>row.package==='FG' && row.owner==='APPROVED')
+    if (process.env.FORGEGENTIC_VALIDATOR_BUNDLE) {
+      try { await qualify(root,process.env.FORGEGENTIC_VALIDATOR_BUNDLE,version,lock) }
+      catch (error) { missing.push('Configured validator SDK could not be registered. '+(error.code==='ENOENT'?'Check the publisher key and bundle files':error.message)) }
+    }
+    const fg = rows.some(row=>row.package==='FG' && row.owner==='APPROVED')
     if (!fg) missing.push('FG-A01–FG-A09 acceptance missing')
-    let reason = 'missing signed qualification'
+    const key = await readFile(join(store(root),'validator.pub'),'utf8').catch(()=> '')
+    let reason = (hex.test(key.trim())?'':'missing trusted publisher key. ') +
+      'Missing signed qualification. Register the matching publisher bundle with forgegentic acceptance qualify-sdk DIR'
     for (const id of await ids(join(store(root),'sdk'))) {
       try {
         const dir = join(store(root),'sdk',id)
@@ -363,10 +396,12 @@ export async function prerequisites(root,gate,history,version,lock) {
         break
       } catch (error) { reason = error.code ? 'incomplete trust or evidence files' : error.message }
     }
-    if (!receipt.validator) missing.push('validator SDK for Forgegentic '+version+': '+reason)
+    if (!receipt.validator) missing.push('Validator SDK for Forgegentic '+version+': '+reason)
   }
-  check(!missing.length,gate.name+' blocked before worker dispatch. '+missing.join('. ')+'. Run forgegentic acceptance list.')
-  return receipt
+  const engine = process.env.FORGEGENTIC_STUDIO_ENGINE
+  const command = engine && isAbsolute(engine) ? JSON.stringify(engine) : 'forgegentic'
+  check(!missing.length,gate.name+' blocked before worker dispatch. '+missing.join('. ')+'. Run '+command+' acceptance status.')
+  if (!localOnly) return receipt
 }
 
 export async function runtimeLock() {
@@ -376,9 +411,9 @@ export async function runtimeLock() {
   })
 }
 
-export async function preflight(root,gate,history) {
+export async function preflight(root,gate,history,localOnly=false) {
   if (!gate) return
   const lock = await runtimeLock()
   const version = process.env.FORGEGENTIC_ENGINE_VERSION || (await readFile(new URL('./version.txt',import.meta.url),'utf8')).trim()
-  return prerequisites(root,gate,history,version,lock)
+  return prerequisites(root,gate,history,version,lock,localOnly)
 }
