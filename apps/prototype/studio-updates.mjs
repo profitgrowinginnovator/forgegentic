@@ -22,7 +22,7 @@ function diagnostic(error) {
   return 'Could not verify the update. Check connectivity, cargo-binstall and the official release, then retry.'
 }
 
-export async function studioUpdates({ engine, stateRoot, version, port, shutdown, inspect,
+export async function studioUpdates({ engine, stateRoot, version, port, shutdown, inspect, releaseBusy = () => false,
   env = process.env, services = { discover, stage, artifactHash, supervise, verifyEngine } }) {
   const root = join(stateRoot, 'local-upgrades')
   const path = join(root, 'update.json')
@@ -78,11 +78,11 @@ export async function studioUpdates({ engine, stateRoot, version, port, shutdown
     const expected = restartOnly ? await services.artifactHash(release) : undefined
     requireUpdate(restartOnly ? sha(disk) === expected : disk.equals(original), 'Disk identity is unverified. Restore the matching release.')
     const available = compare(release.version, running) > 0
-    const jobs = available ? (await inspect()).jobs : []
+    const { jobs, continuing = [] } = available ? await inspect() : { jobs: [] }
     const fingerprint = sha(JSON.stringify([release, current.installed, sha(disk)]))
     if (!busy) offer = available && !jobs.length ? { id: randomUUID(), fingerprint, release, restartOnly, expected } : undefined
     return { ...current, ...release, version: current.version, next: release.version,
-      restartOnly, available, jobs, approval: offer?.id, error: undefined }
+      restartOnly, available, jobs, continuing, approval: offer?.id, error: undefined }
   }
 
   async function install(selected) {
@@ -91,6 +91,14 @@ export async function studioUpdates({ engine, stateRoot, version, port, shutdown
       stateRoot, target, transaction: randomUUID() }
     let recorded = false
     try {
+      // Approval pauses new requests and reconciliation. Let already admitted
+      // operations finish before reading state or replacing the executable.
+      progress = 'Waiting for current workspace and release operations to finish…'
+      const deadline = Date.now() + 120000
+      while (requests || releaseBusy()) {
+        requireUpdate(Date.now() < deadline, 'Workspace operations are still active. Retry the update later.')
+        await new Promise(resolve => setTimeout(resolve, 250))
+      }
       progress = 'Confirming the approved release…'
       const fresh = await services.discover(target, running, restartOnly ? release.version : running)
       const disk = await readFile(engine)
@@ -133,7 +141,7 @@ export async function studioUpdates({ engine, stateRoot, version, port, shutdown
   }
 
   function approve(id) {
-    requireUpdate(!busy && !starting && !requests && offer && id === offer.id, 'Busy or expired approval. Check again.')
+    requireUpdate(!busy && !starting && offer && id === offer.id, 'Busy or expired approval. Check again.')
     const selected = offer
     busy = true
     offer = undefined

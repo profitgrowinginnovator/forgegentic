@@ -56,6 +56,9 @@ async function exercise(engine, fail) {
   const idea = { id:'fixture', productId:'local', title:'Saved', prototype:{ revision:3, decision:{ status:'approved' } }, draft:'edited' }
   await saveFiles(state, idea, product, [{ name:'spec.md', data:Buffer.from('keep me').toString('base64') }])
   approveFiles(idea, idea.pendingFiles[0].submission)
+  const discovery = join(state, 'discovery', 'monitored')
+  await mkdir(discovery, { recursive:true })
+  idea.discovery = { status:'running', runId:'monitored' }
   const history = JSON.stringify({ products:[product], ideas:[idea], backlog:['fixture'], missions:[{ gate:'waiting' }], audit:['created'], config:{ lang:'en' } })
   await writeFile(join(state,'studio.json'),history)
   const reservation = createServer().listen(0,'127.0.0.1')
@@ -83,7 +86,12 @@ async function exercise(engine, fail) {
     assert.equal(initial.installed, before)
     const post = (action, approval = '') => fetch(endpoint,{ method:'POST', headers:{ origin, 'content-type':'application/json',
       'x-studio-update':action, 'x-studio-approval':approval } })
+    const legacy = await (await post('check')).json()
+    assert.deepEqual(legacy.jobs, ['Discovery · Saved'])
+    assert.equal(legacy.approval, undefined)
+    await writeFile(join(discovery, 'independent-job'), '1')
     const offer = await (await post('check')).json()
+    assert.deepEqual(offer.continuing, ['Discovery · Saved'])
     assert.equal(offer.next, after)
     assert.equal(offer.source, repository + '/releases/tag/v' + after)
     assert.equal((await post('approve',offer.approval)).status,202)
@@ -114,6 +122,7 @@ async function exercise(engine, fail) {
 
 try {
   await mkdir(runtime)
+  await cp("engine/sdlc/runtime-lock.json", join(runtime, "runtime-lock.json"))
   for (const file of await readdir('apps/prototype')) {
     if (file === 'dist' || (file.endsWith('.mjs') && !file.endsWith('.test.mjs') && file !== 'update-smoke.mjs'))
       await cp(join('apps/prototype',file),join(runtime,file),{ recursive:true })

@@ -5,7 +5,7 @@ import './studio-updates.css'
 type Info = {
   version?: string; running?: string; installed?: string; latest?: string; target?: string
   engine?: string; mode?: string; channel?: string; updateRoot?: string; next?: string
-  available?: boolean; source?: string; notes?: string; restartOnly?: boolean; jobs?: string[]
+  available?: boolean; source?: string; notes?: string; restartOnly?: boolean; jobs?: string[]; continuing?: string[]
   progress?: string; error?: string; approval?: string; busy?: boolean; blocked?: string; outcome?: string
 }
 
@@ -128,6 +128,7 @@ export default function StudioUpdates() {
           <div key={label}><dt>{label}</dt><dd>{value ?? 'Unknown'}</dd></div>)}</dl>
       {info.source && <p>crates.io · <a href={info.source} target="_blank" rel="noreferrer">GitHub release {info.next}</a></p>}
       {info.notes && <details><summary>Release notes</summary><pre>{info.notes}</pre></details>}
+      {!!info.continuing?.length && <><p>These jobs will continue on their original engine during the restart.</p><ul>{info.continuing.map((job,i) => <li key={i}>{job}</li>)}</ul></>}
       {!!info.jobs?.length && <><p>Wait for active work to finish</p><ul>{info.jobs.map((job,i) => <li key={i}>{job}</li>)}</ul></>}
       {info.approval && !watch && !checking && <p>Save open edits before restarting into {info.next}.</p>}
       <footer>

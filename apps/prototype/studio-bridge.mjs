@@ -243,7 +243,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
           continue
         }
       }
-      if (product && candidates && bindings.some(binding => binding.repository === product.repository))
+      if (idea.workType === 'bug-fix' && product && candidates && bindings.some(binding => binding.repository === product.repository))
         idea.bugFixToken = bugFixToken(product, idea)
       if (idea.bugFixToken) idea.workflowChoices = workflowChoices(idea)
       if (idea.workType === 'bug-fix' && !idea.discovery && !idea.prototype)
@@ -661,20 +661,29 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
   async function inspectWork(verifyFiles = false) {
     const state = await read()
     const jobs = []
+    const continuing = []
     for (const idea of state.ideas) {
       const product = state.products.find(p => p.id === idea.productId)
       if (verifyFiles) await verifyStudioFiles(stateRoot, idea, product)
-      if (idea.discovery?.status === 'running') jobs.push('Discovery · ' + idea.title)
+      if (idea.discovery?.status === 'running') {
+        const independent = await readFile(join(stateRoot, 'discovery', idea.discovery.runId, 'independent-job'), 'utf8').catch(() => '')
+        const list = independent === '1' ? continuing : jobs
+        list.push('Discovery · ' + idea.title)
+      }
       if (product && idea.prototype?.decision?.status === 'approved' &&
           state.bindings?.some(b => b.repository === product.repository)) {
         const result = await candidates.handle('candidate-status', product, idea, {})
-        if (['pending','running','verifying','queued'].includes(result.status)) jobs.push('Mission · ' + idea.title)
+        if (['pending','running','verifying','queued'].includes(result.status)) {
+          const list = result.independentJob ? continuing : jobs
+          list.push('Mission · ' + idea.title)
+        }
       }
     }
-    if ([deployApprovals, approvedReleases, versionReleases].some(service => service?.busy)) jobs.push('Release in progress')
+    if (verifyFiles && releaseBusy()) jobs.push('Release in progress')
     const digest = createHash('sha256').update(JSON.stringify(state))
     if (verifyFiles && managed) digest.update(JSON.stringify(await store.read()))
-    return { jobs, fingerprint: digest.digest('hex') }
+    return { jobs, continuing, fingerprint: digest.digest('hex') }
   }
-  return { inspectWork, name: 'forgegentic-studio', configureServer: install, configurePreviewServer: install }
+  const releaseBusy = () => [deployApprovals, approvedReleases, versionReleases].some(service => service?.busy)
+  return { inspectWork, releaseBusy, name: 'forgegentic-studio', configureServer: install, configurePreviewServer: install }
 }

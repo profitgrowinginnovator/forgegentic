@@ -185,3 +185,20 @@ it('asks for workflow access before fixing and submits only the checked path', a
   expect(requests).toEqual([{action:'fix-bug',ideaId:idea.id,bugFixToken:'pinned',workflows:[paths[1]]}])
   history.replaceState(null,'','/')
 })
+
+it('starts discovery for a regular idea even when the repository supplies a repair token', async () => {
+  const product = { id:'test', name:'Example', repository:'https://github.com/example/project', bugFixEnabled:true }
+  const idea = { id:'ordinary', productId:'test', title:'New feature', description:'See attached zip file', files:['feature.zip'], bugFixToken:'eligible' }
+  const requests: unknown[] = []
+  vi.stubGlobal('fetch',vi.fn(async (_url:string,options?:RequestInit) => {
+    if (options?.body) requests.push(JSON.parse(String(options.body)))
+    return new Response(JSON.stringify({products:[product], repositories:[product.repository], ideas:[idea]}))
+  }))
+  history.replaceState(null,'','/?view=Work&idea=ordinary')
+  render(<ProductStudio workspace="test" globalSettings={false}/>)
+  const button = await screen.findByRole('button',{name:'Start discovery'})
+  expect(screen.queryByRole('button',{name:'Fix bug'})).toBeNull()
+  expect(button.classList.contains('primary')).toBe(true)
+  fireEvent.click(button)
+  expect(requests).toEqual([{action:'discover',ideaId:idea.id}])
+})

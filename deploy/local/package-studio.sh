@@ -25,6 +25,7 @@ for file in installed-studio managed-workspaces product-store github-store postg
   cp "$app/$file.mjs" "$runtime/"
 done
 # Ship the Studio bridge and its runtime modules together.
+cp "$root/engine/sdlc/runtime-lock.json" "$runtime/runtime-lock.json"
 for file in "$app"/studio-*.mjs; do
   case "$file" in
     *.test.mjs) continue ;;
