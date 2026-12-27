@@ -80,7 +80,7 @@ export function studioApprovedReleases(root, handoff, merges, versions, remainsA
             }
             record.status = 'handoff-complete'
           } else {
-            if (record.intent.mode === 'tag' && (view.tag !== record.intent.tag || view.version !== record.intent.version) ||
+            if ((record.intent.mode === 'tag' || record.intent.mode === 'workflow' && record.intent.version) && (view.tag !== record.intent.tag || view.version !== record.intent.version) ||
                 record.intent.mode === 'workflow' && view.workflow !== record.intent.workflow) {
               throw new Error('The reviewed release version or workflow changed. Review the current release plan.')
             }
@@ -130,6 +130,15 @@ export function studioApprovedReleases(root, handoff, merges, versions, remainsA
     },
     async status(repository, pr) {
       const saved = await read(keyFor(repository, pr))
+      // Pre-1.0.2 dispatch receipts authorized a workflow, never a version PR.
+      // Surface a fresh approval on the original merged idea, even after the
+      // background reconciler has stopped the old receipt on profile change.
+      if (saved?.mergeStatus === 'merged' && saved.intent.mode === 'workflow' &&
+          !saved.intent.version && saved.revision && !['released','workflow-succeeded'].includes(saved.status)) {
+        const plan = await handoff(repository, pr, {action:'release-handoff-status'})
+        if (plan.status === 'version-bump' && plan.nextVersion && plan.revision === saved.revision &&
+            plan.profileRevision === saved.revision && plan.workflow === saved.intent.workflow) return plan
+      }
       return saved && summary(saved)
     },
     reconcile,

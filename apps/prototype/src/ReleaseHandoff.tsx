@@ -14,6 +14,8 @@ export type Handoff = {
   tag?: string
   trigger?: 'git_tag' | 'github_workflow' | 'on_merge' | 'external'
   workflow?: string
+  dispatchDefault?: boolean
+  releaseBase?: string
   runUrl?: string
   evidence?: string
   nextVersion?: string
@@ -153,7 +155,9 @@ export default function ReleaseHandoff({ ideaId, pr, busy, request, onPlan }: {
         <p>{mergeStatuses[plan.deployApproval] ?? 'Checking the release PR.'}</p>}
       {plan.releaseError && <p role="alert">{plan.releaseError}</p>}
       {plan.status === 'approval-required' && (confirm ? <div className="studio-form studio-decision">
-        <p>{plan.trigger === 'git_tag' ? 'Create release tag' : 'Dispatch the release workflow using the pinned tag'} <code>{plan.tag}</code> at <code>{plan.revision}</code>.</p>
+        {plan.dispatchDefault
+          ? <p>Run <code>{plan.workflow}</code> on <code>{plan.releaseBase}</code> with expected commit <code>{plan.revision}</code>{plan.tag && <> to publish <code>{plan.tag}</code></>}.</p>
+          : <p>{plan.trigger === 'git_tag' ? 'Create release tag' : 'Dispatch the release workflow using the pinned tag'} <code>{plan.tag}</code> at <code>{plan.revision}</code>.</p>}
         <div className="actions">
           <button className="button" disabled={busy} onClick={() => setConfirm(false)}>Cancel</button>
           <button className="button primary" disabled={busy} onClick={() => void act('release-handoff-start')}>

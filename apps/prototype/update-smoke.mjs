@@ -19,8 +19,10 @@ const cargo = join(root, 'cargo')
 const installer = join(cargo, 'bin', process.platform === 'win32' ? 'cargo-binstall.exe' : 'cargo-binstall')
 const build = resolve(process.env.CARGO_TARGET_DIR || join(root, 'target'))
 const runtime = join(root, 'runtime')
-const before = '0.8.9'
-const after = '0.8.10'
+// Optional cross-version rehearsal uses a copy of the published 1.0.1 binary.
+const previous = process.env.FORGEGENTIC_TEST_PREVIOUS_BINARY
+const before = previous ? '1.0.1' : '0.8.9'
+const after = previous ? '1.0.2' : '0.8.10'
 const name = 'forgegentic-v' + after + '-' + target + '.tar.gz'
 const url = repository + '/releases/download/v' + after + '/' + name
 const preload = join(root, 'fixture.mjs')
@@ -127,7 +129,13 @@ try {
     if (file === 'dist' || (file.endsWith('.mjs') && !file.endsWith('.test.mjs') && file !== 'update-smoke.mjs'))
       await cp(join('apps/prototype',file),join(runtime,file),{ recursive:true })
   }
-  const engine = await bundle(before)
+  const engine = previous ? join(root, before, binary) : await bundle(before)
+  if (previous) {
+    await mkdir(join(root,before))
+    await cp(previous,engine)
+    assert.equal(execFileSync(engine,['--studio-update-info'],{encoding:'utf8'}).trim(),
+      'forgegentic-studio-v1/' + before + '/' + target + '/storage-1/end')
+  }
   const candidate = await bundle(after)
   const archive = join(root,name)
   execFileSync('tar',['-czf',archive,'-C',join(root,after),binary])
