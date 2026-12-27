@@ -237,7 +237,7 @@ export function studioCandidates(root, engine, configuration, profiles, ensureCh
       failure, pr: await exists(publication) ? JSON.parse(await readFile(publication, 'utf8')).url : undefined }
   }
 
-  async function priorRecords(product, idea, ideas) {
+  async function priorRecords(product, idea, ideas, capture) {
     const records = []
     const request = JSON.stringify([idea.title, idea.description, idea.additionalInstructions, idea.answers,
       idea.discovery?.result?.requirements]).toLowerCase()
@@ -267,7 +267,7 @@ export function studioCandidates(root, engine, configuration, profiles, ensureCh
         if (index >= 0) {
           const files = await discoveryFiles(root,other,product,true).catch(()=>null)
           if (files?.sha256 && files.sha256 === argv[index+2])
-            acceptance = (await packageGate(files).catch(()=>null))?.digest
+            acceptance = (await packageGate(files,capture).catch(()=>null))?.digest
         }
       }
       records.push({ acceptance, title: other.title, pr: verified.pr, commit: verified.commit,

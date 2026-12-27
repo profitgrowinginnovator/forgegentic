@@ -1,8 +1,8 @@
 // Only the local operator submits evidence. Candidate attachments select a gate,
 // never a trust key, a command, an approval or a path into the receipt store.
-import { createHash, verify } from 'node:crypto'
+import { createHash, verify, sign, createPrivateKey, createPublicKey } from 'node:crypto'
 import { readFile, mkdir, writeFile, lstat, readdir, realpath, link, unlink } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, isAbsolute } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { execFile } from 'node:child_process'
@@ -26,7 +26,7 @@ async function immutable(path, bytes) {
   try { await link(tmp,path) }
   finally { await unlink(tmp) }
 }
-async function saveExact(path,bytes) {
+export async function saveExact(path,bytes) {
   try { await immutable(path,bytes) }
   catch (error) {
     if (error.code !== 'EEXIST' || !(await readFile(path)).equals(Buffer.from(bytes))) throw error
@@ -74,15 +74,21 @@ async function artifact(dir, item) {
   return bytes
 }
 
-export async function freeze(root, source) {
+export async function freeze(root, source, merge, generated) {
   source = await realpath(source)
-  const evidence = await json(join(source,'evidence.json'))
+  const evidence = generated ?? await json(join(source,'evidence.json'))
   delete evidence.review
+  if (merge) {
+    const row = evidence.candidate.find(c=>c.repository===merge.repository && c.revision===merge.revision)
+    check(row && evidence.acceptance_sha256===merge.acceptance_sha256,'Merge evidence changed')
+    if (!row.artifacts.some(a=>isDeepStrictEqual(a,merge.artifact))) row.artifacts.push(merge.artifact)
+  }
   const specification = await readFile(join(source,'acceptance.json'))
   const contract = await readFile(join(source,'contract.md'))
   check(contract.length && hash(contract) === evidence.contract_sha256 &&
     hash(specification) === evidence.acceptance_sha256, 'Acceptance or contract digest mismatch')
   const items = validate(evidence,JSON.parse(specification))
+  if (generated) await saveExact(join(source,'evidence.json'),JSON.stringify(evidence))
   const bytes = JSON.stringify(evidence)
   const id = hash(bytes)
   const dir = folder(root,id)
@@ -221,6 +227,11 @@ async function sdk(root,dir,version,lock) {
   check(hex.test(key) && /^[a-f0-9]{128}$/.test(sig) && verify(null,bytes,{
     key:Buffer.from('302a300506032b6570032100'+key,'hex'),format:'der',type:'spki'
   },Buffer.from(sig,'hex')), 'Invalid validator SDK signature')
+  await verifyReport(root,dir,version,lock,q)
+  return {id:hash(bytes),q}
+}
+
+async function verifyReport(root,dir,version,lock,q) {
   check(q.schema === 'forgegentic.validator.v1' && text(q.sdkVersion) && q.forgegentic === version &&
     q.fastgentic === JSON.parse(lock).version && q.runtimeLock === hash(lock) &&
     Number.isSafeInteger(q.expires) && q.expires > Date.now(), 'Incompatible or expired SDK qualification')
@@ -235,14 +246,42 @@ async function sdk(root,dir,version,lock) {
     report.abi === 'fastgentic:runtime/application@0.1.0' && report.execution === 'PASS' &&
     report.inspection?.verified === true && report.inspection.manifest?.sha256 === q.sdk.sha256 &&
     report.inspection.manifest.abi === report.abi, 'Signed SDK needs matching inspection and runtime execution evidence')
-  return {id:hash(bytes),q}
+}
+
+// Publisher operation only. Never load a signing key from a project or an SDK bundle.
+export async function packageSDK(root,input,output,version,lock,pem,inspect=inspectComponent) {
+  const key = createPrivateKey(pem)
+  const pinned = (await readFile(join(store(root),'validator.pub'),'utf8')).trim()
+  check(key.asymmetricKeyType==='ed25519' &&
+    createPublicKey(key).export({format:'der',type:'spki'}).subarray(-32).toString('hex')===pinned,
+    'Signing key does not match the trusted publisher')
+  const {subject,revision,sdkVersion,expires} = await json(join(input,'publisher.json'))
+  await mkdir(output,{mode:0o700})
+  const copy = async uri=>{
+    const data = await readFile(join(input,uri))
+    await immutable(join(output,uri),data)
+    return {uri,sha256:hash(data),bytes:data.length}
+  }
+  const q = {schema:'forgegentic.validator.v1',subject,revision,sdkVersion,expires,
+    forgegentic:version,fastgentic:JSON.parse(lock).version,runtimeLock:hash(lock),
+    sdk:await copy('validator.wasm'),compatibility:await copy('compatibility.json')}
+  await verifyReport(root,output,version,lock,q)
+  await inspect(join(output,q.sdk.uri))
+  const bytes = Buffer.from(JSON.stringify(q))
+  await immutable(join(output,'qualification.json'),bytes)
+  await immutable(join(output,'qualification.sig'),sign(null,bytes,key).toString('hex'))
+  return (await sdk(root,output,version,lock)).id
 }
 
 export async function inspectComponent(file) {
   const run = promisify(execFile)
   const options = { timeout:30000, maxBuffer:4*1024*1024 }
-  await run('wasm-tools',['validate','--features','all',file],options)
-  const {stdout} = await run('wasm-tools',['component','wit',file],options)
+  const tool = process.env.FORGEGENTIC_WASM_TOOLS || 'wasm-tools'
+  check(tool==='wasm-tools' || isAbsolute(tool),'Set FORGEGENTIC_WASM_TOOLS to an absolute path')
+  const info = await run(tool,['--version'],options).catch(()=>null)
+  check(/^wasm-tools 1\.264\.0(?:\s|$)/.test(info?.stdout??''),'Set FORGEGENTIC_WASM_TOOLS to the trusted Fastgentic wasm-tools 1.264.0 executable')
+  await run(tool,['validate','--features','all',file],options)
+  const {stdout} = await run(tool,['component','wit',file],options)
   check(/^\s*export fastgentic:runtime\/application@0\.1\.0;/m.test(stdout),'Missing Fastgentic application export')
 }
 
@@ -260,7 +299,7 @@ export async function qualify(root,source,version,lock,inspect=inspectComponent)
   return id
 }
 
-export async function packageGate(files) {
+export async function packageGate(files, capture) {
   if (!files?.sha256) {
     const legacy = files?.manifest ? await json(files.manifest) : (files ?? []).map(f=>f.name)
     check(!legacy.some(name=>/(^|\/)acceptance\.json$|^Regentic-0[1-5].*\.zip$/i.test(name)),
@@ -271,10 +310,14 @@ export async function packageGate(files) {
   const found = []
   for (const item of entries.filter(x=>/(^|\/)acceptance\.json$/i.test(x.name))) {
     if (item.size > 1024*1024) throw Error('Acceptance specification exceeds 1 MiB')
-    const spec = JSON.parse(await item.read())
+    const bytes = await item.read()
+    const spec = JSON.parse(bytes)
     if (spec.schema !== 'gentics.acceptance.v1') continue
     check(/^R[1-5]$/.test(spec.package) || spec.package === 'FG','Unsupported Gentics checkpoint')
-    if (spec.package !== 'FG') found.push({name:spec.package,digest:item.sha256})
+    if (spec.package !== 'FG') {
+      found.push({name:spec.package,digest:item.sha256})
+      capture?.(bytes)
+    }
   }
   check(found.length <= 1,'Select one Gentics package per candidate')
   return found[0]
@@ -303,6 +346,10 @@ export async function prerequisites(root,gate,history,version,lock) {
     if (!receipt.previous) missing.push(prior+' needs independent and owner approval for its verified merge and exact acceptance specification')
   }
   if ([1,2,4].includes(n)) {
+    if (process.env.FORGEGENTIC_VALIDATOR_BUNDLE)
+      await qualify(root,process.env.FORGEGENTIC_VALIDATOR_BUNDLE,version,lock)
+    const fg = (await inventory(root)).some(row=>row.package==='FG' && row.owner==='APPROVED')
+    if (!fg) missing.push('FG-A01–FG-A09 acceptance missing')
     let reason = 'missing signed qualification'
     for (const id of await ids(join(store(root),'sdk'))) {
       try {
@@ -316,7 +363,7 @@ export async function prerequisites(root,gate,history,version,lock) {
         break
       } catch (error) { reason = error.code ? 'incomplete trust or evidence files' : error.message }
     }
-    if (!receipt.validator) missing.push('FG-A01–FG-A09 and validator SDK for Forgegentic '+version+': '+reason)
+    if (!receipt.validator) missing.push('validator SDK for Forgegentic '+version+': '+reason)
   }
   check(!missing.length,gate.name+' blocked before worker dispatch. '+missing.join('. ')+'. Run forgegentic acceptance list.')
   return receipt

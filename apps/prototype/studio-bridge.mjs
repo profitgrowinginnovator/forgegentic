@@ -1,3 +1,4 @@
+import { mergeReviews } from './studio-merge-review.mjs'
 import { approvedEntries, entryPoint, suppliedDesign, readDesign } from './studio-design.mjs'
 import { fieldsError } from './studio-verify.mjs'
 import { wantsPreview, discoveryBytes } from './studio-screen-model.mjs'
@@ -28,7 +29,7 @@ const text = (value, limit) => typeof value === 'string' && value.trim() && valu
 
 const lifecycleActions = ['fix-bug', 'archive-workspace', 'restore-workspace', 'delete-workspace', 'create-feature', 'retire-feature',
   'generate-prototype', 'test-prototype', 'decide-prototype']
-const candidateActions = ['candidate-exception', 'candidate-pause', 'candidate-resume', 'candidate-cancel', 'candidate-start', 'candidate-refresh', 'candidate-status', 'candidate-review', 'candidate-content', 'candidate-rework', 'candidate-publish']
+const candidateActions = ['acceptance-refresh','acceptance-owner','candidate-exception', 'candidate-pause', 'candidate-resume', 'candidate-cancel', 'candidate-start', 'candidate-refresh', 'candidate-status', 'candidate-review', 'candidate-content', 'candidate-rework', 'candidate-publish']
 const verifierActions = ['verifier-suggest', 'verifier-approve', 'verifier-auto', 'verifier-status']
 
 export function studioBridge({ repositories, stateRoot, engine, localUpgrade, updates, docker, store, hosted = false, checkout, enableGitHubSetup = false, releasePolicies = JSON.parse(process.env.FORGEGENTIC_RELEASE_POLICIES ?? "{}") }) {
@@ -38,6 +39,16 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
   const releaseHandoff = managed && studioReleaseHandoff(stateRoot)
   const candidates = managed && studioCandidates(stateRoot, engine, process.env.FORGEGENTIC_WORKSPACE_VERIFIERS ?? '{}', verifiers, ensureChecks)
   const read = options => managed ? managed.read(options) : store.read()
+  const reviews = managed && mergeReviews(stateRoot)
+  async function collect(target) {
+    const state = await read()
+    const product = state.products.find(p=>p.id===target.productId && p.repository===target.repository && !p.archivedAt)
+    const idea = state.ideas.find(i=>i.id===target.ideaId && i.productId===target.productId)
+    if (!product || !idea?.sources || !state.bindings?.some(b=>b.repository===target.repository)) return
+    let specification
+    const [record] = await candidates.priorRecords(product,{},[idea],bytes=>{ specification=bytes })
+    if (record && !updates?.paused) void reviews.start(target,record,specification)
+  }
   const deployApprovals = managed && studioDeployApprovals(stateRoot, undefined, async target => {
     const state = await read()
     const product = state.products.find(item => item.id === target.productId && item.repository === target.repository && !item.archivedAt)
@@ -46,7 +57,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
         !state.bindings?.some(binding => binding.repository === target.repository)) return false
     const candidate = await candidates.handle('candidate-status', product, idea, {})
     return candidate.status === 'passed' && candidate.commit === target.commit && candidate.pr === target.pr
-  }, updates)
+  }, updates, collect)
   const releaseActive = async operation => {
     const state = await read()
     const product = state.products.find(item => item.id === operation.productId && item.repository === operation.repository && !item.archivedAt)
@@ -253,7 +264,8 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
         idea.planned = await candidates.planned(product, idea)
         if (idea.prototype.decision?.status === 'approved' && !product.archivedAt) {
           try {
-            const { status, phase, pr } = await candidates.handle('candidate-status', product, idea, {})
+            const { status, phase, pr, commit } = await candidates.handle('candidate-status', product, idea, {})
+            if (pr && commit) idea.acceptance = reviews.get({repository:product.repository,ideaId:idea.id,commit,pr})
             if (status !== 'idle') idea.latest = { status, phase, pr }
           } catch { /* Keep history readable while a controller is unavailable. */ }
         }
@@ -415,6 +427,16 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
           const product = snapshot?.products.find(item => item.id === idea?.productId && !item.archivedAt)
           if (!candidates || !bound(product)) {
             return send(403, { error: 'Candidate actions require a locally connected GitHub workspace and a trusted verifier.' })
+          }
+          if (data.action === 'acceptance-refresh' || data.action === 'acceptance-owner') {
+            const current = await candidates.handle('candidate-status',product,idea,{})
+            if (current.status!=='passed' || !current.pr || idea.lifecycle==='stopped' || idea.prototype?.decision?.status!=='approved')
+              return send(409,{error:'A verified and published candidate is required.'})
+            const target = {...await deployApprovals.target(product.repository,current),productId:product.id,ideaId:idea.id}
+            if ((await deployApprovals.status(target))?.status!=='merged') return send(409,{error:'Merge is pending.'})
+            if (data.action==='acceptance-owner') await reviews.decide(target,data)
+            else await collect(target)
+            return send(200,await load())
           }
           if (data.action === 'candidate-start' && idea.prototype && !await candidates.planned(product, idea) && !candidates.hasCustomVerifier(product.repository) &&
               idea.prototype?.decision?.status === 'approved' && idea.lifecycle !== 'stopped' &&
@@ -684,6 +706,6 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
     if (verifyFiles && managed) digest.update(JSON.stringify(await store.read()))
     return { jobs, continuing, fingerprint: digest.digest('hex') }
   }
-  const releaseBusy = () => [deployApprovals, approvedReleases, versionReleases].some(service => service?.busy)
+  const releaseBusy = () => [deployApprovals, approvedReleases, versionReleases, reviews].some(service => service?.busy)
   return { inspectWork, releaseBusy, name: 'forgegentic-studio', configureServer: install, configurePreviewServer: install }
 }

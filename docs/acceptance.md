@@ -41,3 +41,25 @@ Studio validates component structure and exports before registration. Execution 
 R1 needs the accepted FG mission and signed runtime qualification. R2 needs both of those and the exact R1 review candidate. R3 through R5 require the preceding accepted package. R4 also needs the FG qualification. Studio checks the original acceptance digest, merge ancestry and all four verification checks. The development attempt receives only the matching receipt and local SDK location. Keep local paths out of the product. After resolving the missing evidence, start the build again. Planned runs must retain the original receipt on resume.
 
 For a previously accepted FG mission use `forgegentic acceptance import-fg DIR SHA256` with an independently verified digest of `accepted-evidence.json`. Supply that file, its original pre-decision `manifest.json`, `contract.md`, `acceptance.json` and the referenced evidence files named by SHA-256. Historical decisions stay tied to the original mission. Importing them grants no SDK compatibility or release approval.
+
+## Merge and review in Studio 1.0.4
+
+Open the merged idea in **Work → Review**. Studio reconciles earlier Studio-approved merges at startup as well as new merges. It checks the recorded operator approval, the source manifest, the approved specification, the four verification results and GitHub's merged head and destination. Look under the Studio state directory in `acceptance/merges/<key>`. The folder contains a merge receipt, a checklist of mandatory cases and the original acceptance specification in `bundle/acceptance.json`. A successful merge cannot establish that an acceptance case passed.
+
+For unattended collection, configure `FORGEGENTIC_ACCEPTANCE_COLLECTOR` as the absolute path to an operator-installed executable outside project directories. Studio invokes it with the merge receipt path and the bundle directory as two arguments, without a shell. The executable runs as the operator, with a 15-minute timeout. Use a trusted runner that isolates the candidate, checks out the receipt revision and records actual test results. Keep credentials and signing keys out of the bundle. Only configure a collector for evidence authorized for the independent Codex reviewer.
+
+Write `contract.md`, the referenced artifacts and either a complete pre-decision `evidence.json` or a `results.json` file. Write the result file last, atomically. For results, copy `repository`, `revision` and `acceptance_sha256` from the receipt. Supply the environment, operations, regression and supervision objects from the evidence schema. Use an object keyed by case ID for `cases`, with the same observed result, expected criterion, runner, attempt, status, limitations, commands, elapsed_ms and artifact references as in the full evidence format. Studio assembles the evidence manifest and adds the verified merge receipt. If no collector is configured, place the files in the displayed bundle directory and choose **Check acceptance evidence**.
+
+Studio freezes valid evidence and starts a read-only independent review. Reopening the same subject reuses its decision. After independent approval, inspect the case results and reviewer rationale, complete the owner walkthrough and record the decision in Review. For changed evidence, replace the submitted results and remove the generated evidence.json from the working bundle before refreshing. Frozen subjects are immutable.
+
+## Package and distribute a validator
+
+The publisher needs the trusted public key, matching private key, approved FG subject and a completed compatibility run for this exact build and runtime lock. Set `FORGEGENTIC_WASM_TOOLS` to the absolute path of the trusted Fastgentic wasm-tools 1.264.0 executable if that version is unavailable on PATH.
+
+Place validator.wasm and compatibility.json in the input directory. Add publisher.json with the approved FG subject, revision, sdkVersion and expires fields described above. With the Ed25519 PEM key held outside the input and distribution directories, run
+
+```sh
+FORGEGENTIC_SIGNING_KEY=/secure/publisher.pem forgegentic acceptance package-sdk INPUT NEW_OUTPUT
+```
+
+Distribute the four files in the new output directory together. Never distribute the private key. The publisher attests to actual execution and component signature verification. Packaging validates the report, accepted revision, component structure and ABI. Recipients independently pin the public key and run `forgegentic acceptance qualify-sdk NEW_OUTPUT` or set `FORGEGENTIC_VALIDATOR_BUNDLE` to the trusted distribution directory before starting Studio for automatic registration during preflight. A changed version requires a new compatibility run and signed distribution.

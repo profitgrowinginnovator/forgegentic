@@ -61,9 +61,15 @@ function checkState(pr) {
   if (pr.mergeStateStatus !== 'CLEAN') return 'github-blocked'
 }
 
-export function studioDeployApprovals(root, provider = githubDeployApproval(), remainsApproved = async () => true, updates) {
+export function studioDeployApprovals(root, provider = githubDeployApproval(), remainsApproved = async () => true, updates, onMerged) {
   const directory = join(root, 'deploy-approvals')
   const active = new Set()
+  const notified = new Set()
+  function notify(key,target) {
+    if (!onMerged || notified.has(key)) return
+    notified.add(key)
+    void Promise.resolve().then(()=>onMerged(target)).catch(()=>notified.delete(key))
+  }
   const path = key => join(directory, key + '.json')
   const read = async key => {
     try { return JSON.parse(await readFile(path(key), 'utf8')) }
@@ -82,6 +88,7 @@ export function studioDeployApprovals(root, provider = githubDeployApproval(), r
     active.add(key)
     try {
       const target = await read(key)
+      if (target?.status === 'merged' && identity(target) === key) notify(key,target)
       if (!target || !pollable.has(target.status) || identity(target) !== key) return
       let status
       try {
@@ -109,6 +116,7 @@ export function studioDeployApprovals(root, provider = githubDeployApproval(), r
         status = /\(HTTP (?:403|405|422)\)|no permitted/i.test(error.stderr ?? error.message) ? 'github-blocked' : 'retrying'
       }
       await update(key, target, status)
+      if (status === 'merged') notify(key,target)
     } finally { active.delete(key) }
   }
 

@@ -58,7 +58,7 @@ async function sdk(root) {
   await writeFile(join(dir,'validator.wasm'),wasm)
   await writeFile(join(dir,'compatibility.json'),compatibility)
   await seal()
-  return {dir,q,seal}
+  return {dir,q,seal,pem:privateKey.export({type:'pkcs8',format:'pem'})}
 }
 
 test('decisions are distinct and immutable and evidence is rechecked after restart', async () => {
@@ -168,4 +168,61 @@ test.skipIf(process.platform === 'win32')('submission starts a read-only reviewe
   expect(JSON.parse(result.stdout)).toMatchObject({status:'BLOCKED',role:'independent',subject_sha256:id})
   expect((await inventory(root))[0].owner).toBe('PENDING')
   await expect(recordDecision(root,id,'owner','Owner','APPROVED','yes')).rejects.toThrow(/Independent/)
+})
+
+test('publisher packages only matching evidence and consumer detects changed bytes',async()=>{
+  const {packageSDK} = await import('./studio-acceptance.mjs')
+  const root = await temp()
+  const {dir,q,pem} = await sdk(root)
+  const output = join(root,'distribution')
+  await writeFile(join(dir,'publisher.json'),JSON.stringify(q))
+  await expect(packageSDK(root,dir,output,'wrong',lock,pem,async()=>{})).rejects.toThrow(/compatibility/)
+  const id = await packageSDK(root,dir,output+'2',version,lock,pem,async()=>{})
+  expect(await qualify(root,output+'2',version,lock,async()=>{})).toBe(id)
+  await writeFile(join(output+'2','validator.wasm'),'invalid')
+  await expect(qualify(root,output+'2',version,lock,async()=>{})).rejects.toThrow(/mismatch/)
+})
+
+test('merge backfill waits for real case evidence, reviews once and requires explicit owner decision',async()=>{
+  const {mergeReviews} = await import('./studio-merge-review.mjs')
+  const {cp} = await import('node:fs/promises')
+  const root = await temp()
+  const fixture = await submit(await temp(),'R1')
+  const target = {repository:repo,ideaId:'r1',commit:'c'.repeat(40),base:'main',pr:repo+'/pull/11'}
+  const record = {...target,status:'passed',acceptance:fixture.spec,
+    checkResults:{code:'passed',functional:'passed',performance:'passed',security:'passed'}}
+  let count=0
+  const options = {collector:'',lookup:async()=>({merged:true,merge_commit_sha:merge,html_url:target.pr,
+    head:{sha:target.commit},base:{ref:'main'}}),reviewer:async(root,id)=>{
+      count++
+      return recordDecision(root,id,'independent','Isolated reviewer','APPROVED','Checked files')
+    }}
+  const flow = mergeReviews(root,options)
+  await flow.start(target,{...record,checkResults:{}})
+  expect(flow.get(target)).toBeUndefined()
+  const spec = await readFile(join(fixture.dir,'acceptance.json'))
+  await flow.start(target,record,spec)
+  const path = flow.get(target).message.split('evidence in ')[1]
+  expect(count).toBe(0)
+  await cp(fixture.dir,path,{recursive:true})
+  const submission = join(path,'evidence.json')
+  const sample = JSON.parse(await readFile(submission))
+  const results = {...sample,repository:repo,revision:merge,cases:Object.fromEntries(sample.cases.map(c=>[c.id,c]))}
+  await rm(submission)
+  await writeFile(join(path,'results.json'),JSON.stringify(results))
+  await flow.start(target,{...record,acceptance:'a'.repeat(64)})
+  expect(count).toBe(0)
+  await Promise.all([flow.start(target,record),flow.start(target,record)])
+  const {id} = flow.get(target)
+  expect(count).toBe(1)
+  expect(JSON.parse(await readFile(submission)).candidate[0].artifacts[0].uri).toBe('verified-merge.json')
+  expect(flow.get(target).owner).toBeUndefined()
+  const data={subject:id,status:'APPROVED',rationale:'Walkthrough complete'}
+  await expect(flow.decide(target,{...data,subject:'other'})).rejects.toThrow()
+  await flow.decide(target,data)
+  await expect(flow.decide(target,data)).rejects.toThrow()
+  const restart=mergeReviews(root,options)
+  await restart.start(target,record)
+  expect(restart.get(target).owner).toBe('APPROVED')
+  expect(count).toBe(1)
 })

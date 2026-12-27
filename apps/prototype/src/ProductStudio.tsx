@@ -1,3 +1,4 @@
+import AcceptanceReview, { type Acceptance } from './AcceptanceReview'
 import { MissionDetails, useMissions, type Mission } from './MissionStatus'
 import ExtensionProfile from "./ExtensionProfile"
 import DiscoveryForm from './DiscoveryForm'
@@ -24,6 +25,7 @@ type DiscoveryResult = {
   requirements: string[]; assumptions: string[]; questions: string[]; acceptance: string[]
 }
 export type Idea = {
+  acceptance?: Acceptance
   mission?: Mission
   draftOwner?: string
   workType?: 'bug-fix'
@@ -282,6 +284,8 @@ function StagePanel({ ideas,open,error,idea, product, busy, mutate, candidateBui
           </div>}
         </>}
       </div>}
+      {stage==='Review' && buildApproved && idea.acceptance && <AcceptanceReview key={idea.acceptance.id ?? idea.id}
+        result={idea.acceptance} busy={busy} ideaId={idea.id} mutate={mutate}/>}
       <div hidden={!['Build', 'Verify', 'Review'].includes(stage)}>
         {fixing && stage === 'Build' && <p className="studio-note">Bug fix · Reproduce the failure, add a regression test and make the smallest correction.</p>}
         {fixing && stage === 'Review' && <p className="studio-note">Bug fix · Review the correction and regression test before approving deployment.</p>}
@@ -434,7 +438,7 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
         setError('')
         watchLocalDeployment = Boolean(data.localUpgrade && view === 'Work' && ideaId)
         updateNavigation?.(data.products)
-        shouldPoll = data.ideas.some(item => isCandidateRunning(item.latest) || item.discovery?.status === 'running') ||
+        shouldPoll = data.ideas.some(item => item.acceptance?.busy || isCandidateRunning(item.latest) || item.discovery?.status === 'running') ||
           Object.values(data.signIns ?? {}).some(session => session.status === 'pending')
       } catch (error) {
         if (!controller.signal.aborted) setError(error instanceof Error ? error.message : 'Workspace service is unavailable.')

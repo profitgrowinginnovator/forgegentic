@@ -1,0 +1,127 @@
+import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdir, readFile } from 'node:fs/promises'
+import { join, isAbsolute } from 'node:path'
+import { promisify } from 'node:util'
+import { freeze, subject, recordDecision, saveExact } from './studio-acceptance.mjs'
+import { review } from './studio-independent.mjs'
+
+const run = promisify(execFile)
+const digest = bytes => createHash('sha256').update(bytes).digest('hex')
+const read = async file => JSON.parse(await readFile(file,'utf8'))
+const optional = file => read(file).catch(error => {
+  if (error.code !== 'ENOENT') throw error
+})
+const checks = ['code','functional','security','performance']
+const key = t => digest(JSON.stringify([t.repository,t.ideaId,t.commit,t.pr]))
+
+async function github(target) {
+  const slug = target.repository.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)$/)?.[1]
+  const number = target.pr.split('/').at(-1)
+  if (!slug || !/^\d+$/.test(number) || target.pr !== target.repository+'/pull/'+number) throw Error('Invalid pull request')
+  const {stdout} = await run('gh',['api','--hostname','github.com','repos/'+slug+'/pulls/'+number,
+    '--jq','{merged,merge_commit_sha,html_url,head:{sha:.head.sha},base:{ref:.base.ref}}'],{timeout:20000})
+  return JSON.parse(stdout)
+}
+
+// Convert the trusted runner's per-case results into the same frozen bundle as CLI submission.
+async function assemble(bundle,request) {
+  const results = await optional(join(bundle,'results.json'))
+  if (!results) return
+  const spec = await read(join(bundle,'acceptance.json'))
+  if (results.revision!==request.revision || results.repository!==request.repository ||
+      results.acceptance_sha256!==request.acceptance_sha256) throw Error('Runner results are for another merge or specification')
+  const cases = spec.cases.filter(c=>c.mandatory).map(c=>{
+    const observed = results.cases[c.id]
+    if (!observed || observed.expected!==c.expected) throw Error('Missing result or unexpected criterion for '+c.id)
+    return {...observed,id:c.id,requirements:c.requirements}
+  })
+  const {environment,supervision,operations,regression} = results
+  return {schema:'gentics.evidence.v1',package:spec.package,cases,environment,supervision,operations,regression,
+    acceptance_sha256:request.acceptance_sha256,contract_sha256:digest(await readFile(join(bundle,'contract.md'))),
+    candidate:[{repository:request.repository,revision:request.revision,artifacts:[]}]}
+}
+
+export function mergeReviews(root, {lookup=github, reviewer=review, collector=process.env.FORGEGENTIC_ACCEPTANCE_COLLECTOR}={}) {
+  const active = new Map()
+  const states = new Map()
+  async function processMerge(target,record,specification) {
+    const k = key(target)
+    const dir = join(root,'acceptance','merges',k)
+    const pull = await lookup(target)
+    if (!pull.merged || pull.html_url !== target.pr || pull.head?.sha !== target.commit ||
+        pull.base?.ref !== target.base || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(pull.merge_commit_sha))
+      throw Error('The merged pull request does not match the verified candidate.')
+    const request = {repository:target.repository,revision:pull.merge_commit_sha,verified:target.commit,
+      pr:target.pr,checks,acceptance_sha256:record.acceptance}
+    await mkdir(dir,{recursive:true,mode:0o700})
+    await saveExact(join(dir,'merge.json'),JSON.stringify(request))
+    const bundle = join(dir,'bundle')
+    await mkdir(bundle,{recursive:true,mode:0o700})
+    if (specification) {
+      if (digest(specification)!==record.acceptance) throw Error('Acceptance specification changed')
+      await saveExact(join(bundle,'acceptance.json'),specification)
+      const spec = JSON.parse(specification)
+      const cases = spec.cases.filter(row=>row.mandatory).map(({id,expected})=>({id,expected,status:'PENDING'}))
+      await saveExact(join(dir,'checklist.json'),JSON.stringify({package:spec.package,cases}))
+    }
+    const update = fields => states.set(k,{...request,...fields})
+    update({message:'Collecting acceptance evidence'})
+    const report = join(bundle,'evidence.json')
+    if (collector && !await optional(report) && !await optional(join(bundle,'results.json'))) {
+      if (!isAbsolute(collector)) throw Error('Configure an absolute path to the trusted acceptance collector.')
+      await run(collector,[join(dir,'merge.json'),bundle],{cwd:dir,timeout:900000,
+        env:{PATH:process.env.PATH,HOME:process.env.HOME,SystemRoot:process.env.SystemRoot}})
+    }
+    const submitted = await optional(report)
+    const evidence = submitted ?? await assemble(bundle,request)
+    if (!evidence) {
+      update({message:'Waiting for case results, installation and regression evidence in '+bundle})
+      return
+    }
+    if (evidence.acceptance_sha256 !== record.acceptance ||
+        !evidence.candidate?.some(c=>c.repository===target.repository && c.revision===request.revision))
+      throw Error('Evidence must match the exact merged revision and approved acceptance specification.')
+    // Add the verified merge receipt to the candidate evidence before freezing.
+    const bytes = JSON.stringify(request)
+    await saveExact(join(bundle,'verified-merge.json'),bytes)
+    const id = await freeze(root,bundle,{...request,artifact:{
+      uri:'verified-merge.json',bytes:Buffer.byteLength(bytes),sha256:digest(bytes)}},submitted ? undefined : evidence)
+    const folder = join(root,'acceptance','subjects',id)
+    let independent = await optional(join(folder,'independent.json'))
+    if (!independent) {
+      update({id,message:'Independent review in progress'})
+      independent = await reviewer(root,id)
+    }
+    const owner = await optional(join(folder,'owner.json'))
+    const e = await subject(root,id)
+    update({id,package:e.package,independent:independent.status,rationale:independent.rationale,
+      owner:owner?.status,cases:e.cases.map(({id,observed,limitations})=>({id,observed,limitations})),
+      message:owner ? 'Owner decision recorded' : independent.status==='APPROVED' ? 'Owner walkthrough required' : 'Independent review needs attention'})
+  }
+  function start(target,record,specification) {
+    const k = key(target)
+    if (!record?.acceptance || record.commit!==target.commit || record.pr!==target.pr ||
+        record.status!=='passed' || !checks.every(c=>record.checkResults?.[c]==='passed')) return
+    if (!active.has(k)) {
+      if (!states.has(k)) states.set(k,{message:'Checking verified merge'})
+      active.set(k,processMerge(target,record,specification).catch(error=>{
+        states.set(k,{message:error.cmd ? 'Collector, GitHub or independent review failed. Check local configuration and retry.' : error.message})
+      }).finally(()=>active.delete(k)))
+    }
+    return active.get(k)
+  }
+  return {start,get busy(){return active.size>0},get(t){
+    const k = key(t)
+    const state = states.get(k)
+    return state && {...state,busy:active.has(k)}
+  },async decide(target,data) {
+    const current = states.get(key(target))
+    if (!current?.id || current.id!==data.subject || current.independent!=='APPROVED' || active.has(key(target)) ||
+        !['APPROVED','REJECTED'].includes(data.status) || typeof data.rationale!=='string' || !data.rationale.trim())
+      throw Error('Review the current independent decision and record a walkthrough result first.')
+    await recordDecision(root,current.id,'owner','Workspace owner',data.status,data.rationale.trim())
+    current.owner=data.status
+    current.message='Owner decision recorded'
+  }}
+}
