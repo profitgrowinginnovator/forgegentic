@@ -1,0 +1,337 @@
+// Only the local operator submits evidence. Candidate attachments select a gate,
+// never a trust key, a command, an approval or a path into the receipt store.
+import { createHash, verify } from 'node:crypto'
+import { readFile, mkdir, writeFile, lstat, readdir, realpath, link, unlink } from 'node:fs/promises'
+import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { openInputs } from './studio-files.mjs'
+
+const hash = bytes => createHash('sha256').update(bytes).digest('hex')
+const hex = /^[a-f0-9]{64}$/
+const revision = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
+const text = value => typeof value === 'string' && value.trim().length > 0
+const check = (ok, message) => { if (!ok) throw Error(message) }
+const store = root => join(root,'acceptance')
+const folder = (root,id) => {
+  check(hex.test(id), 'Invalid acceptance subject')
+  return join(store(root),'subjects',id)
+}
+const json = async path => JSON.parse(await readFile(path,'utf8'))
+async function immutable(path, bytes) {
+  const tmp = path+'.'+randomUUID()
+  await writeFile(tmp,bytes,{flag:'wx',mode:0o600})
+  try { await link(tmp,path) }
+  finally { await unlink(tmp) }
+}
+async function saveExact(path,bytes) {
+  try { await immutable(path,bytes) }
+  catch (error) {
+    if (error.code !== 'EEXIST' || !(await readFile(path)).equals(Buffer.from(bytes))) throw error
+  }
+}
+
+function validate(e, spec) {
+  const name = e.package
+  check(/^(FG|R[1-5])$/.test(name) && spec.package === name && spec.schema === 'gentics.acceptance.v1',
+    'Invalid acceptance package')
+  const required = spec.cases.filter(c => c.mandatory).map(c => c.id)
+  const count = name === 'FG' ? 9 : 7
+  check(required.length === count && e.cases.length === count &&
+    Array.from({length:count},(_,i)=>name+'-A0'+(i+1)).every(id => required.includes(id) && e.cases.some(c=>c.id===id)),
+    'Missing or duplicate mandatory cases')
+  for (const c of e.cases) {
+    const criterion = spec.cases.find(item=>item.id===c.id)
+    check(c.expected === criterion.expected && Number.isSafeInteger(c.attempt) && c.attempt >= 1 &&
+      Array.isArray(c.limitations) && c.limitations.every(text) &&
+      (!c.requirements || JSON.stringify(c.requirements) === JSON.stringify(criterion.requirements)) &&
+      Array.isArray(c.commands) && c.commands.every(text) && c.status === 'PASS' && [c.expected,c.observed,c.runner].every(text) && c.commands?.length &&
+      Number.isSafeInteger(c.elapsed_ms) && c.elapsed_ms >= 0, 'Incomplete evidence for '+c.id)
+  }
+  check(e.operations?.candidate_install === 'PASS' && e.regression?.status === 'PASS' &&
+    ['runner','os','arch','toolchain','started_utc'].every(k=>text(e.environment?.[k])) &&
+    Number.isFinite(Date.parse(e.environment.started_utc)) && Number.isInteger(e.supervision?.human_interventions) &&
+    e.supervision.human_interventions >= 0 && Array.isArray(e.supervision.unknowns) && e.supervision.unknowns.every(text) &&
+    (e.supervision.currency === null || text(e.supervision.currency)) &&
+    [e.operations.walkthrough_minutes,e.supervision.human_active_minutes,e.supervision.elapsed_minutes,e.supervision.model_cost]
+      .every(value=>value===null || (Number.isFinite(value) && value>=0)), 'Missing installation, regression or supervision evidence')
+  check(e.candidate?.length && e.candidate.every(c => text(c.repository) && revision.test(c.revision)), 'Unpinned candidate')
+  return [...e.candidate,...e.cases,e.operations,e.regression].flatMap(row => {
+    check(Array.isArray(row.artifacts) && row.artifacts.length, 'Missing evidence artifacts')
+    return row.artifacts
+  })
+}
+
+async function artifact(dir, item) {
+  check(text(item.uri) && item.uri.split('/').every(x => /^[a-zA-Z0-9_.@+-]+$/.test(x) && !['..','.'].includes(x)),
+    'Use relative evidence files inside the bundle')
+  const path = join(await realpath(dir),item.uri)
+  check(await realpath(path) === path && (await lstat(path)).isFile(), 'Unsafe evidence path')
+  const bytes = await readFile(path)
+  check(bytes.length > 0 && bytes.length === item.bytes && hash(bytes) === item.sha256, 'Evidence mismatch for '+item.uri)
+  return bytes
+}
+
+export async function freeze(root, source) {
+  source = await realpath(source)
+  const evidence = await json(join(source,'evidence.json'))
+  delete evidence.review
+  const specification = await readFile(join(source,'acceptance.json'))
+  const contract = await readFile(join(source,'contract.md'))
+  check(contract.length && hash(contract) === evidence.contract_sha256 &&
+    hash(specification) === evidence.acceptance_sha256, 'Acceptance or contract digest mismatch')
+  const items = validate(evidence,JSON.parse(specification))
+  const bytes = JSON.stringify(evidence)
+  const id = hash(bytes)
+  const dir = folder(root,id)
+  await mkdir(dir,{recursive:true,mode:0o700})
+  const save = (file,data) => saveExact(join(dir,file),data)
+  for (const item of items) await save(item.sha256,await artifact(source,item))
+  await save('contract.md',contract)
+  await save('acceptance.json',specification)
+  await save('subject.json',bytes)
+  return id
+}
+
+// Historical FG subjects hash the manifest, including the pre-decision evidence.
+// The operator supplies a separately verified digest of the final review bundle.
+export async function importFG(root,source,pin) {
+  source = await realpath(source)
+  const raw = await readFile(join(source,'accepted-evidence.json'))
+  check(hex.test(pin) && hash(raw) === pin,'Historical review digest mismatch')
+  const {review,...e} = JSON.parse(raw)
+  const manifest = await readFile(join(source,'manifest.json'))
+  const id = hash(manifest)
+  const m = JSON.parse(manifest)
+  check(e.package === 'FG' && isDeepStrictEqual(e,m.evidence), 'Historical evidence changed')
+  const contract = await readFile(join(source,'contract.md'))
+  const spec = await readFile(join(source,'acceptance.json'))
+  check(hash(contract) === e.contract_sha256 && hash(spec) === e.acceptance_sha256,'Historical contract changed')
+  const rows = [...validate(e,JSON.parse(spec)),...m.files]
+  const dir = folder(root,id)
+  check(review.independent.actor !== review.owner.actor,'Distinct reviewers required')
+  const records = {}
+  for (const role of ['independent','owner']) {
+    const d = decision({...review[role],role},id,role)
+    check(d.status === 'APPROVED','Historical acceptance incomplete')
+    records[role+'.json'] = JSON.stringify(d)
+  }
+  await mkdir(dir,{recursive:true,mode:0o700})
+  for (const [digest,item] of new Map(rows.map(item=>[item.sha256,item]))) {
+    check(hex.test(digest),'Invalid historical artifact')
+    const bytes = await artifact(source,{...item,uri:digest})
+    await immutable(join(dir,digest),bytes).catch(async error=>{
+      if (error.code !== 'EEXIST') throw error
+      await artifact(dir,{...item,uri:digest})
+    })
+  }
+  for (const [name,data] of Object.entries({'contract.md':contract,'acceptance.json':spec,
+    'manifest.json':manifest,'historical.json':raw,'historical.sha256':pin,'subject.json':JSON.stringify(e),...records})) {
+    await saveExact(join(dir,name),data)
+  }
+  return id
+}
+
+export async function subject(root,id) {
+  const dir = folder(root,id)
+  const bytes = await readFile(join(dir,'subject.json'))
+  const e = JSON.parse(bytes)
+  const spec = await readFile(join(dir,'acceptance.json'))
+  let historical = []
+  if (hash(bytes) !== id) {
+    const raw = await readFile(join(dir,'manifest.json'))
+    const manifest = JSON.parse(raw)
+    check(e.package === 'FG' && hash(raw) === id && isDeepStrictEqual(e,manifest.evidence),'Historical subject changed')
+    const bundle = await readFile(join(dir,'historical.json'))
+    const {review,...original} = JSON.parse(bundle)
+    check(hash(bundle) === await readFile(join(dir,'historical.sha256'),'utf8') && isDeepStrictEqual(original,e),
+      'Historical decision bundle changed')
+    for (const role of ['owner','independent']) {
+      check(isDeepStrictEqual(await json(join(dir,role+'.json')),{...review[role],role}), 'Historical decision changed')
+    }
+    historical = manifest.files
+  }
+  check(hash(spec) === e.acceptance_sha256 &&
+    hash(await readFile(join(dir,'contract.md'))) === e.contract_sha256, 'Acceptance subject changed')
+  const items = validate(e,JSON.parse(spec))
+  for (const item of [...items,...historical]) {
+    check(hex.test(item.sha256),'Bad artifact digest')
+    await artifact(dir,{...item,uri:item.sha256})
+  }
+  return e
+}
+
+function decision(d,id,role) {
+  check(d.subject_sha256 === id && d.role === role && text(d.actor) && text(d.rationale) &&
+    ['APPROVED','REJECTED','BLOCKED'].includes(d.status), 'Invalid '+role+' decision')
+  return d
+}
+export async function recordDecision(root,id,role,actor,status,rationale) {
+  check(['independent','owner'].includes(role), 'Unknown decision role')
+  await subject(root,id)
+  const dir = folder(root,id)
+  if (role === 'owner') {
+    const prior = decision(await json(join(dir,'independent.json')),id,'independent')
+    check(prior.actor !== actor && prior.status === 'APPROVED','Independent approval required first')
+  }
+  const d = decision({role,actor,status,rationale,subject_sha256:id,at:new Date().toISOString()},id,role)
+  await immutable(join(dir,role+'.json'),JSON.stringify(d))
+  return d
+}
+
+export async function accepted(root,id) {
+  const dir = folder(root,id)
+  const e = await subject(root,id)
+  const reviews = await Promise.all(['independent','owner'].map(async role =>
+    decision(await json(join(dir,role+'.json')),id,role)))
+  check(reviews.every(r=>r.status==='APPROVED') && reviews[0].actor !== reviews[1].actor,'Separate approvals required')
+  return {id,e,reviews}
+}
+
+async function ids(dir) {
+  return (await readdir(dir).catch(err => { if (err.code === 'ENOENT') return []; throw err })).filter(x=>hex.test(x))
+}
+
+export async function inventory(root) {
+  const rows = []
+  for (const id of await ids(join(store(root),'subjects'))) {
+    const dir = folder(root,id)
+    try {
+      const e = await json(join(dir,'subject.json'))
+      const row = {id,package:e.package,candidate:e.candidate.map(c=>c.revision)}
+      for (const role of ['independent','owner']) {
+        const d = await json(join(dir,role+'.json')).catch(err=>{if(err.code!=='ENOENT') throw err})
+        row[role] = d ? decision(d,id,role).status : 'PENDING'
+      }
+      if (row.owner === 'APPROVED') await accepted(root,id)
+      rows.push(row)
+    } catch (error) { rows.push({id,error:error.message}) }
+  }
+  return rows
+}
+
+// The trusted signing key lives outside all project/attachment directories.
+async function sdk(root,dir,version,lock) {
+  const bytes = await readFile(join(dir,'qualification.json'))
+  const q = JSON.parse(bytes)
+  const key = (await readFile(join(store(root),'validator.pub'),'utf8')).trim()
+  const sig = (await readFile(join(dir,'qualification.sig'),'utf8')).trim()
+  check(hex.test(key) && /^[a-f0-9]{128}$/.test(sig) && verify(null,bytes,{
+    key:Buffer.from('302a300506032b6570032100'+key,'hex'),format:'der',type:'spki'
+  },Buffer.from(sig,'hex')), 'Invalid validator SDK signature')
+  check(q.schema === 'forgegentic.validator.v1' && text(q.sdkVersion) && q.forgegentic === version &&
+    q.fastgentic === JSON.parse(lock).version && q.runtimeLock === hash(lock) &&
+    Number.isSafeInteger(q.expires) && q.expires > Date.now(), 'Incompatible or expired SDK qualification')
+  const fg = await accepted(root,q.subject)
+  check(fg.e.package === 'FG' && fg.e.candidate.some(c=>c.revision===q.revision && /(^|\/)forgegentic$/i.test(c.repository)),
+    'Validator SDK has no matching FG acceptance')
+  const report = JSON.parse(await artifact(dir,q.compatibility))
+  check(report.status === 'PASS' && report.sdk === q.sdk.sha256 && report.runtimeLock === q.runtimeLock &&
+    report.forgegentic === version && report.componentSignatures === 'PASS','Invalid SDK compatibility evidence')
+  const wasm = await artifact(dir,q.sdk)
+  check(wasm.length > 8 && wasm.subarray(0,8).toString('hex') === '0061736d0d000100' &&
+    report.abi === 'fastgentic:runtime/application@0.1.0' && report.execution === 'PASS' &&
+    report.inspection?.verified === true && report.inspection.manifest?.sha256 === q.sdk.sha256 &&
+    report.inspection.manifest.abi === report.abi, 'Signed SDK needs matching inspection and runtime execution evidence')
+  return {id:hash(bytes),q}
+}
+
+export async function inspectComponent(file) {
+  const run = promisify(execFile)
+  const options = { timeout:30000, maxBuffer:4*1024*1024 }
+  await run('wasm-tools',['validate','--features','all',file],options)
+  const {stdout} = await run('wasm-tools',['component','wit',file],options)
+  check(/^\s*export fastgentic:runtime\/application@0\.1\.0;/m.test(stdout),'Missing Fastgentic application export')
+}
+
+export async function qualify(root,source,version,lock,inspect=inspectComponent) {
+  source = await realpath(source)
+  const {id,q} = await sdk(root,source,version,lock)
+  const dir = join(store(root),'sdk',id)
+  await mkdir(dir,{recursive:true,mode:0o700})
+  check(q.sdk.uri === 'validator.wasm' && q.compatibility.uri === 'compatibility.json','Unexpected SDK filenames')
+  for (const file of ['validator.wasm','compatibility.json','qualification.sig','qualification.json']) {
+    if (file === 'qualification.json') await inspect(join(dir,'validator.wasm'))
+    await saveExact(join(dir,file),await readFile(join(source,file)))
+  }
+  check((await sdk(root,dir,version,lock)).id === id,'SDK changed during registration')
+  return id
+}
+
+export async function packageGate(files) {
+  if (!files?.sha256) {
+    const legacy = files?.manifest ? await json(files.manifest) : (files ?? []).map(f=>f.name)
+    check(!legacy.some(name=>/(^|\/)acceptance\.json$|^Regentic-0[1-5].*\.zip$/i.test(name)),
+      'Reattach the acceptance files for digest verification before starting work')
+    return
+  }
+  const entries = await openInputs(files,{phase:'planning',worker:'acceptance-preflight',attempt:1},()=>{})
+  const found = []
+  for (const item of entries.filter(x=>/(^|\/)acceptance\.json$/i.test(x.name))) {
+    if (item.size > 1024*1024) throw Error('Acceptance specification exceeds 1 MiB')
+    const spec = JSON.parse(await item.read())
+    if (spec.schema !== 'gentics.acceptance.v1') continue
+    check(/^R[1-5]$/.test(spec.package) || spec.package === 'FG','Unsupported Gentics checkpoint')
+    if (spec.package !== 'FG') found.push({name:spec.package,digest:item.sha256})
+  }
+  check(found.length <= 1,'Select one Gentics package per candidate')
+  return found[0]
+}
+
+export async function prerequisites(root,gate,history,version,lock) {
+  if (!gate) return
+  const n = Number(gate.name.slice(1))
+  const missing = []
+  const receipt = {gate,base:history.project.base,repository:history.project.repository}
+  if (n > 1) {
+    const prior = 'R'+(n-1)
+    const rows = await inventory(root)
+    for (const item of history.evidence) {
+      for (const row of rows.filter(r=>r.package===prior && r.owner==='APPROVED')) {
+        const {id,e,reviews} = await accepted(root,row.id)
+        if (item.acceptance !== e.acceptance_sha256 ||
+            !e.candidate.some(c => c.repository === history.project.repository && c.revision === item.merge)) continue
+        receipt.previous = {package:prior,subject:id,revision:item.merge,pr:item.pr,
+          acceptance:e.acceptance_sha256,contract:e.contract_sha256,cases:e.cases.map(c=>c.id),
+          decisions:reviews.map(({role,status,subject_sha256})=>({role,status,subject_sha256}))}
+        break
+      }
+      if (receipt.previous) break
+    }
+    if (!receipt.previous) missing.push(prior+' needs independent and owner approval for its verified merge and exact acceptance specification')
+  }
+  if ([1,2,4].includes(n)) {
+    let reason = 'missing signed qualification'
+    for (const id of await ids(join(store(root),'sdk'))) {
+      try {
+        const dir = join(store(root),'sdk',id)
+        const verified = await sdk(root,dir,version,lock)
+        check(verified.id === id,'SDK receipt digest mismatch')
+        const q = verified.q
+        receipt.validator = {qualification:id,subject:q.subject,revision:q.revision,version:q.sdkVersion,
+          forgegentic:version,fastgentic:q.fastgentic,runtimeLock:q.runtimeLock,sha256:q.sdk.sha256,
+          compatibility:q.compatibility.sha256,expires:q.expires,path:join(dir,q.sdk.uri)}
+        break
+      } catch (error) { reason = error.code ? 'incomplete trust or evidence files' : error.message }
+    }
+    if (!receipt.validator) missing.push('FG-A01–FG-A09 and validator SDK for Forgegentic '+version+': '+reason)
+  }
+  check(!missing.length,gate.name+' blocked before worker dispatch. '+missing.join('. ')+'. Run forgegentic acceptance list.')
+  return receipt
+}
+
+export async function runtimeLock() {
+  return readFile(new URL('./runtime-lock.json',import.meta.url)).catch(error=>{
+    if (error.code !== 'ENOENT') throw error
+    return readFile(new URL('../../engine/sdlc/runtime-lock.json',import.meta.url))
+  })
+}
+
+export async function preflight(root,gate,history) {
+  if (!gate) return
+  const lock = await runtimeLock()
+  const version = process.env.FORGEGENTIC_ENGINE_VERSION || (await readFile(new URL('./version.txt',import.meta.url),'utf8')).trim()
+  return prerequisites(root,gate,history,version,lock)
+}

@@ -47,3 +47,18 @@ test('FG3-E defer, recheck and require a new click before healthy reconnection',
   expect(screen.getByText(/Restart verified/)).toBeTruthy()
   expect(screen.getByText('v1.1.0')).toBeTruthy()
 })
+
+test('a staging failure retains the known release version and expires the offer', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(Response.json(info))
+    .mockResolvedValueOnce(Response.json(offer))
+    .mockResolvedValueOnce(Response.json({busy:true}))
+    .mockResolvedValueOnce(Response.json({...info,outcome:'failed',error:'Installer mismatch'})))
+  await act(async () => { render(<StudioUpdates />) })
+  await act(async () => { fireEvent.click(screen.getByRole('button',{name:'Check for updates'})) })
+  await act(async () => { fireEvent.click(screen.getByText('Update and restart')) })
+  await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
+  expect(screen.getByText('Installer mismatch')).toBeTruthy()
+  expect(screen.getByText('1.1.0')).toBeTruthy()
+  expect(screen.queryByText('Update and restart')).toBeNull()
+})

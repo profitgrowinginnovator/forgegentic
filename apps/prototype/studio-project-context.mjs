@@ -57,7 +57,7 @@ export async function projectContext({ checkout, repository, records, api = gith
       // Require the exact tree in that case. Never infer equivalence from titles.
       try { await git('merge-base', '--is-ancestor', head, merge) }
       catch { await git('diff', '--quiet', head, merge) }
-      const receipt = { pr, verified: commit, head, merge, checks, workflowOnly }
+      const receipt = { ...(record.acceptance ? {acceptance:record.acceptance} : {}), pr, verified: commit, head, merge, checks, workflowOnly }
       const runs = await api(endpoint + '/commits/' + head + '/check-runs?per_page=100').catch(() => null)
       receipt.githubChecks = (runs?.check_runs ?? []).filter(run => run.head_sha === head &&
         run.conclusion === 'success' && run.app?.slug === 'github-actions' && Number.isSafeInteger(run.id) &&
@@ -86,6 +86,7 @@ export async function saveContext(dir, context) {
     'Detected project stacks: ' + context.project.languages.join(', '),
     ...context.milestones.map(item => '- ' + item.pr + ' merged at ' + item.merge)].join('\n') + '\n'
   for (const [name, value] of Object.entries({ 'project.json': context.project, 'memory.md': memory,
+    ...(context.acceptance ? {'acceptance.json':context.acceptance} : {}),
     'milestones.json': context.milestones, 'evidence.json': context.evidence })) {
     await writeFile(join(folder, name), typeof value === 'string' ? value : JSON.stringify(value, null, 2) + '\n',
       { flag: 'wx', mode: 0o600 })

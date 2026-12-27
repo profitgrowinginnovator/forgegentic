@@ -48,6 +48,15 @@ enum Action {
     /// Check supplied policy data offline without granting execution authority.
     #[command(subcommand)]
     Mandate(specification::Policy),
+    /// Review evidence, record owner decisions or qualify a signed validator SDK.
+    Acceptance {
+        /// Local workspace, if Studio was launched with --workspace.
+        #[arg(long)]
+        workspace: Option<PathBuf>,
+        /// list | review DIR | inspect SUBJECT | owner SUBJECT | qualify-sdk DIR | import-fg DIR SHA256
+        #[arg(required=true,num_args=1..=3)]
+        args: Vec<OsString>,
+    },
     /// Start the installed Studio on loopback.
     Studio {
         #[arg(long, default_value_t = 5173, value_parser = clap::value_parser!(u16).range(1..))]
@@ -172,6 +181,7 @@ pub(crate) fn dispatch(args: &[OsString]) -> Option<ExitCode> {
             | "trace"
             | "dev"
             | "studio"
+            | "acceptance"
             | "deploy"
             | "undeploy"
             | "import-studio"
@@ -215,6 +225,9 @@ fn run(cli: Cli) -> Result<()> {
         Action::Trace(command) => return command.run(),
         Action::Spec(command) => return command.run(),
         Action::Mandate(command) => return command.run(),
+        Action::Acceptance { workspace, args } => {
+            return installed::acceptance(workspace.as_deref(), args);
+        }
         Action::Studio { port } => return installed::run(*port, None),
         Action::Dev { port, workspace } if has_installed_studio() => {
             return installed::run(*port, workspace.as_deref());
@@ -226,7 +239,10 @@ fn run(cli: Cli) -> Result<()> {
         Action::Release(_) => unreachable!(),
         #[cfg(unix)]
         Action::Plan(_) | Action::Trace(_) => unreachable!(),
-        Action::Studio { .. } | Action::Spec(_) | Action::Mandate(_) => unreachable!(),
+        Action::Acceptance { .. }
+        | Action::Studio { .. }
+        | Action::Spec(_)
+        | Action::Mandate(_) => unreachable!(),
         #[cfg(unix)]
         Action::Dev { port, workspace } => checkout.dev(port, workspace),
         #[cfg(not(unix))]

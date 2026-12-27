@@ -186,3 +186,24 @@ pub(super) fn run(port: u16, workspace: Option<&Path>) -> Result<()> {
         Ok(())
     }
 }
+
+pub(super) fn acceptance(workspace: Option<&Path>, args: &[std::ffi::OsString]) -> Result<()> {
+    let installed = installed_root()?;
+    let state = match workspace {
+        Some(path) => studio_root(&path.canonicalize()?)?,
+        None => installed.join("studio"),
+    };
+    let runtime = if has_bundle() {
+        unpack_bundle(&installed.join("runtime"))?
+    } else {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../apps/prototype")
+    };
+    let status = Command::new("node")
+        .arg(runtime.join("studio-acceptance-cli.mjs"))
+        .arg(state)
+        .arg(env!("CARGO_PKG_VERSION"))
+        .args(args)
+        .status()?;
+    ensure!(status.success(), "Acceptance operation failed");
+    Ok(())
+}

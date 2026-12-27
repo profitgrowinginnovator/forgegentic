@@ -85,7 +85,7 @@ export default function StudioUpdates() {
           setMessage(data.progress || (data.outcome === 'rolling-back' ? 'Restoring previous release…' : 'Verifying release and reconnecting…'))
         } else {
           const ok = data.outcome === 'implemented' && data.running === data.version && (watch === 'pending' || watch === data.version)
-          setInfo(data)
+          setInfo(old => ok ? data : { ...old, ...data, approval: undefined })
           setMessage(ok ? 'Restart verified. Studio and your workspace are ready.' : data.error || 'Restart unconfirmed. Check the installation.')
           setSuccess(ok)
           submitting.current = false

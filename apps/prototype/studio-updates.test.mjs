@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { gzipSync } from 'node:zlib'
 import { studioUpdates } from './studio-updates.mjs'
-import { artifactHash, binary, installerArgs, repository, selectRelease, sha, stage, targetFor, verifyEngine } from './studio-update-release.mjs'
+import { installerPin, artifactHash, binary, installerArgs, repository, selectRelease, sha, stage, targetFor, verifyEngine } from './studio-update-release.mjs'
 
 const target = targetFor(process.platform, process.arch)
 const old = '0.3.9'
@@ -232,4 +232,13 @@ test('update approval lets in-flight requests and release polling finish before 
   expect(services.stage).not.toHaveBeenCalled()
   polling = false
   await vi.waitFor(() => expect(shutdown).toHaveBeenCalledOnce(), {timeout:3000})
+})
+
+test('official Binstall pins are specific to version and target and respect explicit operator overrides', () => {
+  const target = 'aarch64-apple-darwin'
+  expect(installerPin('1.25.3',target)).toBe('c46ab673db4d42adec26e09b3bff5b6be1467aa876a3c2f01aeaebb7b2a411dd')
+  expect(installerPin('1.25.3',target,'wrong')).toBe('wrong')
+  expect(installerPin('1.25.4',target)).toBeUndefined()
+  expect(installerPin('1.25.3','unknown')).toBeUndefined()
+  expect(installerPin('1.25.3','x86_64-apple-darwin')).not.toBe(installerPin('1.25.3',target))
 })

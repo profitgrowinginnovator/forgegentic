@@ -109,6 +109,20 @@ export async function artifactHash(release) {
   return sha(tar.subarray(512, 512 + size))
 }
 
+// SHA-256 of the executable inside the official cargo-binstall 1.25.3
+// target archives, verified against their GitHub release asset digests.
+const trusted1253 = new Map(Object.entries({
+  'aarch64-apple-darwin': 'c46ab673db4d42adec26e09b3bff5b6be1467aa876a3c2f01aeaebb7b2a411dd',
+  'aarch64-pc-windows-msvc': 'd80769c36168d1901c454b4874f832b0be005a03181c94b7c72894a821f72db1',
+  'aarch64-unknown-linux-gnu': 'fbb6d68112c6653638665ae139a56f94c341c2651fa7d91502b50253a1251bbf',
+  'x86_64-apple-darwin': '3562bc02840841a914ae49b7ba2f90c7af57d855b7a672657996bf2ccd6aa0e3',
+  'x86_64-pc-windows-msvc': 'd19fce07cfc98858f17eb65d9ea5f319b2af165a7674a682d3573c497e656f43',
+  'x86_64-unknown-linux-gnu': '76138f10f60ce56e75b2d3f7e1e537f81fdf776f45ddcb49e170ded0dc73e6c0',
+}))
+export function installerPin(version,target,override) {
+  return override ?? (version === '1.25.3' ? trusted1253.get(target) : undefined)
+}
+
 async function installer() {
   const home = await realpath(resolve(process.env.CARGO_HOME || join(homedir(), '.cargo')))
   const path = join(home, 'bin', process.platform === 'win32' ? 'cargo-binstall.exe' : 'cargo-binstall')
@@ -120,8 +134,8 @@ async function installer() {
   const records = JSON.parse(await readFile(join(home, '.crates2.json'), 'utf8')).installs
   const entry = Object.keys(records).find(key => /^cargo-binstall [\d.]+ \(registry\+https:\/\/github.com\/rust-lang\/crates.io-index\)$/.test(key))
   requireUpdate(entry && records[entry].bins.includes(process.platform === 'win32' ? 'cargo-binstall.exe' : 'cargo-binstall'), message)
-  const pin = process.env.FORGEGENTIC_BINSTALL_SHA256
-  requireUpdate(pin === sha(await readFile(path)), 'Set FORGEGENTIC_BINSTALL_SHA256 to the independently verified cargo-binstall digest and relaunch Studio.')
+  const pin = installerPin(entry.split(' ')[1],targetFor(process.platform,process.arch),process.env.FORGEGENTIC_BINSTALL_SHA256)
+  requireUpdate(pin === sha(await readFile(path)), 'Unrecognized cargo-binstall digest. Install the official 1.25.3 platform binary or set FORGEGENTIC_BINSTALL_SHA256 to an independently verified digest and restart Studio.')
   const { stdout } = await exec(path, ['-V'], { timeout: 5000, cwd: home })
   requireUpdate(stdout.trim() === entry.split(' ')[1], message)
   return { path, pin }

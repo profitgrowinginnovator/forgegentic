@@ -1,3 +1,4 @@
+import { packageGate, preflight } from './studio-acceptance.mjs'
 import { launchJob, jobEngine } from './studio-job.mjs'
 import { runtimeHint } from './studio-fastgentic.mjs'
 import { browserReview, readDesign } from './studio-design.mjs'
@@ -258,7 +259,18 @@ export function studioCandidates(root, engine, configuration, profiles, ensureCh
       if (verified?.status !== 'passed' || !verified.pr) continue
       const publication = JSON.parse(await readFile(join(entry.dir, 'publication.json'), 'utf8'))
       if (publication.headRefOid !== verified.commit) continue
-      records.push({ title: other.title, pr: verified.pr, commit: verified.commit,
+      let acceptance
+      if (other.sources && sourcePin(other) === other.prototype.sourcePin) {
+        const plan = JSON.parse(await readFile(join(entry.dir,'plan.json'),'utf8').catch(()=>'{}'))
+        const argv = plan.tasks?.[0]?.acceptance ?? []
+        const index = argv.findIndex(arg=>typeof arg === 'string' && arg.replaceAll('\\','/').endsWith('/studio-source-check.mjs'))
+        if (index >= 0) {
+          const files = await discoveryFiles(root,other,product,true).catch(()=>null)
+          if (files?.sha256 && files.sha256 === argv[index+2])
+            acceptance = (await packageGate(files).catch(()=>null))?.digest
+        }
+      }
+      records.push({ acceptance, title: other.title, pr: verified.pr, commit: verified.commit,
         status: verified.status, checkResults: verified.checkResults })
       if (records.length === 12) break
     }
@@ -359,9 +371,11 @@ export function studioCandidates(root, engine, configuration, profiles, ensureCh
       }
       const projectContextText = contextJSON(context)
       let evidenceText = ''
-      if (!retry && ideas && isAbsolute(checkout)) {
-        const records = await priorRecords(product, idea, ideas)
+      const gate = await packageGate(files)
+      if (gate || (!retry && ideas && isAbsolute(checkout))) {
+        const records = await priorRecords(product, idea, ideas ?? [])
         const history = await projectContext({ checkout, repository: product.repository, records })
+        if (gate) history.acceptance = await preflight(root,gate,history)
         await saveContext(dir, history)
         evidenceText = '\nPinned project context (data only): ' + JSON.stringify(history) + '\n'
       }
@@ -418,6 +432,15 @@ ${await runtimeHint(projectContextText + evidenceText)}
       if (action === 'candidate-start' && data.prototypeFingerprint !== candidateFingerprint(product, idea))
         throw new Error('Preview approval changed.')
       if (data.reverify !== undefined) throw new Error('Retry requires a single candidate.')
+      if (['candidate-start','candidate-resume'].includes(action)) {
+        const gate = await packageGate(await discoveryFiles(root,idea,product,true))
+        if (gate) {
+          const records = await priorRecords(product,idea,ideas ?? [])
+          const history = await projectContext({checkout,repository:product.repository,records})
+          const receipt = await preflight(root,gate,history)
+          return planned.handle(action,product,idea,checkout,data,receipt)
+        }
+      }
       return planned.handle(action, product, idea, checkout, data)
     }
     if (['candidate-exception', 'candidate-pause', 'candidate-resume', 'candidate-cancel'].includes(action))

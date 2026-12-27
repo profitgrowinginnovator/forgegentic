@@ -65,3 +65,19 @@ fn equivalent_numeric_version_and_special_step_ids() {
     let input = br#"{"version":0.10e+1,"workflow":{"steps":[{"id":"__proto__","kind":"approval","dependsOn":[]}]},"decisions":{"__proto__":"approve"}}"#;
     assert_eq!(cli(input, 0).0["status"], "completed");
 }
+
+#[test]
+fn acceptance_command_reads_only_the_selected_studio_store() {
+    let home = tempfile::tempdir().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_forgegentic"))
+        .args(["acceptance", "list"])
+        .env("FORGEGENTIC_HOME", home.path())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "[]");
+}

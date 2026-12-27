@@ -42,7 +42,7 @@ export function plannedRuns(root, engine, run) {
         return false
       })
   }
-  async function handle(action, product, idea, checkout, input) {
+  async function handle(action, product, idea, checkout, input, acceptance) {
     const preview = idea.prototype
     validateDraft(idea.id, preview)
     if (!preview.artifact || preview.decision?.status !== 'approved' || (preview.test && preview.test.digest !== preview.digest) ||
@@ -72,12 +72,13 @@ export function plannedRuns(root, engine, run) {
         id, depends_on, inputs: config.taskSources?.[id], role: request.tasks.find(item => item.id === id).role,
       }))
       await mkdir(dir, { recursive: true, mode: 0o700 })
-      await writeFile(file, JSON.stringify({ tasks, branch: receipt.branch, baseline: receipt.baseline,
+      await writeFile(file, JSON.stringify({ tasks, acceptance, branch: receipt.branch, baseline: receipt.baseline,
         budget: { workers: native.parallelism, workerSeconds: receipt.max_worker_seconds } }), options)
       const log = await open(join(dir, 'controller.log'), 'a', 0o600)
       try {
         const env = { ...process.env }
         for (const key of Object.keys(env)) if (/TOKEN|SECRET|FORGEGENTIC_|SSH_AUTH_SOCK/.test(key)) delete env[key]
+        if (acceptance) env.FORGEGENTIC_ACCEPTANCE = JSON.stringify(acceptance)
         if (idea.sources) {
           const files = await discoveryFiles(root,idea,product,true)
           env.FORGEGENTIC_READER = new URL('./studio-files.mjs',import.meta.url).href
@@ -92,6 +93,8 @@ export function plannedRuns(root, engine, run) {
       } finally { await log.close() }
       return { status: 'running' }
     }
+    if (action === "candidate-resume" && JSON.stringify(acceptance) !== JSON.stringify(saved.acceptance))
+      throw Error("Acceptance evidence changed. Authorize a fresh plan.")
     const command = { 'candidate-pause': 'run-pause', 'candidate-resume': 'run-resume', 'candidate-cancel': 'run-cancel',
       'candidate-exception': 'run-status', 'candidate-status': 'run-status', 'candidate-start': 'run-status' }[action]
     if (!command) throw new Error('A planned run cannot authorize publication.')
