@@ -206,3 +206,13 @@ test.each([true,false])('FG3-D/G supervisor checks the original state and makes 
   expect(JSON.parse(await readFile(join(root,'local-upgrades','current.json')))).toBe(healthy ? staged : previous)
   expect(await readFile(join(root,'studio.json'),'utf8')).toBe(history)
 })
+
+test('a pinned background job can continue through an approved update', async () => {
+  const { updates, inspect, shutdown, history } = await fixture()
+  const continuing = ['Mission · export', 'Discovery · import']
+  inspect.mockResolvedValue({jobs:[], continuing, fingerprint:sha(history)})
+  const offer = await updates.check()
+  expect(offer.continuing).toEqual(continuing)
+  updates.approve(offer.approval)
+  await vi.waitFor(() => expect(shutdown).toHaveBeenCalledOnce())
+})

@@ -146,7 +146,7 @@ function StagePanel({ ideas,open,error,idea, product, busy, mutate, candidateBui
 
   const [workflowAccess, setWorkflowAccess] = useState<{ token?: string; paths: string[] }>()
   const workflows = workflowAccess?.token === idea.bugFixToken ? workflowAccess?.paths ?? [] : []
-  const fixButton = idea.bugFixToken && !buildApproved && <div>
+  const fixButton = idea.workType === 'bug-fix' && idea.bugFixToken && !buildApproved && <div>
     <p>Fix bug starts diagnosis, a targeted build and verification. Deployment still needs your approval.</p>
     {!!idea.workflowChoices?.length && <fieldset className="workflow-access">
       <legend>GitHub workflow access</legend>

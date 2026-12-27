@@ -1,11 +1,12 @@
+import { launchJob } from './studio-job.mjs'
 import { approvedEntries, entryPoint, role, designBrief, storeDesign } from './studio-design.mjs'
 import { fieldsError, inspectDiscovery } from './studio-verify.mjs'
 import { wantsPreview, maxItems, discoveryBytes } from './studio-screen-model.mjs'
 import { projectContext, saveContext } from './studio-project-context.mjs'
 import { readerHint } from './studio-files.mjs'
 import { guidance, contextJSON } from './studio-answers.mjs'
-import { execFile, spawn } from 'node:child_process'
-import { mkdir, open, readFile, writeFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
@@ -65,25 +66,10 @@ export async function startDiscovery({ engine, stateRoot, idea, product, files =
     }],
   }
   await writeFile(manifest, JSON.stringify(plan, null, 2), { mode: 0o600, flag: 'wx' })
-  const log = await open(join(run, 'scheduler.log'), 'a', 0o600)
-  try {
-    const environment = { ...process.env }
-    for (const key of ['FORGEGENTIC_DATABASE_URL', 'FORGEGENTIC_GITHUB_APP', 'GH_TOKEN', 'GITHUB_TOKEN',
-      'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN']) delete environment[key]
-    const worker = spawn(engine, ['run', repository, manifest, join(run, 'state')], {
-      stdio: ['ignore', log.fd, log.fd],
-      env: environment,
-    })
-    worker.once('error', error => {
-      void writeFile(join(run, 'launcher-error'), error.message, { mode: 0o600 }).catch(() => {})
-    })
-    worker.once('exit', code => {
-      if (code !== 0) void writeFile(join(run, 'launcher-error'), `Scheduler exit ${code}`, { mode: 0o600 }).catch(() => {})
-    })
-    worker.unref()
-  } finally {
-    await log.close()
-  }
+  const environment = { ...process.env }
+  for (const key of ['FORGEGENTIC_DATABASE_URL', 'FORGEGENTIC_GITHUB_APP', 'GH_TOKEN', 'GITHUB_TOKEN',
+    'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN']) delete environment[key]
+  await launchJob(run, engine, repository, manifest, join(run, 'state'), environment)
 }
 
 export async function stopDiscovery(stateRoot, runId) {

@@ -114,6 +114,7 @@ async function exercise(engine, fail) {
 
 try {
   await mkdir(runtime)
+  await cp("engine/sdlc/runtime-lock.json", join(runtime, "runtime-lock.json"))
   for (const file of await readdir('apps/prototype')) {
     if (file === 'dist' || (file.endsWith('.mjs') && !file.endsWith('.test.mjs') && file !== 'update-smoke.mjs'))
       await cp(join('apps/prototype',file),join(runtime,file),{ recursive:true })

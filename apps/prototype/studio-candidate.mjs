@@ -1,3 +1,5 @@
+import { launchJob, jobEngine } from './studio-job.mjs'
+import { runtimeHint } from './studio-fastgentic.mjs'
 import { browserReview, readDesign } from './studio-design.mjs'
 import { workflowChoices } from './studio-lifecycle.mjs'
 import { requirePreview } from './studio-screen-model.mjs'
@@ -6,9 +8,9 @@ import { contextJSON } from './studio-answers.mjs'
 import { readerHint, discoveryFiles, sourcePin } from './studio-files.mjs'
 import { plannedRuns } from './studio-planned-run.mjs'
 import { validateDraft } from './studio-generated-preview.mjs'
-import { execFile, spawn } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, open, readFile, readdir, writeFile, access, unlink } from 'node:fs/promises'
+import { mkdir, open, readFile, readdir, writeFile, access } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { isDeepStrictEqual, promisify } from 'node:util'
 
@@ -369,6 +371,8 @@ export function studioCandidates(root, engine, configuration, profiles, ensureCh
       const tauriHint = /\btauri\b/i.test(projectContextText)
         ? 'For Tauri, prepare the Linux toolchain and system libraries in the test image, run Rust and frontend tests offline, and record macOS bundle validation separately. A static JavaScript frontend can use the Tauri global API and Node’s built-in test runner.'
         : ''
+      const pinned = jobEngine(engine, dir)
+      for (let i = 0; i < verifier.length; i++) if (verifier[i] === engine) verifier[i] = pinned
       await writeFile(plan, JSON.stringify({
         parallelism: 1, integration: { branch, verify: verifier },
         tasks: [{ id: task, depends_on: [], ...(retry ? { reverify: retry.snapshot } : {}), attempts: retry ? 1 : approved?.attempts ?? 1, timeout_secs: 1800, scope,
@@ -380,27 +384,16 @@ Provide forgegentic.verify.Dockerfile, forgegentic.verify.inputs.json and four t
 The Dockerfile only prepares tools and dependencies. Its build context contains the Dockerfile and only the regular tracked dependency descriptors listed by relative path in the JSON array, which can be empty. Use a compatible Linux base image, with a shell, timeout and tar available, and place prepared dependencies under a readable image path. Do not copy application source into the dependency image.
 Studio runs all four scripts from the frozen source root in a read-only, offline container as uid 1000. /work and /tmp are writable. Each script must fail if its checks fail or do not run. code.sh compiles or checks the project and runs unit tests. functional.sh exercises complete user workflows against the prototype’s acceptance criteria. security.sh runs defensive checks appropriate to the app’s trust boundaries, such as validation, permissions or a locally available dependency scan. performance.sh measures a representative workload and enforces a documented threshold. Include the actual assertions and report results, never use placeholders. Share build artifacts using /work and reuse prepared dependencies without downloads. Keep native-platform-only validation explicit. Maintain project Markdown for user stories, acceptance criteria and test cases, including the commands or assertions that provide test evidence. When rework is supplied, carry forward the reviewed changes and address the operator feedback.
 ${tauriHint}
+${await runtimeHint(projectContextText + evidenceText)}
 `,
           acceptance: verifier }],
       }), { flag: 'wx', mode: 0o600 })
       await writeFile(join(dir, 'active'), '', { flag: 'wx', mode: 0o600 })
-      const log = await open(join(dir, 'scheduler.log'), 'a', 0o600)
-      try {
-        const env = { ...process.env }
-        delete env.FORGEGENTIC_STUDIO_PLANS
-        for (const key of ['FORGEGENTIC_DATABASE_URL', 'FORGEGENTIC_GITHUB_APP', 'GH_TOKEN', 'GITHUB_TOKEN',
-          'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'SSH_AUTH_SOCK']) delete env[key]
-        const child = spawn(engine, ['run', checkout, plan, evidence], { stdio: ['ignore', log.fd, log.fd], env })
-        const close = async code => {
-          if (code !== 0) await writeFile(join(dir, 'launcher-error'), '').catch(() => {})
-          await unlink(join(dir, 'active')).catch(() => {})
-        }
-        child.once('error', () => void close(1))
-        child.once('exit', code => void close(code))
-        child.unref()
-      } finally {
-        await log.close()
-      }
+      const env = { ...process.env }
+      delete env.FORGEGENTIC_STUDIO_PLANS
+      for (const key of ['FORGEGENTIC_DATABASE_URL', 'FORGEGENTIC_GITHUB_APP', 'GH_TOKEN', 'GITHUB_TOKEN',
+        'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'SSH_AUTH_SOCK']) delete env[key]
+      await launchJob(dir, engine, checkout, plan, evidence, env)
       return retry ? { status: 'running', phase: 'verifying', activity: 'Verifying saved candidate' }
         : { status: 'running', activity: 'Preparing the project' }
     } catch (error) {
@@ -511,6 +504,7 @@ ${tauriHint}
       if (action === 'candidate-review' || (action === 'candidate-status' && data.includeBrowserReview))
         current.browserReview = await browserReview(entry,current,idea.prototype)
       if (action === 'candidate-status') return { ...reviewSummary(current),
+        independentJob: await exists(join(entry.dir, 'independent-job')),
         retryCommit: (await savedVerification(entry, current, idea))?.snapshot.commit,
         updatingBase: await exists(join(entry.dir, 'refresh-from.json')) }
       if (action === 'candidate-content') {
