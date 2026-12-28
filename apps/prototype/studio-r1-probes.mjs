@@ -1,5 +1,5 @@
 // Runs only inside a disposable Linux verifier. Never return project data or credentials.
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -72,11 +72,24 @@ try {
       {name:'studio',raw:JSON.stringify({projects:[{name:'older',policies:[{},{}],runs:[{}]}]})}]
     const archive=async action=>(await send('archive',{action,files})).archive
     const backup=await archive('backup')
-    const preview=await archive('dry-run').catch(()=>null)
+    // Backup produces the migration preview. Inspect its plan before activation.
+    assert.equal(backup.active,false)
+    assert.equal(backup.copies??null,null)
+    assert.deepEqual(backup.conflicts,[])
+    assert.equal(backup.files.length,files.length)
+    for(const [i,file] of files.entries()){
+      const preview=backup.files[i]
+      assert.equal(preview.raw,file.raw)
+      assert.equal(preview.digest,createHash('sha256').update(file.raw).digest('hex'))
+      assert.equal(preview.projects.length,1)
+      assert.equal(preview.projects[0].revisions,i===0?0:2)
+    }
     const first=await archive('migrate')
+    assert.equal(first.active,true)
+    assert.deepEqual(first.copies.map(c=>c.records),files.map(f=>JSON.parse(f.raw)))
     assert.deepEqual((await archive('migrate')).copies,first.copies)
     assert.deepEqual((await archive('restore')).files,backup.files)
-    if (!preview) throw Error('Dry-run refused. Repeated migration and backup preservation passed.')
+    assert.equal((await send('view')).archive.active,false)
     return 'Preview, migration repeatability and backup preservation checked'
   })
   await probe(2,'CLI upload, owner rejection, API assessment and restart',async()=>{
@@ -107,8 +120,32 @@ try {
     const p=await project()
     assert.equal((await p.run()).findings[2].result,'MANUAL_REVIEW')
     await assert.rejects(p.act('decide',{result:'PASS',reason:'self'}),/denied/)
-    try { await p.review('decide',{result:'NOT_APPLICABLE',reason:'Reviewed exclusion'}) }
-    catch { throw Error('Reviewer could not record NOT_APPLICABLE after manual review') }
+    await p.review('decide',{result:'PASS',reason:'Narrative reviewed'})
+    const decision=(await p.send('view')).invoice.history.at(-1).decision
+    assert.equal(decision.result,'PASS')
+    assert.equal(decision.reason,'Narrative reviewed')
+    assert.ok(decision.actor)
+    // Exclusion is a separately reviewed evidence binding, not a narrative verdict.
+    const dir='/tmp/exclusion-'+randomUUID()
+    const cli=(token,...args)=>execFileSync(binary,[dir,...args],{encoding:'utf8',timeout:10000,
+      env:{...process.env,REG_TOKEN:token},stdio:['ignore','pipe','pipe']}).trim()
+    const owner=cli('','init','owner')
+    const reviewer=cli(owner,'designate','sam','auditor','retention')
+    const policy='SYNTHETIC-POLICY',control='SYN-RET@1'
+    cli(owner,'import','fixtures/policy.json','synthetic-only','team')
+    const snapshot=dir+'/snapshot.json'
+    writeFileSync(snapshot,JSON.stringify({fixture_scope:'synthetic-only',evaluation_at:'2026-12-01T12:00:00Z',retention:[{case:'case-'+bound}]}))
+    const bind=token=>cli(token,'review-target',policy,'1',control,'retention','exclude',snapshot,'v1','sam','Outside approved scope')
+    assert.throws(()=>bind(reviewer))
+    cli(reviewer,'approve',policy,'1',control,'sam','reviewed','sufficient')
+    assert.throws(()=>bind(owner))
+    const pin=bind(reviewer)
+    const report=JSON.parse(cli(owner,'assess',pin,snapshot))
+    assert.equal(report.pin,pin)
+    assert.equal(report.results.length,1)
+    assert.equal(report.results[0].verdict,'NOT_APPLICABLE')
+    assert.equal(report.results[0].binding.reviewer,'sam')
+    assert.equal(report.results[0].binding.rationale,'Outside approved scope')
     return 'Separate review and exclusion accepted'
   })
   await probe(5,'Revision comparison, redaction and replay',async()=>{
@@ -129,26 +166,24 @@ try {
     await assert.rejects(p.act('checkAlteration'),/denied/)
     return 'Original replay and altered-input rejection checked'
   })
-  await probe(6,'Restart and identical CLI retry',async()=>{
+  await probe(6,'Restart and replay identical versioned upload',async()=>{
     const p=await project()
     const original = (await p.send('view')).invoice
-    const operation = {action:'upload',version:original.version,evidence,requestId:randomUUID()}
+    const changed={...evidence,note:'recovery-'+bound}
+    const operation = {action:'upload',version:original.version,evidence:changed,requestId:randomUUID()}
     // Simulate a lost response after the write committed. Replay identical request bytes.
     await p.send('invoice',operation)
+    const committed=(await p.send('view')).invoice
+    assert.deepEqual(committed.evidence,changed)
     await restart()
     let retry = 'accepted'
     try { await p.send('invoice',operation) } catch { retry='refused' }
     const restored = (await p.send('view')).invoice
     const delta=restored.audit.length-original.audit.length
-    writeFileSync('/tmp/retry.json',JSON.stringify(evidence))
-    p.cli('upload','/tmp/retry.json')
-    const before=(await p.send('view')).invoice
-    await restart()
-    p.cli('upload','/tmp/retry.json')
-    const after=(await p.send('view')).invoice
-    const summary = 'API retry '+retry+' after restart. Combined audit delta '+delta+
-      '. CLI retry changed audit count from '+before.audit.length+' to '+after.audit.length
-    if(delta!==1 || after.audit.length!==before.audit.length) throw Error(summary)
+    // CLI upload fetches a new version for each invocation, so it issues a new command.
+    assert.equal(delta,1)
+    assert.deepEqual(restored,committed)
+    const summary='Identical API replay '+retry+' after restart. Evidence, revision and audit preserved with one committed upload.'
     return summary
   })
   await probe(7,'Candidate launch and restart',async()=>{

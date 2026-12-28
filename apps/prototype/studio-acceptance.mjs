@@ -436,8 +436,8 @@ export async function prerequisites(root,gate,history,version,lock,localOnly=fal
   const receipt = localOnly ? {} : {gate,base:history.project.base,repository:history.project.repository}
   const prior = n ? (n>1 ? 'R'+(n-1) : undefined) : gate.previous
   if (prior) {
-    const reports = prior==='R1' ? (await mergeSummaries(root)).filter(m=>(m.observations || m.error) && m.repository===history?.project?.repository) : []
-    const failed = report=>report.error ? [report.error] : [...report.observations.probes.filter(p=>p.probe!=='PASS').map(p=>p.id),
+    const reports = (await mergeSummaries(root)).filter(m=>(m.package===prior || m.error) && m.repository===history?.project?.repository)
+    const failed = report=>report.error ? [report.error] : !report.observations ? [] : [...report.observations.probes.filter(p=>p.probe!=='PASS').map(p=>p.id),
       ...report.observations.regressions.filter(r=>r.status!=='PASS').map(r=>r.phase)]
     const possible = rows.some(r=>r.package===prior && r.owner==='APPROVED')
     if (localOnly && !possible) missing.push(prior+' needs independent and owner approvals. Open the merged '+prior+' idea in Work → Review and check its acceptance evidence')
@@ -445,6 +445,7 @@ export async function prerequisites(root,gate,history,version,lock,localOnly=fal
       for (const report of reports) {
         const issues=failed(report)
         if (issues.length) missing.push((report.pr || report.revision)+' failed '+issues.join(', '))
+        else if(report.missing.length) missing.push((report.pr || report.revision)+(report.observations?' passed diagnostics.':'')+' Review bundle still needs '+report.missing.join(' and '))
       }
     }
     for (const item of localOnly ? [] : history.evidence) {

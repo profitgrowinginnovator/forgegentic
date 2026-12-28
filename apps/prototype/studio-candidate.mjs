@@ -477,8 +477,16 @@ ${await runtimeHint(projectContextText + evidenceText)}
     try {
       const number = await latest(directory)
       const notice = join(directory,'blocked-'+candidateFingerprint(product,idea))
-      if (action==='candidate-status' && await exists(notice))
-        return {status:'failed',failure:await readFile(notice,'utf8')}
+      if (action==='candidate-status' && await exists(notice)) {
+        // The last launch error may refer to superseded diagnostics or a prior engine.
+        try {
+          const gate=await packageGate(await discoveryFiles(root,idea,product,true))
+          if (gate) await preflight(root,gate,{project:{repository:product.repository}},true)
+          return {status:'idle'}
+        } catch(error) {
+          return {status:'failed',failure:error.message}
+        }
+      }
       if (action==='candidate-start') {
         if (data.prototypeFingerprint !== candidateFingerprint(product,idea))
           throw Error('Review the current approved prototype before building a candidate.')

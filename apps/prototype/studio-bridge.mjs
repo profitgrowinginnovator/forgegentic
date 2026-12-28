@@ -40,14 +40,14 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
   const candidates = managed && studioCandidates(stateRoot, engine, process.env.FORGEGENTIC_WORKSPACE_VERIFIERS ?? '{}', verifiers, ensureChecks)
   const read = options => managed ? managed.read(options) : store.read()
   const reviews = managed && mergeReviews(stateRoot,{engine})
-  async function collect(target) {
+  async function collect(target,refresh=false) {
     const state = await read()
     const product = state.products.find(p=>p.id===target.productId && p.repository===target.repository && !p.archivedAt)
     const idea = state.ideas.find(i=>i.id===target.ideaId && i.productId===target.productId)
     if (!product || !idea?.sources || !state.bindings?.some(b=>b.repository===target.repository)) return
     let specification
     const [record] = await candidates.priorRecords(product,{},[idea],bytes=>{ specification=bytes })
-    if (record && !updates?.paused) void reviews.start(target,record,specification)
+    if (record && !updates?.paused) void reviews.start(target,record,specification,refresh===true)
   }
   const deployApprovals = managed && studioDeployApprovals(stateRoot, undefined, async target => {
     const state = await read()
@@ -443,7 +443,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
               return send(200,{...await load(),candidate})
             }
             if (data.action==='acceptance-owner') await reviews.decide(target,data)
-            else await collect(target)
+            else await collect(target,true)
             return send(200,await load())
           }
           const candidate = await candidates.handle(data.action, product, idea,

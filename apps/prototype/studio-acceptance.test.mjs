@@ -255,6 +255,24 @@ test('R2 preflight survives refresh without checkout or worker dispatch', async(
     const latest=await controller().handle('candidate-status',product,idea,{})
     await expect(controller().handle('candidate-review',product,idea,{})).rejects.toThrow('locally authorized')
     expect(latest.failure).toMatch(/R2 blocked.*Work → Review/)
+    const {mkdir}=await import('node:fs/promises')
+    const dir=join(root,'acceptance','merges',sha('merge'))
+    await mkdir(join(dir,'observations'),{recursive:true})
+    await mkdir(join(dir,'bundle'))
+    const mergeRequest={repository:repo,revision:merge,pr:repo+'/pull/11'}
+    await writeFile(join(dir,'merge.json'),JSON.stringify(mergeRequest))
+    await writeFile(join(dir,'checklist.json'),JSON.stringify({package:'R1'}))
+    for(const probe of ['FAIL','PASS']){
+      const bytes=JSON.stringify({request:mergeRequest,cases:[{id:'R1-A04',probe}],regression:[]})
+      await writeFile(join(dir,'observations',sha(bytes)+'.json'),bytes)
+      await writeFile(join(dir,'observations','latest'),sha(bytes))
+      const updated=await controller().handle('candidate-status',product,idea,{})
+      if(probe==='FAIL') expect(updated.failure).toContain('failed R1-A04')
+      else {
+        expect(updated.failure).not.toContain('failed R1-A04')
+        expect(updated.failure).toContain('Review bundle still needs contract.md and results.json or evidence.json')
+      }
+    }
     const status=await acceptanceStatus(root,version,lock)
     expect(status.validator).toEqual({trustedKey:false,qualifications:[]})
     const {readdir}=await import('node:fs/promises')
@@ -382,6 +400,18 @@ test('repair pins verified failures, denies stale or replayed observations and c
   pull.merge_commit_sha='d'.repeat(40)
   await expect(flow.repair(target,sha(blob))).rejects.toThrow(/changed/)
   pull.merge_commit_sha=merge
+  let checkedImage
+  const refresh=mergeReviews(root,{lookup:async()=>pull,collector:'configured',runProbes:async(_,checkout,pin)=>{
+    checkedImage=pin
+    return {cases:cases.map(c=>({...c,probe:'PASS'})),regression:[]}
+  }})
+  await writeFile(join(dir,'bundle','results.json'),JSON.stringify({...request,cases:{}}))
+  await refresh.start(target,record,spec)
+  expect(checkedImage).toBeUndefined()
+  await refresh.start(target,record,spec,true)
+  expect(checkedImage).toBe(image)
+  expect(refresh.get(target).repair).toBeUndefined()
+  expect(refresh.get(target).message).toMatch(/Missing result/)
   await writeFile(join(dir,'observations',sha(blob)+'.json'),'{}')
   await expect(flow.repair(target,sha(blob))).rejects.toThrow(/no longer match/)
 })

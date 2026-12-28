@@ -74,10 +74,10 @@ async function failedResults(bundle,request) {
     return {id:digest(bytes),request,package:spec.package,cases,regression}
 }
 
-export function mergeReviews(root, {engine,lookup=github, reviewer=review, collector=process.env.FORGEGENTIC_ACCEPTANCE_COLLECTOR}={}) {
+export function mergeReviews(root, {engine,runProbes=collectR1,lookup=github, reviewer=review, collector=process.env.FORGEGENTIC_ACCEPTANCE_COLLECTOR}={}) {
   const active = new Map()
   const states = new Map()
-  async function processMerge(target,record,specification) {
+  async function processMerge(target,record,specification,refresh) {
     const k = key(target)
     const dir = join(root,'acceptance','merges',k)
     const pull = await lookup(target)
@@ -102,17 +102,22 @@ export function mergeReviews(root, {engine,lookup=github, reviewer=review, colle
     const report = join(bundle,'evidence.json')
     const checklist = await optional(join(dir,'checklist.json'))
     let observed = await observations(dir,request)
-    const image=record.repair?.image ?? process.env.FORGEGENTIC_R1_IMAGE
-    if (!observed && checklist?.package==='R1' && image && (record.repair ||
+    // Refresh only unfinished diagnostics. Keep the same merge and offline image.
+    const incomplete=observed && (observed.cases.some(row=>row.probe!=='PASS') ||
+      observed.regression.some(row=>row.status!=='PASS'))
+    const rerun=refresh && observed && (incomplete || (!collector && !await optional(report) &&
+      !await optional(join(bundle,'results.json'))))
+    const image=rerun ? observed.image : record.repair?.image ?? process.env.FORGEGENTIC_R1_IMAGE
+    if ((!observed || rerun) && checklist?.package==='R1' && image && (rerun || record.repair ||
         (!collector && !await optional(report) && !await optional(join(bundle,'results.json'))))) {
       update({message:'Running seven R1 probes and four regression checks offline'})
-      if (engine && (record.repair || !process.env.FORGEGENTIC_R1_CHECKOUT)) {
+      if (engine && (rerun || record.repair || !process.env.FORGEGENTIC_R1_CHECKOUT)) {
         const temp=await mkdtemp(join(dir,'probe-'))
         try {
           const {stdout}=await run(engine,['studio-candidate-checkout',target.repository,temp],{timeout:180000})
-          observed=await collectR1(dir,JSON.parse(stdout).checkout,image)
+          observed=await runProbes(dir,JSON.parse(stdout).checkout,image)
         } finally { await rm(temp,{recursive:true,force:true}) }
-      } else observed=await collectR1(dir,process.env.FORGEGENTIC_R1_CHECKOUT,image)
+      } else observed=await runProbes(dir,process.env.FORGEGENTIC_R1_CHECKOUT,image)
     }
     if (observed) {
       const failures = observed.cases.filter(row=>row.probe!=='PASS').map(row=>row.id)
@@ -174,13 +179,13 @@ export function mergeReviews(root, {engine,lookup=github, reviewer=review, colle
       owner:owner?.status,cases:e.cases.map(({id,observed,limitations})=>({id,observed,limitations})),
       message:owner ? 'Owner decision recorded' : independent.status==='APPROVED' ? 'Owner walkthrough required' : 'Independent review needs attention'})
   }
-  function start(target,record,specification) {
+  function start(target,record,specification,refresh=false) {
     const k = key(target)
     if (!record?.acceptance || record.commit!==target.commit || record.pr!==target.pr ||
         record.status!=='passed' || !checks.every(c=>record.checkResults?.[c]==='passed')) return
     if (!active.has(k)) {
       if (!states.has(k)) states.set(k,{message:'Checking verified merge'})
-      active.set(k,processMerge(target,record,specification).catch(error=>{
+      active.set(k,processMerge(target,record,specification,refresh).catch(error=>{
         states.set(k,{message:error.cmd ? 'Collector, GitHub or independent review failed. Check local configuration and retry.' : error.message})
       }).finally(()=>active.delete(k)))
     }
