@@ -11,6 +11,12 @@ forgegentic acceptance inspect SUBJECT
 forgegentic acceptance owner SUBJECT
 ```
 
+## Bind an approved contract
+
+Use `forgegentic acceptance status` to find the exact merge ID and approved specification. After the owner approves the contract bytes, run `forgegentic acceptance bind-contract MERGE_ID FILE APPROVED_SHA256`. This records the contract digest and revision separately from the editable results. It grants no review or release approval. A repair with unchanged acceptance criteria can reuse that contract. The corrected merge still needs fresh tests, independent review and owner acceptance.
+
+If the full collector reports a failed case, Studio lists the affected IDs even when diagnostic checks passed. The repair action rechecks the pull request and contract, preserves the diagnostic image and gives the worker the full findings. Failed cases cannot be accepted.
+
 ## Submit evidence for review
 
 The operator submits a completed bundle. Place the approved `acceptance.json`, the exact contract bytes in `contract.md`, and the pre-decision Gentics v1 `evidence.json` in its root. Include the full GitHub repository URL and exact merge SHA in the candidate row. Artifact URIs must be relative regular files under the bundle, with byte lengths and SHA-256 hashes. Use the case IDs and expected results from the approved specification. Include all mandatory cases, commands, outputs, limitations, installation, regression, environment and supervision records.

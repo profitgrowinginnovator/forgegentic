@@ -85,6 +85,9 @@ export async function freeze(root, source, merge, generated) {
   const evidence = generated ?? await json(join(source,'evidence.json'))
   delete evidence.review
   if (merge) {
+    const recorded=await json(join(source,'..','contract-pin.json')).catch(error=>{if(error.code!=='ENOENT') throw error})
+    if(recorded) check(recorded.revision===merge.revision && recorded.acceptance===merge.acceptance_sha256 &&
+      recorded.contract===evidence.contract_sha256,'Approved contract changed')
     const row = evidence.candidate.find(c=>c.repository===merge.repository && c.revision===merge.revision)
     check(row && evidence.acceptance_sha256===merge.acceptance_sha256,'Merge evidence changed')
     for (const item of [merge.artifact,merge.observations].filter(Boolean))
@@ -384,6 +387,21 @@ export async function packageGate(files, capture) {
   return found[0]
 }
 
+// Record an operator-approved contract for one immutable verified merge.
+export async function bindContract(root,id,source,pin) {
+  check(hex.test(id) && hex.test(pin),'Expected merge ID and approved SHA-256')
+  const dir=join(store(root),'merges',id),bundle=join(dir,'bundle')
+  const merge=await json(join(dir,'merge.json'))
+  const spec=await readFile(join(bundle,'acceptance.json'))
+  check(hash(spec)===merge.acceptance_sha256 && revision.test(merge.revision),'Merge or specification changed')
+  const bytes=await readFile(source)
+  check(bytes.length && hash(bytes)===pin,'Approved contract digest mismatch')
+  await saveExact(join(bundle,'contract.md'),bytes)
+  const receipt={merge:id,revision:merge.revision,acceptance:merge.acceptance_sha256,contract:pin}
+  await saveExact(join(dir,'contract-pin.json'),JSON.stringify(receipt))
+  return receipt
+}
+
 async function mergeSummaries(root) {
   const merges = []
   for (const id of await ids(join(store(root),'merges'))) {
@@ -396,7 +414,11 @@ async function mergeSummaries(root) {
       const files = await readdir(bundle)
       const {observations} = await import('./studio-r1-runner.mjs')
       const report = await observations(dir,merge)
-      merges.push({id,observations:report && {id:report.id,probes:report.cases.map(({id,probe,observed})=>({id,probe,observed})),
+      const {failedResults}=await import('./studio-merge-review.mjs')
+      const results=files.includes('results.json') ? await failedResults(bundle,merge) : undefined
+      const failures=results ? [...results.cases.filter(c=>c.probe==='FAIL').map(c=>c.id),
+        ...results.regression.filter(c=>c.status==='FAIL').map(c=>c.phase)] : []
+      merges.push({id,failures,observations:report && {id:report.id,probes:report.cases.map(({id,probe,observed})=>({id,probe,observed})),
         regressions:report.regression.map(({phase,status})=>({phase,status}))},package:checklist.package,repository:merge.repository,pr:merge.pr,revision:merge.revision,
         acceptance:merge.acceptance_sha256,bundle,
         missing:[...(!files.includes('contract.md')?['contract.md']:[]),
@@ -437,14 +459,17 @@ export async function prerequisites(root,gate,history,version,lock,localOnly=fal
   const prior = n ? (n>1 ? 'R'+(n-1) : undefined) : gate.previous
   if (prior) {
     const reports = (await mergeSummaries(root)).filter(m=>(m.package===prior || m.error) && m.repository===history?.project?.repository)
-    const failed = report=>report.error ? [report.error] : !report.observations ? [] : [...report.observations.probes.filter(p=>p.probe!=='PASS').map(p=>p.id),
-      ...report.observations.regressions.filter(r=>r.status!=='PASS').map(r=>r.phase)]
+    const failed = report=>report.error ? [report.error] : [...new Set([
+      ...report.failures,
+      ...report.observations?.probes.filter(p=>p.probe!=='PASS').map(p=>p.id) ?? [],
+      ...report.observations?.regressions.filter(r=>r.status!=='PASS').map(r=>r.phase) ?? [],
+    ])]
     const possible = rows.some(r=>r.package===prior && r.owner==='APPROVED')
     if (localOnly && !possible) missing.push(prior+' needs independent and owner approvals. Open the merged '+prior+' idea in Work → Review and check its acceptance evidence')
     if (localOnly && !possible) {
       for (const report of reports) {
         const issues=failed(report)
-        if (issues.length) missing.push((report.pr || report.revision)+' failed '+issues.join(', '))
+        if (issues.length) missing.push((report.pr || report.revision)+' failed '+issues.join(', ')+'. Open '+prior+' → Review for the recorded findings and repair')
         else if(report.missing.length) missing.push((report.pr || report.revision)+(report.observations?' passed diagnostics.':'')+' Review bundle still needs '+report.missing.join(' and '))
       }
     }

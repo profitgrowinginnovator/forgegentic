@@ -54,7 +54,7 @@ export function managedWorkspaces({ root, engine, local }) {
       products: base.products.concat(...states.map(saved => saved.products)),
       ideas: base.ideas.concat(...states.map(saved => saved.ideas)),
       bindings: registry.products,
-      ...(unavailableRepositories.length ? { unavailableRepositories } : {}),
+      ...(unavailableRepositories.length ? { unavailableRepositories: unavailableRepositories.sort() } : {}),
     }
   }
 

@@ -78,11 +78,11 @@ export async function studioUpdates({ engine, stateRoot, version, port, shutdown
     const expected = restartOnly ? await services.artifactHash(release) : undefined
     requireUpdate(restartOnly ? sha(disk) === expected : disk.equals(original), 'Disk identity is unverified. Restore the matching release.')
     const available = compare(release.version, running) > 0
-    const { jobs, continuing = [] } = available ? await inspect() : { jobs: [] }
+    const { jobs, continuing = [], unavailable = [] } = available ? await inspect() : { jobs: [] }
     const fingerprint = sha(JSON.stringify([release, current.installed, sha(disk)]))
-    if (!busy) offer = available && !jobs.length ? { id: randomUUID(), fingerprint, release, restartOnly, expected } : undefined
+    if (!busy) offer = available && !jobs.length ? { id: randomUUID(), fingerprint, release, restartOnly, expected, unavailable } : undefined
     return { ...current, ...release, version: current.version, next: release.version,
-      restartOnly, available, jobs, continuing, approval: offer?.id, error: undefined }
+      restartOnly, available, jobs, continuing, unavailable, approval: offer?.id, error: undefined }
   }
 
   async function install(selected) {
@@ -127,8 +127,10 @@ export async function studioUpdates({ engine, stateRoot, version, port, shutdown
       await services.verifyEngine(next, expected, release.version, target)
       requireUpdate((await readFile(engine)).equals(disk) && (await readFile(previous)).equals(original), 'Previous executable changed. Restore it before retrying.')
       const state = await inspect(true)
+      requireUpdate(JSON.stringify(state.unavailable ?? [])===JSON.stringify(selected.unavailable),
+        'Workspace availability changed. Check the update again.')
       requireUpdate(!requests && !state.jobs.length, 'Work started during verification. Defer and check again.')
-      await save({ ...record, status: 'restarting', fingerprint: state.fingerprint, expected, previousHash: sha(original) })
+      await save({ ...record, status: 'restarting', unavailable:selected.unavailable, fingerprint: state.fingerprint, expected, previousHash: sha(original) })
       progress = 'Restarting Studio…'
       await services.supervise([path, previous, next, String(port), String(process.pid)])
       shutdown()

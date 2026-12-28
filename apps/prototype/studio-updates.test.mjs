@@ -242,3 +242,22 @@ test('official Binstall pins are specific to version and target and respect expl
   expect(installerPin('1.25.3','unknown')).toBeUndefined()
   expect(installerPin('1.25.3','x86_64-apple-darwin')).not.toBe(installerPin('1.25.3',target))
 })
+
+test('a stable unavailable workspace can restart but a visibility change requires a fresh check', async()=>{
+  for(const changed of [false,true]){
+    const {updates,inspect,shutdown,services}=await fixture()
+    const unavailable=['https://github.com/example/offline']
+    inspect.mockImplementation(async verify=>({jobs:[],fingerprint:'checked',unavailable:changed && verify?[]:unavailable}))
+    const offer=await updates.check()
+    expect(offer.unavailable).toEqual(unavailable)
+    updates.approve(offer.approval)
+    if(changed){
+      await vi.waitFor(async()=>expect((await updates.status()).error).toMatch(/availability changed/))
+      expect(shutdown).not.toHaveBeenCalled()
+    }else{
+      await vi.waitFor(()=>expect(shutdown).toHaveBeenCalledOnce())
+      const [receipt]=services.supervise.mock.calls[0][0]
+      expect(JSON.parse(await readFile(receipt)).unavailable).toEqual(unavailable)
+    }
+  }
+})

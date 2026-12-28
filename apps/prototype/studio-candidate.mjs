@@ -653,5 +653,35 @@ ${await runtimeHint(projectContextText + evidenceText)}
       if (!readOnly) active.delete(directory)
     }
   }
-  return { enabled, handle, priorRecords, hasCustomVerifier, planned: planned.configured }
+  // Job monitors own the active marker, including for workspaces whose remote
+  // history is offline. Do not launch a full review for every historical candidate.
+  async function inspectJobs() {
+    const directories=async path=>(await readdir(path,{withFileTypes:true}).catch(error=>{
+      if(error.code==='ENOENT') return []
+      throw error
+    })).filter(d=>d.isDirectory()).map(d=>join(path,d.name))
+    const marker=async file=>access(file).then(()=>true,error=>{
+      if(error.code==='ENOENT') return false
+      throw error
+    })
+    const jobs=[],continuing=[]
+    for(const folder of await directories(join(root,'candidates'))){
+      for(const path of await directories(folder)){
+        if(!await marker(join(path,'active'))) continue
+        if(await marker(join(path,'independent-job')) && await readFile(join(path,'independent-job'),'utf8')==='1'){
+          continuing.push('Independent candidate · '+folder.split(/[\\/]/).at(-1).slice(0,10))
+          continue
+        }
+        const result=await run('integration-status-summary',join(path,'run')).catch(()=>null)
+        if(!result?.tasks?.length || result.tasks.some(t=>!['passed','failed','cancelled'].includes(t.status)))
+          jobs.push('Local candidate pending verification')
+      }
+    }
+    for(const path of await directories(join(root,'planned'))){
+      if(await marker(join(path,'projection.json')) && !await marker(join(path,'exit')))
+        jobs.push('Planned run pending completion')
+    }
+    return {jobs,continuing}
+  }
+  return { enabled, handle, priorRecords, inspectJobs, hasCustomVerifier, planned: planned.configured }
 }

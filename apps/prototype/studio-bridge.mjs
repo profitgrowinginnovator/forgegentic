@@ -41,7 +41,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
   const read = options => managed ? managed.read(options) : store.read()
   const reviews = managed && mergeReviews(stateRoot,{engine})
   async function collect(target,refresh=false) {
-    const state = await read()
+    const state = await read({partial:true})
     const product = state.products.find(p=>p.id===target.productId && p.repository===target.repository && !p.archivedAt)
     const idea = state.ideas.find(i=>i.id===target.ideaId && i.productId===target.productId)
     if (!product || !idea?.sources || !state.bindings?.some(b=>b.repository===target.repository)) return
@@ -50,7 +50,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
     if (record && !updates?.paused) void reviews.start(target,record,specification,refresh===true)
   }
   const deployApprovals = managed && studioDeployApprovals(stateRoot, undefined, async target => {
-    const state = await read()
+    const state = await read({partial:true})
     const product = state.products.find(item => item.id === target.productId && item.repository === target.repository && !item.archivedAt)
     const idea = state.ideas.find(item => item.id === target.ideaId && item.productId === target.productId)
     if (!product || !idea || idea.lifecycle === 'stopped' || idea.prototype?.decision?.status !== 'approved' ||
@@ -59,7 +59,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
     return candidate.status === 'passed' && candidate.commit === target.commit && candidate.pr === target.pr
   }, updates, collect)
   const releaseActive = async operation => {
-    const state = await read()
+    const state = await read({partial:true})
     const product = state.products.find(item => item.id === operation.productId && item.repository === operation.repository && !item.archivedAt)
     const idea = state.ideas.find(item => item.id === operation.ideaId && item.productId === operation.productId)
     if (!product || !idea || idea.lifecycle === 'stopped' || idea.prototype?.decision?.status !== 'approved' ||
@@ -70,7 +70,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
   }
   async function onPublished(target, plan) {
     if (localUpgrade && plan.status === 'released' && await releaseActive(target)) {
-      const idea = (await read()).ideas.find(item => item.productId === target.productId && item.id === target.ideaId)
+      const idea = (await read({partial:true})).ideas.find(item => item.productId === target.productId && item.id === target.ideaId)
       if (idea) await localUpgrade.consider(target.repository, idea, plan)
     }
   }
@@ -142,7 +142,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
   }
 
   const scheduler = !hosted && stateRoot ? schedules(stateRoot, async entry => {
-    const state=await read()
+    const state=await read({partial:true})
     const product=state.products.find(p=>p.id===entry.productId&&!p.archivedAt)
     const idea=state.ideas.find(t=>t.id===entry.ideaId&&t.productId===entry.productId)
     if (!product || !idea || idea.lifecycle || !await scheduler.read(product,idea)) return
@@ -681,9 +681,11 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
   }
   // Avoid load() here. Dashboard refresh can advance discovery and planning.
   async function inspectWork(verifyFiles = false) {
-    const state = await read()
-    const jobs = []
-    const continuing = []
+    const state = await read({partial:true})
+    const unavailable=state.unavailableRepositories ?? []
+    // Keep inaccessible bindings in the fingerprint. Their history is never replaced
+    // with local state. Inspect local jobs even if the corresponding ideas are offline.
+    const {jobs,continuing} = candidates ? await candidates.inspectJobs() : {jobs:[],continuing:[]}
     for (const idea of state.ideas) {
       const product = state.products.find(p => p.id === idea.productId)
       if (verifyFiles) await verifyStudioFiles(stateRoot, idea, product)
@@ -692,19 +694,11 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
         const list = independent === '1' ? continuing : jobs
         list.push('Discovery · ' + idea.title)
       }
-      if (product && idea.prototype?.decision?.status === 'approved' &&
-          state.bindings?.some(b => b.repository === product.repository)) {
-        const result = await candidates.handle('candidate-status', product, idea, {})
-        if (['pending','running','verifying','queued'].includes(result.status)) {
-          const list = result.independentJob ? continuing : jobs
-          list.push('Mission · ' + idea.title)
-        }
-      }
     }
     if (verifyFiles && releaseBusy()) jobs.push('Release in progress')
     const digest = createHash('sha256').update(JSON.stringify(state))
     if (verifyFiles && managed) digest.update(JSON.stringify(await store.read()))
-    return { jobs, continuing, fingerprint: digest.digest('hex') }
+    return { jobs, continuing, unavailable, fingerprint: digest.digest('hex') }
   }
   const releaseBusy = () => [deployApprovals, approvedReleases, versionReleases, reviews].some(service => service?.busy)
   return { inspectWork, releaseBusy, name: 'forgegentic-studio', configureServer: install, configurePreviewServer: install }

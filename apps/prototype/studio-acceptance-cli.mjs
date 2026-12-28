@@ -4,9 +4,13 @@ import { review } from './studio-independent.mjs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline/promises'
-import { freeze, importFG, inventory, subject, recordDecision, qualify, runtimeLock, packageSDK, acceptanceStatus } from './studio-acceptance.mjs'
+import { bindContract, freeze, importFG, inventory, subject, recordDecision, qualify, runtimeLock, packageSDK, acceptanceStatus } from './studio-acceptance.mjs'
 
 async function main([root,version,action,arg,pin,extra]) {
+  if (action === 'bind-contract') {
+    if(!arg || !pin || !extra) throw Error('Use bind-contract MERGE_ID FILE APPROVED_SHA256')
+    return bindContract(root,arg,pin,extra)
+  }
   if (action === 'collect-r1') {
     if (!/^[a-f0-9]{64}$/.test(arg) || !pin || !extra) throw Error('Use collect-r1 MERGE_ID ABSOLUTE_CHECKOUT IMAGE_DIGEST')
     return collectR1(join(root,'acceptance','merges',arg),pin,extra)
@@ -45,7 +49,7 @@ async function main([root,version,action,arg,pin,extra]) {
     const lock = await runtimeLock()
     return qualify(root,arg,version,lock)
   }
-  throw Error('Use acceptance status, list, collect-r1 MERGE_ID ABSOLUTE_CHECKOUT IMAGE_DIGEST, prepare-sdk COMPONENTS HOST NEW_OUTPUT, package-sdk INPUT OUTPUT, review DIR, inspect SUBJECT, owner SUBJECT or qualify-sdk DIR')
+  throw Error('Use acceptance status, list, bind-contract MERGE_ID FILE APPROVED_SHA256, collect-r1 MERGE_ID ABSOLUTE_CHECKOUT IMAGE_DIGEST, prepare-sdk COMPONENTS HOST NEW_OUTPUT, package-sdk INPUT OUTPUT, review DIR, inspect SUBJECT, owner SUBJECT or qualify-sdk DIR')
 }
 
 try { console.log(JSON.stringify(await main(process.argv.slice(2)),null,2)) }
