@@ -21,6 +21,12 @@ This is a local operator trust boundary. Protect Studio state from other account
 
 ## Validator SDK
 
+Studio 1.0.8 and later include a signed validator. Startup, acceptance status and preflight verify its signature, component and evidence digests, engine version, runtime lock and expiry. Studio pins the release publisher on first use and preserves existing operator pins. Registration requires matching local FG acceptance. A fresh workspace without those decisions must import reviewed evidence before the SDK becomes eligible. Run `forgegentic acceptance status` to inspect the result.
+
+For each release, prepare and sign the new qualification with the publisher workflow below. Replace only validator.wasm, compatibility.json, qualification.json and qualification.sig under deploy/local/validator. Keep private keys outside Git and CI. Packaging verifies the signed files against the pinned public key before embedding them. An expired or mismatched qualification fails packaging. The exact bundled component reuses the publisher's pre-signing inspection.
+
+### External publisher
+
 Install the trusted publisher's independently obtained raw Ed25519 public key as 64 lowercase hex characters in `acceptance/validator.pub` under Studio state. Keep this key outside project checkouts and reviewed attachments. Replacing or removing the trusted key invalidates qualifications from the previous key. Install a compatible wasm-tools on PATH (tested with 1.264.0).
 
 ```sh

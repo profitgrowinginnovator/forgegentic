@@ -1,3 +1,4 @@
+import { installReleaseSDK, runtimeLock } from './studio-acceptance.mjs'
 import { missionReader } from "./studio-missions.mjs"
 import { ownerResponse } from "./studio-extension-owner.mjs"
 import { extensionResponse } from "./studio-extensions.mjs"
@@ -27,6 +28,7 @@ const contentTypes = new Map([
 ])
 
 const version = (await readFile(new URL('./version.txt', import.meta.url), 'utf8')).trim()
+await installReleaseSDK(stateRoot,version,await runtimeLock()).catch(error=>console.warn('Validator registration failed',error.message))
 const localUpgrade = localStudioUpgrade({ stateRoot, version })
 const updates = await studioUpdates({ engine, stateRoot, port, version, releaseBusy: () => bridge.releaseBusy(), inspect: verify => bridge.inspectWork(verify), shutdown: () => {
   server.close(() => process.exit(0))

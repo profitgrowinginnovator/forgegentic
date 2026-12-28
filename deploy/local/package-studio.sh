@@ -33,6 +33,11 @@ for file in "$app"/studio-*.mjs; do
   cp "$file" "$runtime/"
 done
 sed -n 's/^version = "\(.*\)"$/\1/p' "$root/engine/Cargo.toml" > "$runtime/version.txt"
+mkdir "$runtime/validator"
+for file in validator.wasm compatibility.json qualification.json qualification.sig; do
+  cp "$root/deploy/local/validator/$file" "$runtime/validator/"
+done
+(cd "$runtime" && node "$root/deploy/local/verify-validator.mjs" .)
 tar -C "$runtime" -czf "$package/studio.tar.gz" .
 bundle=$package/studio.tar.gz
 build=${CARGO_TARGET_DIR:-"$package/build"}

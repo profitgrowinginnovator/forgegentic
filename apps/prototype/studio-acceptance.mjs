@@ -1,5 +1,6 @@
 // Only the local operator submits evidence. Candidate attachments select a gate,
 // never a trust key, a command, an approval or a path into the receipt store.
+import { fileURLToPath } from 'node:url'
 import { createHash, verify, sign, createPrivateKey, createPublicKey } from 'node:crypto'
 import { readFile, mkdir, writeFile, lstat, readdir, realpath, link, unlink } from 'node:fs/promises'
 import { join, isAbsolute } from 'node:path'
@@ -225,25 +226,58 @@ export async function inventory(root) {
 }
 
 // The trusted signing key lives outside all project/attachment directories.
+const publisher='939a8f77584a806ac93fbe0b59190de3e887d05b2c71dc74b1c2113588cfdb5a'
+
 async function sdk(root,dir,version,lock) {
+  const key = (await readFile(join(store(root),'validator.pub'),'utf8')).trim()
+  const verified=await signedPayload(dir,version,lock,key)
+  await verifySubject(root,verified.q)
+  return verified
+}
+
+async function signedPayload(dir,version,lock,key) {
   const bytes = await readFile(join(dir,'qualification.json'))
   const q = JSON.parse(bytes)
-  const key = (await readFile(join(store(root),'validator.pub'),'utf8')).trim()
   const sig = (await readFile(join(dir,'qualification.sig'),'utf8')).trim()
   check(hex.test(key) && /^[a-f0-9]{128}$/.test(sig) && verify(null,bytes,{
     key:Buffer.from('302a300506032b6570032100'+key,'hex'),format:'der',type:'spki'
   },Buffer.from(sig,'hex')), 'Invalid validator SDK signature')
-  await verifyReport(root,dir,version,lock,q)
+  await verifyReport(dir,version,lock,q)
   return {id:hash(bytes),q}
 }
 
-async function verifyReport(root,dir,version,lock,q) {
-  check(q.schema === 'forgegentic.validator.v1' && text(q.sdkVersion) && q.forgegentic === version &&
-    q.fastgentic === JSON.parse(lock).version && q.runtimeLock === hash(lock) &&
-    Number.isSafeInteger(q.expires) && q.expires > Date.now(), 'Incompatible or expired SDK qualification')
+async function verifySubject(root,q) {
   const fg = await accepted(root,q.subject)
   check(fg.e.package === 'FG' && fg.e.candidate.some(c=>c.revision===q.revision && /(^|\/)forgegentic$/i.test(c.repository)),
     'Validator SDK has no matching FG acceptance')
+}
+
+export async function verifyReleaseSDK(dir,version,lock) {
+  const result=await signedPayload(dir,version,lock,publisher)
+  check(result.q.sdk.uri==='validator.wasm' && result.q.compatibility.uri==='compatibility.json','Invalid release SDK paths')
+  return result
+}
+
+export async function installReleaseSDK(root,version,lock,dir=fileURLToPath(new URL('./validator/',import.meta.url))) {
+  const pin=join(store(root),'validator.pub')
+  const existing=await readFile(pin,'utf8').catch(error=>{if(error.code!=='ENOENT') throw error})
+  if(existing!==undefined && existing.trim()!==publisher) return 'custom publisher'
+  const {q}=await verifyReleaseSDK(dir,version,lock)
+  await mkdir(store(root),{recursive:true,mode:0o700})
+  if(existing===undefined) await saveExact(pin,publisher)
+  if(!await ids(join(store(root),'subjects')).then(list=>list.includes(q.subject)))
+    return 'Awaiting matching FG acceptance'
+  // The release publisher validated the component and its exports before signing.
+  // Only these exact bytes may reuse that inspection. External imports always run wasm-tools.
+  return qualify(root,dir,version,lock,async file=>{
+    check(hash(await readFile(file))===q.sdk.sha256,'Release component changed')
+  })
+}
+
+async function verifyReport(dir,version,lock,q) {
+  check(q.schema === 'forgegentic.validator.v1' && text(q.sdkVersion) && q.forgegentic === version &&
+    q.fastgentic === JSON.parse(lock).version && q.runtimeLock === hash(lock) &&
+    Number.isSafeInteger(q.expires) && q.expires > Date.now(), 'Incompatible or expired SDK qualification')
   const report = JSON.parse(await artifact(dir,q.compatibility))
   check(report.status === 'PASS' && report.sdk === q.sdk.sha256 && report.runtimeLock === q.runtimeLock &&
     report.forgegentic === version && report.componentSignatures === 'PASS','Invalid SDK compatibility evidence')
@@ -281,7 +315,8 @@ export async function packageSDK(root,input,output,version,lock,pem,inspect=insp
   const q = {schema:'forgegentic.validator.v1',subject,revision,sdkVersion,expires,
     forgegentic:version,fastgentic:JSON.parse(lock).version,runtimeLock:hash(lock),
     sdk:await copy('validator.wasm'),compatibility:await copy('compatibility.json')}
-  await verifyReport(root,output,version,lock,q)
+  await verifyReport(output,version,lock,q)
+  await verifySubject(root,q)
   await inspect(join(output,q.sdk.uri))
   const bytes = Buffer.from(JSON.stringify(q))
   await immutable(join(output,'qualification.json'),bytes)
@@ -372,20 +407,24 @@ async function mergeSummaries(root) {
 }
 
 export async function acceptanceStatus(root,version,lock) {
+  const bundled=await installReleaseSDK(root,version,lock).catch(error=>error.code==='ENOENT'?undefined:error.message)
   const merges = await mergeSummaries(root)
   const key = await readFile(join(store(root),'validator.pub'),'utf8').catch(()=> '')
-  const validator = {trustedKey:hex.test(key.trim()),qualifications:[]}
+  const validator = {...(bundled && {bundled}),trustedKey:hex.test(key.trim()),qualifications:[]}
   const draft=join(store(root),'publisher-'+version)
   const compatibility = await json(join(draft,'compatibility.json')).catch(()=>null)
   if (compatibility?.forgegentic===version && compatibility.runtimeLock===hash(lock))
     validator.unsignedDraft={directory:draft,scope:compatibility.scope??compatibility.inspection?.manifest?.capability}
   for (const id of await ids(join(store(root),'sdk'))) {
     try {
-      const verified = await sdk(root,join(store(root),'sdk',id),version,lock)
+      const dir=join(store(root),'sdk',id)
+      if((await json(join(dir,'qualification.json'))).forgegentic!==version) continue
+      const verified = await sdk(root,dir,version,lock)
       check(verified.id===id,'SDK receipt digest mismatch')
       validator.qualifications.push({id,version:verified.q.sdkVersion,expires:verified.q.expires})
     } catch(error) { validator.qualifications.push({id,error:error.message}) }
   }
+  if(validator.qualifications.some(row=>!row.error)) delete validator.unsignedDraft
   return {version,subjects:await inventory(root),merges,validator}
 }
 
@@ -464,5 +503,6 @@ export async function preflight(root,gate,history,localOnly=false) {
   if (!gate) return
   const lock = await runtimeLock()
   const version = process.env.FORGEGENTIC_ENGINE_VERSION || (await readFile(new URL('./version.txt',import.meta.url),'utf8')).trim()
+  await installReleaseSDK(root,version,lock).catch(error=>{if(error.code!=='ENOENT') console.warn(error.message)})
   return prerequisites(root,gate,history,version,lock,localOnly)
 }
