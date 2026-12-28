@@ -507,3 +507,40 @@ test('updater checks local job markers even when remote history is inaccessible'
   await rm(join(dir,'active'))
   expect(await service.inspectJobs()).toEqual({jobs:[],continuing:[]})
 })
+
+test('a verified repair replaces only its own stale findings in preflight messages', async()=>{
+  const {mkdir}=await import('node:fs/promises')
+  const root=await temp(), acceptance=sha('controls')
+  const reports=[]
+  for (const n of [1,2,3]) {
+    const id=sha('merge'+n), dir=join(root,'acceptance','merges',id)
+    const request={repository:repo,revision:sha('revision'+n),verified:sha('candidate'+n),pr:repo+'/pull/'+n,acceptance_sha256:acceptance}
+    reports.push({id,...request})
+    await mkdir(join(dir,'observations'),{recursive:true})
+    await mkdir(join(dir,'bundle'))
+    await writeFile(join(dir,'merge.json'),JSON.stringify(request))
+    await writeFile(join(dir,'checklist.json'),JSON.stringify({package:'controls'}))
+    const bytes=JSON.stringify({request,cases:[{id:'case-'+n,probe:'FAIL'}],regression:[]})
+    await writeFile(join(dir,'observations',sha(bytes)+'.json'),bytes)
+    await writeFile(join(dir,'observations','latest'),sha(bytes))
+  }
+  const dir=join(root,'candidates',sha('candidate'))
+  const check=()=>prerequisites(root,{name:'followup',previous:'controls'},{project:{repository:repo}},version,lock,true)
+  for(const [i,source] of reports.slice(0,2).entries()){
+    const attempt=join(dir,'attempt-'+(i+1))
+    await mkdir(attempt,{recursive:true})
+    await writeFile(join(attempt,'acceptance-repair.json'),JSON.stringify({
+      sourceMerge:source.id,pr:source.pr,merge:source.revision,acceptance}))
+  }
+  await writeFile(join(dir,'attempt-2','active'),'1')
+  const publish=headRefOid=>writeFile(join(dir,'attempt-1','publication.json'),JSON.stringify({url:reports[1].pr,headRefOid}))
+  await publish(sha('other'))
+  await expect(check()).rejects.toThrow(/failed case-1/)
+  await publish(reports[1].verified)
+  const message=await check().catch(e=>e.message)
+  expect(message).not.toContain('case-1')
+  expect(message).toContain('repair in progress for case-2')
+  expect(message).toContain('failed case-3')
+  expect(message).toContain('blocked before worker dispatch')
+  expect((await (await import('./studio-acceptance.mjs')).acceptanceStatus(root,version,lock)).merges).toHaveLength(3)
+})

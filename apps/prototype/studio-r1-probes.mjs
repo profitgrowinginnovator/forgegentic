@@ -68,8 +68,10 @@ try {
   await restart()
   await probe(1,'Preview, migrate twice and restore snapshots',async()=>{
     const {send}=await project()
+    const name = 'older-' + randomUUID()
+    const historical = {name, policies:[{revision:1},{revision:2}], runs:[{finding:randomUUID()}]}
     const files=[{name:'cli',raw:JSON.stringify({version:1,sources:[]})},
-      {name:'studio',raw:JSON.stringify({projects:[{name:'older',policies:[{},{}],runs:[{}]}]})}]
+      {name:'studio',raw:JSON.stringify({projects:[historical]})}]
     const archive=async action=>(await send('archive',{action,files})).archive
     const backup=await archive('backup')
     // Backup produces the migration preview. Inspect its plan before activation.
@@ -89,8 +91,15 @@ try {
     assert.deepEqual(first.copies.map(c=>c.records),files.map(f=>JSON.parse(f.raw)))
     assert.deepEqual((await archive('migrate')).copies,first.copies)
     assert.deepEqual((await archive('restore')).files,backup.files)
-    assert.equal((await send('view')).archive.active,false)
-    return 'Preview, migration repeatability and backup preservation checked'
+    await restart()
+    const restored = await send('view')
+    assert.equal(restored.archive.active,false)
+    assert.deepEqual(restored.archive.files,backup.files)
+    const matches = restored.projects.filter(row=>row.name===name)
+    assert.equal(matches.length,1,'Restore must reopen the historical project exactly once after restart')
+    assert.deepEqual(matches[0].policies,historical.policies)
+    assert.deepEqual(matches[0].runs,historical.runs)
+    return 'Repeated migration preserved backup bytes and restore reopened both revisions and historical findings after restart'
   })
   await probe(2,'CLI upload, owner rejection, API assessment and restart',async()=>{
     const p=await project()

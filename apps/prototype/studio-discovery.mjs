@@ -1,6 +1,6 @@
 import { launchJob } from './studio-job.mjs'
 import { approvedEntries, entryPoint, role, designBrief, storeDesign } from './studio-design.mjs'
-import { fieldsError, inspectDiscovery } from './studio-verify.mjs'
+import { fieldsError, inspectDiscovery, verifyDiscoveryDesign } from './studio-verify.mjs'
 import { wantsPreview, maxItems, discoveryBytes } from './studio-screen-model.mjs'
 import { projectContext, saveContext } from './studio-project-context.mjs'
 import { readerHint } from './studio-files.mjs'
@@ -78,6 +78,48 @@ export async function stopDiscovery(stateRoot, runId) {
   await writeFile(join(state, 'cancel.request'), 'Stopped in Product Studio\n', { mode: 0o600 })
 }
 
+export const discoveryTimeout = 'Discovery reached its time budget.'
+export const discoveryFailure = 'Discovery failed independent acceptance. See the run logs.'
+
+async function attachDesign(root,run,result) {
+  if (result.designHtml) {
+    const idea = JSON.parse(await readFile(join(run,'workspace.json'),'utf8'))
+    result.design = await storeDesign(root,{id:idea.ideaId,productId:idea.productId},'generated','Generated design',result.designHtml)
+    delete result.designHtml
+  }
+}
+
+// A worker can finish the file but time out before its final message. Only
+// recover drafts from this run when every attempt ended in a timeout.
+async function recoverTimeout(root,run,attempt,preview) {
+  const plan = JSON.parse(await readFile(join(run,'plan.json'),'utf8'))
+  const task = plan.tasks?.[0]
+  if (task?.id !== 'discovery' || task.attempts !== attempt || attempt < 1 || attempt > 2) return
+  const [, , file, kind, mode] = task.acceptance
+  if (file !== discoveryFile || !['standard','preview'].includes(kind) || !['supplied','design'].includes(mode)) return
+  const dirs = Array.from({length:attempt},(_,i)=>join(run,'state','task-0-attempt-'+(attempt-i)))
+  let baseline
+  for (const dir of dirs) {
+    if (await readFile(join(dir,'outcome'),'utf8') !== 'timed_out') return
+    const info = JSON.parse(await readFile(join(dir,'diagnostic.json'),'utf8'))
+    if (info.task !== 'discovery' || info.outcome !== 'timed_out' || info.failed_checks?.length !== 0 ||
+        JSON.stringify(info.acceptance) !== JSON.stringify(task.acceptance) ||
+        (baseline && baseline !== info.baseline)) return
+    baseline = info.baseline
+  }
+  for (const dir of dirs) {
+    try {
+      const tree = join(dir,'tree')
+      const head = await exec('git',['rev-parse','HEAD'],{cwd:tree,timeout:3000})
+      if (head.stdout.trim() !== baseline) return
+      const result = await inspectDiscovery(tree,file,preview || kind==='preview')
+      verifyDiscoveryDesign(result,preview || kind==='preview',mode)
+      await attachDesign(root,run,result)
+      return result
+    } catch { /* A partial draft may be missing or invalid. */ }
+  }
+}
+
 export async function discoveryStatus(stateRoot, discovery, preview = false) {
   const run = join(stateRoot, 'discovery', discovery.runId)
   try {
@@ -91,17 +133,18 @@ export async function discoveryStatus(stateRoot, discovery, preview = false) {
     if (status === 'passed') {
       try {
         const result = await inspectDiscovery(join(dir, 'tree'), discoveryFile, preview)
-        if (result.designHtml) {
-          const idea = JSON.parse(await readFile(join(run,'workspace.json'),'utf8'))
-          result.design = await storeDesign(stateRoot,{id:idea.ideaId,productId:idea.productId},'generated','Generated design',result.designHtml)
-          delete result.designHtml
-        }
+        await attachDesign(stateRoot,run,result)
         return { ...discovery, status: 'passed', result }
       } catch {
         return { ...discovery, status: 'failed', error: 'Accepted discovery output could not be independently reverified.' }
       }
     }
     if (['failed', 'blocked'].includes(status)) {
+      if (status === 'failed' && await readFile(join(dir,'outcome'),'utf8').catch(()=>null) === 'timed_out') {
+        const result = await recoverTimeout(stateRoot,run,Number(attempt),preview).catch(()=>null)
+        if (result) return {...discovery,status:'passed',result,error:undefined,recoveredFrom:discoveryTimeout}
+        return {...discovery,status:'failed',error:discoveryTimeout}
+      }
       const log = await readFile(join(dir, 'acceptance.stderr'), 'utf8').catch(() => '')
       const detail = log.trim()
       if (status === 'failed' && detail === fieldsError && discovery.error === fieldsError &&
@@ -112,14 +155,14 @@ export async function discoveryStatus(stateRoot, discovery, preview = false) {
         } catch { return discovery }
       }
       const safe = /^(Discovery |The requested interactive prototype |Invalid prototype |Unreachable prototype |Missing discovery |Expected requirements|Each entry in )[^\r\n]{1,180}$/.test(detail)
-      return { ...discovery, status: 'failed', error: safe ? detail : 'Discovery failed independent acceptance. See the run logs.' }
+      return { ...discovery, status: 'failed', error: safe ? detail : discoveryFailure }
     }
   } catch {
     // The scheduler may still be creating its state; the launcher and deadline cover failures.
   }
   const error = await readFile(join(run, 'launcher-error'), 'utf8').catch(() => '')
   if (error || Date.now() > discovery.deadline) {
-    return { ...discovery, status: 'failed', error: error || 'Discovery reached its time budget.' }
+    return { ...discovery, status: 'failed', error: error || discoveryTimeout }
   }
   return discovery
 }

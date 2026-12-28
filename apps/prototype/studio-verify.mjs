@@ -73,13 +73,17 @@ export async function inspectDiscovery(root, name, preview = false, requireWrapp
   }
 }
 
+export function verifyDiscoveryDesign(result, preview, mode) {
+  if (mode && (result.designHtml || mode === 'supplied') && !result.journey)
+    invalid('journey','Provide a primary user journey for the visual design.')
+  if (mode === 'design' && (result.screens || preview) && !result.designHtml)
+    invalid('design', 'Visual discovery requires a styled interactive designHtml document.')
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const result = await inspectDiscovery(process.cwd(), process.argv[2], process.argv[3] === 'preview')
-    if (process.argv[4] && (result.designHtml || process.argv[4] === 'supplied') && !result.journey)
-      invalid('journey','Provide a primary user journey for the visual design.')
-    if (process.argv[4] === 'design' && (result.screens || process.argv[3] === 'preview') && !result.designHtml)
-      invalid('design', 'Visual discovery requires a styled interactive designHtml document.')
+    verifyDiscoveryDesign(result, process.argv[3] === 'preview', process.argv[4])
     console.log('Discovery output and changed-file scope passed independent checks.')
   } catch (error) {
     console.log('Forgegentic check: ' + (error.check ?? 'discovery-output') + ' failed')

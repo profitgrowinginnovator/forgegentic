@@ -22,7 +22,7 @@ import { studioVersionReleases } from './studio-version-release.mjs'
 import { studioDeployApprovals } from './studio-deploy-approval.mjs'
 import { bugOutcome, releaseHandoffActions, releaseIntent, studioReleaseHandoff } from './studio-release-handoff.mjs'
 import { releaseActions, runReleaseAction } from './studio-releases.mjs'
-import { discoveryStatus, startDiscovery, stopDiscovery } from './studio-discovery.mjs'
+import { discoveryStatus, startDiscovery, stopDiscovery, discoveryTimeout, discoveryFailure } from './studio-discovery.mjs'
 
 const exec = promisify(execFile)
 const text = (value, limit) => typeof value === 'string' && value.trim() && value.length <= limit
@@ -192,7 +192,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
     for (const idea of state.ideas) {
       if (!state.products.some(product => product.id === idea.productId && !product.archivedAt)) continue
       const discovery = idea.discovery
-      const recover = discovery?.status === 'failed' && discovery.error === fieldsError &&
+      const recover = discovery?.status === 'failed' && [fieldsError,discoveryTimeout,discoveryFailure].includes(discovery.error) &&
         !idea.prototype && !idea.pendingFiles && !idea.cancellation && idea.lifecycle !== 'stopped'
       if (discovery?.status === 'running' || recover) {
         if (!await ownDiscovery(state, idea, discovery.runId, recover)) continue
@@ -201,7 +201,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
         await (await scope(state, idea.productId)).change(async data => {
           const saved = data.ideas.find(item => item.id === idea.id)
           if (saved?.discovery?.runId !== current.runId || saved.discovery.status !== discovery.status) return
-          if (recover && (saved.discovery.error !== fieldsError || saved.pendingFiles || saved.prototype ||
+          if (recover && (saved.discovery.error !== discovery.error || saved.pendingFiles || saved.prototype ||
               saved.cancellation || saved.lifecycle === 'stopped' || saved.productId !== idea.productId)) return
           saved.discovery = current
           await initialPlan(data, saved)

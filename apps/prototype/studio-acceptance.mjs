@@ -418,7 +418,7 @@ async function mergeSummaries(root) {
       const results=files.includes('results.json') ? await failedResults(bundle,merge) : undefined
       const failures=results ? [...results.cases.filter(c=>c.probe==='FAIL').map(c=>c.id),
         ...results.regression.filter(c=>c.status==='FAIL').map(c=>c.phase)] : []
-      merges.push({id,failures,observations:report && {id:report.id,probes:report.cases.map(({id,probe,observed})=>({id,probe,observed})),
+      merges.push({id,verified:merge.verified,failures,observations:report && {id:report.id,probes:report.cases.map(({id,probe,observed})=>({id,probe,observed})),
         regressions:report.regression.map(({phase,status})=>({phase,status}))},package:checklist.package,repository:merge.repository,pr:merge.pr,revision:merge.revision,
         acceptance:merge.acceptance_sha256,bundle,
         missing:[...(!files.includes('contract.md')?['contract.md']:[]),
@@ -450,6 +450,36 @@ export async function acceptanceStatus(root,version,lock) {
   return {version,subjects:await inventory(root),merges,validator}
 }
 
+// Presentation only. Keep all merge reports in the checkout-bound decision.
+async function currentFindings(root, reports) {
+  if (!reports.length) return []
+  const replaced = new Set()
+  const running = new Set()
+  const candidates = join(root,'candidates')
+  for (const key of await ids(candidates)) {
+    const directory = join(candidates,key)
+    const attempts = (await readdir(directory).catch(()=>[])).filter(s=>/^attempt-[1-9]\d*$/.test(s))
+    const latest = Math.max(...attempts.map(s=>Number(s.slice(8))))
+    for (const name of attempts) {
+      const dir = join(directory,name)
+      const repair = await json(join(dir,'acceptance-repair.json')).catch(()=>null)
+      if (!repair?.sourceMerge) continue
+      const source = reports.find(r=>!r.error && r.id===repair.sourceMerge && r.revision===repair.merge &&
+        r.pr===repair.pr && r.acceptance===repair.acceptance)
+      if (!source) continue
+      const files = await readdir(dir).catch(()=>[])
+      if (name==='attempt-'+latest && files.includes('active')) running.add(source.id)
+      if (!files.includes('publication.json')) continue
+      const pr = await json(join(dir,'publication.json')).catch(()=>null)
+      if (pr?.url && pr.headRefOid && reports.some(r=>!r.error && r.id!==source.id &&
+          r.package===source.package && r.acceptance===source.acceptance && r.repository===source.repository &&
+          r.pr===pr.url && r.verified===pr.headRefOid)) replaced.add(source.id)
+    }
+  }
+  const current = reports.filter(r=>!replaced.has(r.id))
+  return (current.length ? current : reports).map(r=>({...r,repairRunning:running.has(r.id)}))
+}
+
 export async function prerequisites(root,gate,history,version,lock,localOnly=false) {
   if (!gate) return
   const n = legacyStage(gate.name)
@@ -467,8 +497,12 @@ export async function prerequisites(root,gate,history,version,lock,localOnly=fal
     const possible = rows.some(r=>r.package===prior && r.owner==='APPROVED')
     if (localOnly && !possible) missing.push(prior+' needs independent and owner approvals. Open the merged '+prior+' idea in Work → Review and check its acceptance evidence')
     if (localOnly && !possible) {
-      for (const report of reports) {
+      for (const report of await currentFindings(root,reports)) {
         const issues=failed(report)
+        if (report.repairRunning) {
+          missing.push((report.pr || report.revision)+' has a repair in progress for '+(issues.join(', ') || prior)+'. Follow '+prior+' in Work → Build')
+          continue
+        }
         if (issues.length) missing.push((report.pr || report.revision)+' failed '+issues.join(', ')+'. Open '+prior+' → Review for the recorded findings and repair')
         else if(report.missing.length) missing.push((report.pr || report.revision)+(report.observations?' passed diagnostics.':'')+' Review bundle still needs '+report.missing.join(' and '))
       }
