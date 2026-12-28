@@ -2,6 +2,14 @@
 
 Forgegentic publishes its installed Studio through GitHub Releases and crates.io. The [release profile](../.forgegentic/release.json) declares the version files, tag trigger, and publication checks. For other repositories, Deploy can follow an Actions workflow, watch an on-merge release, or link an external release receipt. Repositories without a release profile can keep their existing deployment process.
 
+## Release metadata verification
+
+Studio checks the proposed version commit with `verifier-suite-run` before pushing the release branch. This requires Docker and a working repository verification profile. The candidate checkout is temporary. A failed suite stops publication.
+
+Studio follows tracked JSON manifests up to 1 MiB that contain a top-level `sha256` map keyed by repository-relative paths. It checks each changed input against its original digest before updating the dependent hashes, including references between manifests. A top-level version must match the previous release. Capture manifests with binary and build information retain the original version in `captureVersion`. Signed or independently versioned metadata, ambiguous replacements and dependency cycles require review. Other checksum formats need repository-specific support.
+
+For an older failed version PR, Studio can append one verified metadata correction if the original version commit, branch and base still match. Unrelated failures remain visible for investigation. When a maintainer completes a corrected release separately, Studio can recognize the published version through the original release PR, matching base, profile, tag and successful workflow. This reconciliation cannot dispatch a workflow or install the changed commit.
+
 ## Publish from Studio
 
 Choose **Approve deploy** on the verified candidate. Studio shows the release version before approval. If the Cargo version is already published, the same approval prepares the next patch version in `engine/Cargo.toml` and the matching local package entry in `engine/Cargo.lock`. Studio opens a release PR and shows its progress on the original work item. The release PR must pass the normal GitHub checks and required reviews. Studio resumes after they pass. If the change was merged before a release was included in its approval, **Work → Deploy** offers the release approval there.

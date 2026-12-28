@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { studioDeployApprovals } from './studio-deploy-approval.mjs'
 import { versionFrom } from './studio-release-handoff.mjs'
+import { refreshManifests } from './studio-release-manifests.mjs'
 
 const exec = promisify(execFile)
 const oid = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
@@ -65,15 +66,64 @@ function invoke(program, args, env) {
   return exec(program, args, { env, timeout: 60000, maxBuffer: 2 * 1024 * 1024 }).then(result => result.stdout.trim())
 }
 
-async function trackedVersionFile(checkout, path) {
+async function trackedVersionFile(checkout, path, optional = false) {
+  if (path.split('/').some(part => !part || ['.', '..', '.git'].includes(part))) throw Error('Unsafe version path.')
   let resolved = checkout
   for (const piece of path.split('/')) {
     resolved = join(resolved, piece)
-    if ((await lstat(resolved)).isSymbolicLink()) throw new Error('Version files must be regular tracked files.')
+    if ((await lstat(resolved)).isSymbolicLink()) {
+      if (optional) return
+      throw new Error('Version files must be regular tracked files.')
+    }
   }
   const file = await lstat(resolved)
+  if (optional && (!file.isFile() || file.size > 1024 * 1024)) return
   if (!file.isFile() || file.size > 1024 * 1024) throw new Error('Version files must be small regular files.')
   return resolved
+}
+
+export async function verifyRelease(engine, cwd, env) {
+  try {
+    await exec(engine, ['verifier-suite-run'], { cwd, env, timeout:1800000, maxBuffer:16 * 1024 * 1024 })
+  } catch (error) {
+    const phases = [...(error.stdout || '').matchAll(/Forgegentic check: (code|functional|security|performance) failed/g)]
+    const detail = phases.length ? 'Failed checks: ' + phases.map(m => m[1]).join(', ') :
+      'Check the verification profile, Docker availability and build logs.'
+    throw Error('Release verification failed before pushing. ' + detail)
+  }
+}
+
+export async function prepareReleaseCommit(engine, checkout, git, env, operation) {
+  const { plan } = operation
+  const changes = new Map()
+  for (const file of plan.versionFiles) {
+    await git('ls-files', '--error-unmatch', '--', file.path)
+    const path = await trackedVersionFile(checkout, file.path)
+    const source = await readFile(path, 'utf8')
+    const after = updateReleaseVersion(source, file, plan.baseVersion, plan.nextVersion)
+    changes.set(file.path, { before:source, after })
+    await writeFile(path, after)
+  }
+  const files = plan.versionFiles.map(file => file.path).sort()
+  await git('add', '--', ...files)
+  const changed = (await git('diff', '--cached', '--name-only')).split('\n').sort()
+  if (JSON.stringify(changed) !== JSON.stringify(files)) throw new Error('Release changes must touch only configured version metadata.')
+  await git('diff', '--cached', '--check')
+  await git('commit', '-m', 'Prepare release ' + plan.nextVersion)
+  const original = await git('rev-parse', 'HEAD')
+  if (operation.target && original !== operation.target.commit) throw Error('The failed release is not the original version-only commit.')
+  await refreshManifests(git, path => trackedVersionFile(checkout, path, true), changes, plan)
+  const extra = [...changes.keys()].filter(path => !files.includes(path))
+  if (extra.length) {
+    await git('add', '--', ...extra)
+    await git('diff', '--cached', '--check')
+    await git('commit', '-m', 'Refresh release checksums for ' + plan.nextVersion)
+  } else if (operation.target) return
+  const commit = await git('rev-parse', 'HEAD')
+  if (!oid.test(commit)) throw new Error('Could not identify the release commit.')
+  await verifyRelease(engine, checkout, env)
+  if (await git('rev-parse', 'HEAD') !== commit) throw Error('The verified release commit changed.')
+  return { original, commit }
 }
 
 export async function prepareVersionPullRequest(engine, directory, operation) {
@@ -89,25 +139,24 @@ export async function prepareVersionPullRequest(engine, directory, operation) {
     if (await git('rev-parse', 'HEAD') !== plan.profileRevision) throw new Error('The default branch changed. Approve a fresh release plan.')
     try { await git('merge-base', '--is-ancestor', plan.revision, plan.profileRevision) }
     catch { throw new Error('The approved change is missing from the release baseline.') }
-    for (const file of plan.versionFiles) {
-      await git('ls-files', '--error-unmatch', '--', file.path)
-      const path = await trackedVersionFile(checkout, file.path)
-      const source = await readFile(path, 'utf8')
-      await writeFile(path, updateReleaseVersion(source, file, plan.baseVersion, plan.nextVersion))
-    }
-    const files = plan.versionFiles.map(file => file.path).sort()
-    await git('add', '--', ...files)
-    const changed = (await git('diff', '--cached', '--name-only')).split('\n').sort()
-    if (JSON.stringify(changed) !== JSON.stringify(files)) throw new Error('Release changes must touch only configured version metadata.')
-    await git('diff', '--cached', '--check')
-    await git('commit', '-m', 'Prepare release ' + plan.nextVersion)
-    const commit = await git('rev-parse', 'HEAD')
-    if (!oid.test(commit)) throw new Error('Could not identify the release commit.')
+    const prepared = await prepareReleaseCommit(engine, checkout, git, env, operation)
+    if (!prepared) return
+    const { original, commit } = prepared
     const branch = 'forgegentic/release-' + plan.token.slice(0, 24)
     const ref = 'refs/heads/' + branch
     const gitRemote = (...args) => git('-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential',
       '-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always', ...args)
     const existing = await gitRemote('ls-remote', '--', repository + '.git', ref)
+    if (operation.target) {
+      const head = existing.split(/\s/)[0]
+      if (head !== original && head !== commit) throw Error('The failed release branch changed.')
+      const pull = JSON.parse(await invoke('gh', ['pr','view',operation.target.pr,'--json','state,headRefName,headRefOid,baseRefOid,isCrossRepository'], env))
+      if (pull.state !== 'OPEN' || pull.isCrossRepository || pull.headRefName !== branch ||
+          pull.headRefOid !== head || pull.baseRefOid !== plan.profileRevision) throw Error('The failed release PR changed.')
+      if (head === original) await gitRemote('push', '--no-follow-tags', '--force-with-lease=' + ref + ':' + original,
+        '--', repository + '.git', commit + ':' + ref)
+      return { ...operation.target, commit }
+    }
     if (existing && existing.split(/\s/)[0] !== commit) throw new Error('The release branch already points to a different commit.')
     if (!existing) await gitRemote('push', '--no-follow-tags', '--force-with-lease=' + ref + ':', '--', repository + '.git', commit + ':' + ref)
     const remote = (...args) => invoke('gh', [...args, '--repo', slug], env)
@@ -116,7 +165,7 @@ export async function prepareVersionPullRequest(engine, directory, operation) {
     const known = matching.find(pr => pr.headRefOid === commit && (pr.state === 'OPEN' || pr.state === 'MERGED'))
     const pr = known?.url ?? await remote('pr', 'create', '--head', branch, '--base', plan.releaseBase, '--draft',
       '--title', 'Prepare release ' + plan.nextVersion, '--body', 'Version metadata for the approved release of ' + plan.revision + '.')
-    return { repository, pr, commit, base: plan.releaseBase, baseCommit: plan.profileRevision }
+    return { repository, pr, commit, base: plan.releaseBase, baseCommit: plan.profileRevision, metadataVerified:true }
   } finally { await rm(scratch, { recursive: true, force: true }) }
 }
 
@@ -146,6 +195,11 @@ export function studioVersionReleases(root, engine, handoff, remainsActive, depe
     return commit.parents?.[0]?.sha === operation.plan.profileRevision
   })
 
+  function releaseEvidence(view) {
+    const { outcomeVerified, outcomeFailures, revision, runUrl, evidence, trigger, workflow } = view
+    return { outcomeVerified, outcomeFailures, revision, runUrl, evidence, trigger, workflow }
+  }
+
   function projection(operation) {
     return { ...operation.evidence, status: operation.status, version: operation.plan.nextVersion,
       tag: operation.plan.nextTag, prUrl: operation.pr, guideUrl: operation.plan.guideUrl, releasePr: operation.target?.pr,
@@ -158,10 +212,28 @@ export function studioVersionReleases(root, engine, handoff, remainsActive, depe
     try {
       const operation = await read(key)
       if (operation?.status === 'released') {
+        if (operation.evidence?.external) return
         await dependencies.onPublished?.(operation, projection(operation))
         return
       }
-      if (!operation || published.has(operation.status)) return
+      if (!operation) return
+      // External completion is observation only. Never dispatch from a changed head.
+      if (operation.status === 'release-blocked') {
+        if (!operation.target || !['commit-changed', 'merged', 'github-blocked'].includes(operation.mergeStatus)) return
+        const view = await handoff(operation.repository, operation.target.pr, { action:'release-handoff-status' })
+        if (view.status !== 'released' || view.evidence !== operation.repository + '/releases/tag/' + operation.plan.nextTag ||
+            view.releaseBase !== operation.target.base || view.profileKey !== operation.plan.profileKey ||
+            view.version !== operation.plan.nextVersion || view.tag !== operation.plan.nextTag ||
+            !oid.test(view.revision) || (operation.releaseRevision && operation.releaseRevision !== view.revision) ||
+            !await verifyBase(operation, view.revision) || !await remainsActive(operation)) return
+        operation.releaseRevision = view.revision
+        operation.status = 'released'
+        operation.mergeStatus = 'merged'
+        operation.evidence = { ...releaseEvidence(view), external:true }
+        delete operation.error
+        await save(key, operation)
+        return
+      }
       try {
         if (!await remainsActive(operation)) throw new Error('The original work item or workspace is no longer active.')
         if (!operation.target) {
@@ -171,6 +243,19 @@ export function studioVersionReleases(root, engine, handoff, remainsActive, depe
         }
         const merge = await merges.status(operation.target) ?? await merges.approve(operation.target)
         operation.mergeStatus = merge.status
+        if (merge.status === 'checks-failed' && operation.target.metadataVerified) {
+          operation.error = 'The local release suite passed. Review the failed GitHub checks on the verified revision.'
+        } else if (merge.status === 'checks-failed' && !operation.diagnosed) {
+          operation.diagnosed = true
+          const repaired = await prepare(operation)
+          if (repaired) {
+            operation.target = { ...repaired, operationKey:key, metadataVerified:true }
+            operation.mergeStatus = 'queued'
+          } else {
+            operation.error = 'GitHub verification failed with no stale version metadata. Review the failed project checks.'
+          }
+        }
+        if (merge.status !== 'checks-failed') delete operation.error
         if (['base-changed', 'commit-changed', 'closed', 'cancelled', 'github-blocked'].includes(merge.status))
           throw new Error('GitHub could not merge the approved release revision. Open the release pull request for details.')
         if (merge.status !== 'merged') {
@@ -199,7 +284,7 @@ export function studioVersionReleases(root, engine, handoff, remainsActive, depe
           operation.status = ['version-bump', 'ref-conflict', 'unconfigured'].includes(view.status) ? 'release-blocked' : view.status
         }
         operation.error = view.releaseError
-        operation.evidence = { outcomeVerified:view.outcomeVerified, outcomeFailures:view.outcomeFailures, revision: view.revision, runUrl: view.runUrl, evidence: view.evidence, trigger: view.trigger, workflow: view.workflow }
+        operation.evidence = releaseEvidence(view)
       } catch (error) {
         const message = error.message ?? ''
         operation.status = 'release-blocked'
@@ -216,7 +301,7 @@ export function studioVersionReleases(root, engine, handoff, remainsActive, depe
       if (error.code !== 'ENOENT') throw error
       return []
     })
-    for (const file of entries) if (/^[a-f0-9]{64}\.json$/.test(file)) await advance(file.slice(0, -5))
+    for (const file of entries) if (/^[a-f0-9]{64}\.json$/.test(file)) await advance(file.slice(0, -5)).catch(() => {})
   }
 
   const timer = setInterval(() => void reconcile().catch(() => {}), 15000)
