@@ -1,0 +1,2 @@
+engine/sdlc/runtime-lock.json -text
+engine/Cargo.toml text eol=lf
