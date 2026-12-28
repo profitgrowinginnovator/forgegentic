@@ -18,3 +18,11 @@ test('approval is unavailable until reviewed and requires an explicit choice and
   fireEvent.click(screen.getByText('Record owner decision'))
   expect(mutate).toHaveBeenCalledWith({action:'acceptance-owner',ideaId:'r1',status:'APPROVED',subject:'subject',rationale:'Verified'})
 })
+
+test('repair submits only the exact observation and never grants owner acceptance',()=>{
+  const mutate=vi.fn()
+  render(<AcceptanceReview result={{message:'Failed R1-A04',repair:'frozen'}} ideaId="r1" busy={false} mutate={mutate}/>)
+  expect(screen.queryByText('Record owner decision')).toBeNull()
+  fireEvent.click(screen.getByText('Build repair for failed checks'))
+  expect(mutate).toHaveBeenCalledExactlyOnceWith({action:'acceptance-repair',ideaId:'r1',observation:'frozen'})
+})

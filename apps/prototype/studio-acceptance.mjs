@@ -33,14 +33,19 @@ export async function saveExact(path,bytes) {
   }
 }
 
+const packageName = name=>text(name) && /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(name)
+// Preserve the original pinned profiles for existing manifests.
+const legacyStage = name=>/^R[1-5]$/.test(name) ? Number(name.slice(1)) : undefined
+
 function validate(e, spec) {
   const name = e.package
-  check(/^(FG|R[1-5])$/.test(name) && spec.package === name && spec.schema === 'gentics.acceptance.v1',
+  check(packageName(name) && spec.package === name && spec.schema === 'gentics.acceptance.v1',
     'Invalid acceptance package')
   const required = spec.cases.filter(c => c.mandatory).map(c => c.id)
-  const count = name === 'FG' ? 9 : 7
-  check(required.length === count && e.cases.length === count &&
-    Array.from({length:count},(_,i)=>name+'-A0'+(i+1)).every(id => required.includes(id) && e.cases.some(c=>c.id===id)),
+  const count = name === 'FG' ? 9 : legacyStage(name) ? 7 : undefined
+  check(required.length && required.every(text) && new Set(spec.cases.map(c=>c.id)).size===spec.cases.length &&
+    e.cases.length===required.length && required.every(id=>e.cases.some(c=>c.id===id)) &&
+    (!count || (required.length===count && Array.from({length:count},(_,i)=>name+'-A0'+(i+1)).every(id=>required.includes(id)))),
     'Missing or duplicate mandatory cases')
   for (const c of e.cases) {
     const criterion = spec.cases.find(item=>item.id===c.id)
@@ -244,6 +249,14 @@ async function verifyReport(root,dir,version,lock,q) {
     report.forgegentic === version && report.componentSignatures === 'PASS','Invalid SDK compatibility evidence')
   check(report.scope!=='checker' && report.inspection?.manifest?.contract!=='forgegentic.checker@1',
     'Plan checker evidence cannot qualify a solution validator')
+  const manifest=report.inspection?.manifest
+  check(report.scope==='validator' && manifest?.capability==='validator' &&
+    manifest.contract==='forgegentic.validator@1' && report.invalidSignatureRejected===true &&
+    Array.isArray(report.executions) && report.executions.length===3 &&
+    ['valid','missing','tampered'].every(name=>report.executions.some(run=>
+      run?.name===name && text(run.execution) && text(run.input) &&
+      run.observed?.status===(name==='valid'?'PASS':'FAIL'))),
+    'Incomplete validator compatibility evidence')
   const wasm = await artifact(dir,q.sdk)
   check(wasm.length > 8 && wasm.subarray(0,8).toString('hex') === '0061736d0d000100' &&
     report.abi === 'fastgentic:runtime/application@0.1.0' && report.execution === 'PASS' &&
@@ -316,9 +329,19 @@ export async function packageGate(files, capture) {
     const bytes = await item.read()
     const spec = JSON.parse(bytes)
     if (spec.schema !== 'gentics.acceptance.v1') continue
-    check(/^R[1-5]$/.test(spec.package) || spec.package === 'FG','Unsupported Gentics checkpoint')
+    check(packageName(spec.package),'Unsupported Gentics checkpoint')
     if (spec.package !== 'FG') {
-      found.push({name:spec.package,digest:item.sha256})
+      const gate={name:spec.package,digest:item.sha256}
+      if (!legacyStage(spec.package)) {
+        check(Array.isArray(spec.cases) && spec.cases.some(c=>c.mandatory===true) &&
+          spec.cases.every(c=>text(c.id)) && new Set(spec.cases.map(c=>c.id)).size===spec.cases.length,
+          'Invalid acceptance criteria')
+        if (spec.previous!==undefined) {
+          check(packageName(spec.previous) && spec.previous!==spec.package,'Invalid previous package')
+          gate.previous=spec.previous
+        }
+      }
+      found.push(gate)
       capture?.(bytes)
     }
   }
@@ -368,13 +391,13 @@ export async function acceptanceStatus(root,version,lock) {
 
 export async function prerequisites(root,gate,history,version,lock,localOnly=false) {
   if (!gate) return
-  const n = Number(gate.name.slice(1))
+  const n = legacyStage(gate.name)
   const missing = []
   const rows = await inventory(root)
   const receipt = localOnly ? {} : {gate,base:history.project.base,repository:history.project.repository}
-  if (n > 1) {
-    const prior = 'R'+(n-1)
-    const reports = n===2 ? (await mergeSummaries(root)).filter(m=>(m.observations || m.error) && m.repository===history?.project?.repository) : []
+  const prior = n ? (n>1 ? 'R'+(n-1) : undefined) : gate.previous
+  if (prior) {
+    const reports = prior==='R1' ? (await mergeSummaries(root)).filter(m=>(m.observations || m.error) && m.repository===history?.project?.repository) : []
     const failed = report=>report.error ? [report.error] : [...report.observations.probes.filter(p=>p.probe!=='PASS').map(p=>p.id),
       ...report.observations.regressions.filter(r=>r.status!=='PASS').map(r=>r.phase)]
     const possible = rows.some(r=>r.package===prior && r.owner==='APPROVED')
@@ -400,7 +423,7 @@ export async function prerequisites(root,gate,history,version,lock,localOnly=fal
     }
     if (!localOnly && !receipt.previous) missing.push(prior+' needs independent and owner approval for its verified merge and exact acceptance specification')
   }
-  if ([1,2,4].includes(n)) {
+  if (!n || [1,2,4].includes(n)) {
     if (process.env.FORGEGENTIC_VALIDATOR_BUNDLE) {
       try { await qualify(root,process.env.FORGEGENTIC_VALIDATOR_BUNDLE,version,lock) }
       catch (error) { missing.push('Configured validator SDK could not be registered. '+(error.code==='ENOENT'?'Check the publisher key and bundle files':error.message)) }

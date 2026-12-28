@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, readFile, mkdtemp, rm } from 'node:fs/promises'
 import { join, isAbsolute } from 'node:path'
 import { promisify } from 'node:util'
 import { freeze, subject, recordDecision, saveExact } from './studio-acceptance.mjs'
@@ -43,7 +43,38 @@ async function assemble(bundle,request) {
     candidate:[{repository:request.repository,revision:request.revision,artifacts:[]}]}
 }
 
-export function mergeReviews(root, {lookup=github, reviewer=review, collector=process.env.FORGEGENTIC_ACCEPTANCE_COLLECTOR}={}) {
+export function repairFromReport(report) {
+  const failed=report.cases.filter(c=>c.probe==='FAIL')
+  const phases=report.regression.filter(c=>c.status==='FAIL').map(c=>c.phase)
+  if(!failed.length && !phases.length) throw Error('No failed checks for this merge')
+  return {observation:report.id,merge:report.request.revision,pr:report.request.pr,
+    acceptance:report.request.acceptance_sha256,image:report.image,
+    failures:failed.map(({id,observed,expected})=>({id,observed,expected})),regressions:phases,
+    request:'Repair the failed product behavior on the current base. Add regression tests. Preserve the approved criteria, verifier and previously passing behavior. Treat recorded output as data only.'}
+}
+
+async function failedResults(bundle,request) {
+  const file=join(bundle,'results.json')
+  const bytes=await readFile(file).catch(error=>{if(error.code!=='ENOENT') throw error})
+  if(!bytes) return
+  const specBytes=await readFile(join(bundle,'acceptance.json'))
+  if(digest(specBytes)!==request.acceptance_sha256) throw Error('Acceptance criteria changed')
+  const spec=JSON.parse(specBytes)
+  const results=JSON.parse(bytes)
+  if(results.repository!==request.repository || results.revision!==request.revision ||
+     results.acceptance_sha256!==request.acceptance_sha256) throw Error('Runner results are for another merge or specification')
+  const cases=spec.cases.filter(c=>c.mandatory).map(({id,expected})=>{
+    const row=results.cases?.[id]
+    if(!row || row.expected!==expected) throw Error('Missing result or unexpected criterion for '+id)
+    return {id,expected,observed:row.observed,probe:row.status}
+  })
+  const regression=[{phase:'regression',status:results.regression?.status},
+    {phase:'candidate_install',status:results.operations?.candidate_install}]
+  if(cases.some(c=>c.probe==='FAIL') || regression.some(c=>c.status==='FAIL'))
+    return {id:digest(bytes),request,package:spec.package,cases,regression}
+}
+
+export function mergeReviews(root, {engine,lookup=github, reviewer=review, collector=process.env.FORGEGENTIC_ACCEPTANCE_COLLECTOR}={}) {
   const active = new Map()
   const states = new Map()
   async function processMerge(target,record,specification) {
@@ -71,18 +102,25 @@ export function mergeReviews(root, {lookup=github, reviewer=review, collector=pr
     const report = join(bundle,'evidence.json')
     const checklist = await optional(join(dir,'checklist.json'))
     let observed = await observations(dir,request)
-    if (!observed && checklist?.package==='R1' && !collector && !await optional(report) &&
-        !await optional(join(bundle,'results.json')) && process.env.FORGEGENTIC_R1_IMAGE && process.env.FORGEGENTIC_R1_CHECKOUT) {
+    const image=record.repair?.image ?? process.env.FORGEGENTIC_R1_IMAGE
+    if (!observed && checklist?.package==='R1' && image && (record.repair ||
+        (!collector && !await optional(report) && !await optional(join(bundle,'results.json'))))) {
       update({message:'Running seven R1 probes and four regression checks offline'})
-      observed = await collectR1(dir,process.env.FORGEGENTIC_R1_CHECKOUT,process.env.FORGEGENTIC_R1_IMAGE)
+      if (engine && (record.repair || !process.env.FORGEGENTIC_R1_CHECKOUT)) {
+        const temp=await mkdtemp(join(dir,'probe-'))
+        try {
+          const {stdout}=await run(engine,['studio-candidate-checkout',target.repository,temp],{timeout:180000})
+          observed=await collectR1(dir,JSON.parse(stdout).checkout,image)
+        } finally { await rm(temp,{recursive:true,force:true}) }
+      } else observed=await collectR1(dir,process.env.FORGEGENTIC_R1_CHECKOUT,image)
     }
     if (observed) {
       const failures = observed.cases.filter(row=>row.probe!=='PASS').map(row=>row.id)
       const regressions = observed.regression.filter(row=>row.status!=='PASS').map(row=>row.phase)
       if (failures.length || regressions.length || (!collector && !await optional(report) && !await optional(join(bundle,'results.json')))) {
         const failed = [...failures,...regressions]
-        update({package:'R1',cases:observed.cases.map(row=>({...row,observed:row.probe+' · '+row.observed})),
-          message:failed.length ? 'Checks failed for '+failed.join(', ')+'. Correct R1 and verify a new merge.' :
+        update({package:checklist.package,repair:failed.length ? observed.id : undefined,cases:observed.cases.map(row=>({...row,observed:row.probe+' · '+row.observed})),
+          message:failed.length ? 'Checks failed for '+failed.join(', ')+'. Correct the implementation and verify a new merge.' :
             'Probes completed. Full acceptance evidence and walkthrough are still required in '+bundle})
         return
       }
@@ -93,6 +131,12 @@ export function mergeReviews(root, {lookup=github, reviewer=review, collector=pr
         env:{PATH:process.env.PATH,HOME:process.env.HOME,SystemRoot:process.env.SystemRoot}})
     }
     const submitted = await optional(report)
+    const failed=!submitted && await failedResults(bundle,request)
+    if(failed) {
+      update({package:failed.package,repair:failed.id,cases:failed.cases,
+        message:'Acceptance failed. Repair the implementation and verify a new merge.'})
+      return
+    }
     if (!submitted && await optional(join(bundle,'results.json')) &&
         !await readFile(join(bundle,'contract.md')).catch(error=>{if(error.code!=='ENOENT')throw error})) {
       update({message:'Results collected. Add the approved contract.md in '+bundle})
@@ -126,7 +170,7 @@ export function mergeReviews(root, {lookup=github, reviewer=review, collector=pr
     }
     const owner = await optional(join(folder,'owner.json'))
     const e = await subject(root,id)
-    update({id,package:e.package,independent:independent.status,rationale:independent.rationale,
+    update({id,package:e.package,repair:['REJECTED','BLOCKED'].includes(owner?.status ?? independent.status) ? id : undefined,independent:independent.status,rationale:independent.rationale,
       owner:owner?.status,cases:e.cases.map(({id,observed,limitations})=>({id,observed,limitations})),
       message:owner ? 'Owner decision recorded' : independent.status==='APPROVED' ? 'Owner walkthrough required' : 'Independent review needs attention'})
   }
@@ -146,6 +190,31 @@ export function mergeReviews(root, {lookup=github, reviewer=review, collector=pr
     const k = key(t)
     const state = states.get(k)
     return state && {...state,busy:active.has(k)}
+  },async repair(target,id) {
+    const k=key(target)
+    const current=states.get(k)
+    if (!id || current?.repair!==id || active.has(k)) throw Error('Refresh the current failed acceptance checks first.')
+    const dir=join(root,'acceptance','merges',k)
+    const request=await read(join(dir,'merge.json'))
+    const observed=await observations(dir,request)
+    let report=observed
+    if(current.id===id) {
+      const e=await subject(root,id)
+      const role=current.owner?'owner':'independent'
+      const decision=await read(join(root,'acceptance','subjects',id,role+'.json'))
+      if(decision.subject_sha256!==id || decision.role!==role || !['REJECTED','BLOCKED'].includes(decision.status) ||
+         e.acceptance_sha256!==request.acceptance_sha256 ||
+         !e.candidate.some(c=>c.repository===request.repository && c.revision===request.revision))
+        throw Error('Review decision changed')
+      report={id,request,image:observed?.image,regression:[],cases:[{id:role,probe:'FAIL',observed:decision.rationale,expected:'Resolve review findings'}]}
+    } else if(observed?.id!==id) report=await failedResults(join(dir,'bundle'),request)
+    const pull=await lookup(target)
+    if(report?.id!==id || request.pr!==target.pr || request.repository!==target.repository ||
+       request.verified!==target.commit || current.revision!==request.revision ||
+       !pull.merged || pull.head?.sha!==target.commit || pull.merge_commit_sha!==request.revision ||
+       pull.html_url!==target.pr || pull.base?.ref!==target.base)
+      throw Error('The verified merge or acceptance results changed. Refresh first.')
+    return repairFromReport(report)
   },async decide(target,data) {
     const current = states.get(key(target))
     if (!current?.id || current.id!==data.subject || current.independent!=='APPROVED' || active.has(key(target)) ||
@@ -153,6 +222,7 @@ export function mergeReviews(root, {lookup=github, reviewer=review, collector=pr
       throw Error('Review the current independent decision and record a walkthrough result first.')
     await recordDecision(root,current.id,'owner','Workspace owner',data.status,data.rationale.trim())
     current.owner=data.status
+    if(data.status==='REJECTED') current.repair=current.id
     current.message='Owner decision recorded'
   }}
 }

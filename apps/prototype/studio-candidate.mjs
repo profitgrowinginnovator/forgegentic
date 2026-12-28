@@ -271,7 +271,10 @@ export function studioCandidates(root, engine, configuration, profiles, ensureCh
             acceptance = (await packageGate(files,capture).catch(()=>null))?.digest
         }
       }
-      records.push({ acceptance, title: other.title, pr: verified.pr, commit: verified.commit,
+      const repair = await readFile(join(entry.dir,'acceptance-repair.json'),'utf8').then(JSON.parse).catch(error=>{
+        if (error.code!=='ENOENT') throw error
+      })
+      records.push({ ...(repair && capture ? {repair} : {}), acceptance, title: other.title, pr: verified.pr, commit: verified.commit,
         status: verified.status, checkResults: verified.checkResults })
       if (records.length === 12) break
     }
@@ -320,11 +323,25 @@ export function studioCandidates(root, engine, configuration, profiles, ensureCh
           number: rework.previousAttempt, commit: rework.commit,
         }), { flag: 'wx', mode: 0o600 })
       }
+      if (!recovery?.repair && (rework?.previousAttempt || recovery?.previousBuild)) {
+        const previous=rework?.previousAttempt ?? recovery.previousBuild
+        if (!Number.isSafeInteger(previous) || previous<1) throw Error('Invalid repair predecessor')
+        const saved=await readFile(join(workspaceRun(product,idea),'attempt-'+previous,'acceptance-repair.json'),'utf8')
+          .then(JSON.parse).catch(error=>{if(error.code!=='ENOENT') throw error})
+        if (saved) recovery={...recovery,repair:saved}
+      }
       const files = await discoveryFiles(root,idea,product,true)
       const gate = await packageGate(files)
       // Local readiness can reject a launch, but only the full checkout-bound check can admit one.
       if (gate && (retry || rework)) await preflight(root,gate,{project:{repository:product.repository}},true)
       const { branch, checkout } = await run('studio-candidate-checkout', product.repository, dir)
+      if (recovery?.repair) {
+        const repair=recovery.repair
+        if (!gate || gate.digest!==repair.acceptance || !oid.test(repair.merge))
+          throw Error('Repair requires the original acceptance specification and merge.')
+        await exec('git',['--no-replace-objects','-C',checkout,'merge-base','--is-ancestor',repair.merge,'HEAD'],{timeout:15000})
+        await writeFile(join(dir,'acceptance-repair.json'),JSON.stringify(repair),{mode:0o600,flag:'wx'})
+      }
       if (retry) {
         const { stdout } = await exec('git', ['-C', checkout, 'rev-parse', 'HEAD'])
         const { base, commit } = retry.snapshot
@@ -414,7 +431,7 @@ ${await runtimeHint(projectContextText + evidenceText)}
       return retry ? { status: 'running', phase: 'verifying', activity: 'Verifying saved candidate' }
         : { status: 'running', activity: 'Preparing the project' }
     } catch (error) {
-      if (/^R[1-5] blocked before worker dispatch\./.test(error.message))
+      if (/^[A-Za-z0-9._-]+ blocked before worker dispatch\./.test(error.message))
         await writeFile(join(dir,'acceptance-blocked'),error.message.slice(0,4096),{mode:0o600})
       await writeFile(join(dir, 'launcher-error'), '', { mode: 0o600 })
       throw error
@@ -472,7 +489,7 @@ ${await runtimeHint(projectContextText + evidenceText)}
             if (['running','pending','queued'].includes(previous?.status)) return reviewSummary(previous)
             try { await preflight(root,gate,{project:{repository:product.repository}},true) }
             catch (error) {
-              if (previous?.status!=='passed' && /^R[1-5] blocked before worker dispatch\./.test(error.message)) {
+              if (previous?.status!=='passed' && /^[A-Za-z0-9._-]+ blocked before worker dispatch\./.test(error.message)) {
                 await mkdir(directory,{recursive:true,mode:0o700})
                 await writeFile(notice,error.message.slice(0,4096),{mode:0o600})
               }
@@ -514,12 +531,17 @@ ${await runtimeHint(projectContextText + evidenceText)}
           if (!saved || saved.snapshot.commit !== data.reverify ||
               await readFile(join(entry.dir, 'operator-approval'), 'utf8') !== candidateFingerprint(product, idea))
             throw new Error('The saved candidate changed. Review the latest attempt.')
-          return await start(ideas, attempt(directory, number + 1), product, idea, saved.scope, approved, undefined, undefined, saved)
+          return await start(ideas, attempt(directory, number + 1), product, idea, saved.scope, approved, undefined, {previousBuild:number}, saved)
         }
         let recovery
+        if (data.repair && !number) throw Error('A verified predecessor is required for repair.')
         if (number > 0) {
           const previous = await status(entry, idea)
           if (['running', 'pending', 'queued'].includes(previous.status)) return reviewSummary(previous)
+          if (data.repair) {
+            if (previous.status!=='passed' || previous.pr!==data.repair.pr) throw Error('Review the current merged candidate first.')
+            recovery={previousBuild:number,repair:data.repair}
+          }
           if (previous.status === 'failed' && !await exists(join(entry.dir,'acceptance-blocked'))) {
             const lines = (previous.checks ?? '').replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/)
             const errors = lines.filter(line => /error|fail|ENOENT/i.test(line))
@@ -534,7 +556,7 @@ ${await runtimeHint(projectContextText + evidenceText)}
             }
           }
         }
-        if (recovery && await exists(join(entry.dir, 'refresh-from.json'))) {
+        if (recovery && !recovery.repair && await exists(join(entry.dir, 'refresh-from.json'))) {
           const source = JSON.parse(await readFile(join(entry.dir, 'refresh-from.json'), 'utf8'))
           return await replayVerified(source.number, source.commit, recovery)
         }

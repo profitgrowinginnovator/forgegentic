@@ -95,3 +95,28 @@ This profile uses the accepted FG dev.4 component layout, the locked Fastgentic 
 For the solution profile, install the operator-reviewed `validator/application.wasm`, its verified Fastgentic inspect.json and a `validator/probes.json` in COMPONENTS. The supported profile is a grant-free validator exporting the Fastgentic application ABI, capability validator, contract forgegentic.validator@1. The probe specification contains sdkVersion, sha256 of the exact component and three objects named valid, missing and tampered. Each includes an input object and an independently chosen expected output object. Expected status must be PASS for valid and FAIL for both negative cases. Use synthetic test data because the compatibility file includes invocation inputs and results.
 
 The probe runs the supplied component with a temporary deployment key and checks rejection of a corrupt signature. It never registers that key as a publisher. The publisher must review the output, choose an expiry time in publisher.json, then sign using package-sdk. Registration still requires the independently pinned publisher key and matching accepted FG history.
+
+### Build and verify the validator
+
+Use Node 24, the pinned Fastgentic distribution and host directory, the reviewed component fixtures containing combined/, and an unused output path. Set FORGEGENTIC_WASM_TOOLS to the qualified wasm-tools 1.264.0 executable. The build uses the offline Rust cache and nightly-2026-12-05 with wasm32-wasip3.
+
+```sh
+sh engine/extensions/build-validator.sh "$FG" "$LIB" "$FIXTURES" "$OUT"
+forgegentic acceptance prepare-sdk "$OUT" "$LIB/fastgentic-host" "$DRAFT"
+```
+
+Review the independent expected hashes and the valid, missing and tampered case results before signing. The validator checks case membership and proof integrity. The verifier must still establish the actual behavior of the product and supply trusted expected hashes.
+
+### Configure a project
+
+An approved acceptance.json can define its own package and mandatory case IDs. For example, a shipping package can depend on an approved inventory merge in the same repository.
+
+```json
+{"schema":"gentics.acceptance.v1","package":"shipping","previous":"inventory","cases":[{"id":"dispatch","mandatory":true,"expected":"Stock decreases once"}]}
+```
+
+Omit previous for the first package. Custom packages require the signed validator. FG and R1 through R5 retain their legacy profiles. Configure FORGEGENTIC_ACCEPTANCE_COLLECTOR with a trusted executable that writes results.json for the exact merge and specification. Executables and trust keys are never selected by the project files.
+
+### Repair a failed merge
+
+After SDK qualification, open the original package review and choose **Build repair for failed checks**. Studio checks the current merge and observation, then starts a fresh candidate with the failed checks and original acceptance digest. Reverification carries the repair receipt forward. After the verified repair merges, Studio runs the configured collector for the new revision. The legacy offline runner reuses its pinned image. Passing probes still require full evidence, independent review and owner approval before R2.

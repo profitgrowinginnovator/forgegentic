@@ -12,6 +12,7 @@ isolation-probe = ["document"]
 progress = ["reviewer"]
 guidance = ["reviewer"]
 checker = []
+validator = []
 collector = []
 
 [dependencies]

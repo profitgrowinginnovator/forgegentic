@@ -44,7 +44,11 @@ fn main() -> Result<()> {
         !args.document || args.only.as_deref() == Some("reviewer"),
         "document checker must be private to reviewer"
     );
-    let roles = ["checker", "collector", "reviewer"];
+    let roles: &[&str] = if args.only.as_deref() == Some("validator") {
+        &["validator"]
+    } else {
+        &["checker", "collector", "reviewer"]
+    };
     if let Some(name) = &args.only {
         ensure!(roles.contains(&name.as_str()), "unknown role");
     }
@@ -56,7 +60,7 @@ fn main() -> Result<()> {
     cfg["registry"] = json!(".fastgentic/registry");
     cfg["public"] = json!({});
     let mut scopes = Vec::new();
-    for role in roles {
+    for &role in roles {
         let public = args.only.as_deref().is_none_or(|name| name == role);
         if !(public || role == "checker" && args.only.as_deref() == Some("reviewer")) {
             continue;
@@ -74,7 +78,7 @@ fn main() -> Result<()> {
         } else {
             json!([])
         };
-        let extension = json!({
+        let mut extension = json!({
             "id":kind,
             "definition_schema":{"type":"object","required":["kind","config"],"additionalProperties":false,
                 "properties":{"kind":{"const":kind},"config":{"type":"object","required":["required"],"properties":{"required":{"type":"string","minLength":1,"maxLength":80}},"additionalProperties":false},
@@ -85,6 +89,13 @@ fn main() -> Result<()> {
             "lowering":null,"requires":[],"bindings":{},"effects":if role=="reviewer"{"calls"}else{"pure"},
             "execution":"deterministic","permissions":permissions,"conformance":["plan-controls-v1"]
         });
+        if role == "validator" {
+            extension["input_schema"] = json!({"type":"object","required":["package","revision","acceptance","expected","results"],
+              "properties":{"package":{"type":"string"},"revision":{"type":"string"},"acceptance":{"type":"string"},
+              "expected":{"type":"object"},"results":{"type":"array","maxItems":9,"items":{"type":"object"}}},"additionalProperties":false});
+            extension["output_schema"] = json!({"type":"object","required":["status"],"properties":{"status":{"type":"string"}}});
+            extension["conformance"] = json!(["solution-evidence-v1"]);
+        }
         write(&registry.join(format!("{role}.extension.json")), &extension)?;
         app["capabilities"][role] = json!({"kind":kind,"config":{"required":"independent-review"},"permissions":permissions});
         if public {

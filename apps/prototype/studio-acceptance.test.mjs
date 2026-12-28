@@ -18,13 +18,13 @@ async function temp() {
   onTestFinished(()=>rm(path,{recursive:true,force:true}))
   return path
 }
-async function submit(root,name) {
+async function submit(root,name,criteria,repository=repo) {
   const dir = await temp()
-  const cases = Array.from({length:name==='FG'?9:7},(_,i)=>({id:name+'-A0'+(i+1),mandatory:true,expected:"pass"}))
+  const cases = criteria ?? Array.from({length:name==='FG'?9:7},(_,i)=>({id:name+'-A0'+(i+1),mandatory:true,expected:"pass"}))
   const spec = JSON.stringify({schema:'gentics.acceptance.v1',package:name,cases})
   const artifacts = [ref('results.log','verified')]
   const evidence = {package:name,acceptance_sha256:sha(spec),contract_sha256:sha('terms'),
-    candidate:[{repository:name==='FG'?'Forgegentic':repo,revision:merge,artifacts}],
+    candidate:[{repository:name==='FG'?'Forgegentic':repository,revision:merge,artifacts}],
     cases:cases.map(c=>({...c,attempt:1,limitations:[],status:'PASS',expected:'pass',observed:'pass',runner:'ci',commands:['check'],elapsed_ms:1,artifacts})),
     operations:{walkthrough_minutes:10,candidate_install:'PASS',artifacts},regression:{status:'PASS',artifacts},
     supervision:{human_interventions:0,human_active_minutes:0,elapsed_minutes:1,model_cost:null,currency:null,unknowns:['cost']},
@@ -46,7 +46,9 @@ async function sdk(root) {
   const dir = await temp()
   const wasm = Buffer.from('0061736d0d000100000100','hex')
   const compatibility = JSON.stringify({status:'PASS',componentSignatures:'PASS',execution:'PASS',abi:'fastgentic:runtime/application@0.1.0',
-    inspection:{verified:true,manifest:{sha256:sha(wasm),abi:'fastgentic:runtime/application@0.1.0'}},forgegentic:version,sdk:sha(wasm),runtimeLock:sha(lock)})
+    scope:'validator',invalidSignatureRejected:true,
+    executions:['valid','missing','tampered'].map(name=>({name,execution:name,input:'{}',observed:{status:name==='valid'?'PASS':'FAIL'}})),
+    inspection:{verified:true,manifest:{capability:'validator',contract:'forgegentic.validator@1',sha256:sha(wasm),abi:'fastgentic:runtime/application@0.1.0'}},forgegentic:version,sdk:sha(wasm),runtimeLock:sha(lock)})
   const q = {schema:'forgegentic.validator.v1',subject:fg.id,revision:merge,expires:Date.now()+60000,
     sdkVersion:'1',forgegentic:version,fastgentic:'0.5.4',runtimeLock:sha(lock),
     compatibility:ref('compatibility.json',compatibility),sdk:ref('validator.wasm',wasm)}
@@ -312,6 +314,22 @@ test('R1 runner rejects unpinned images and SDK preparation requires accepted FG
   await expect(prepareSDK(root,version,root,root,root)).rejects.toThrow(/ENOENT/)
 })
 
+test.each(['scope','contract','capability','signature','negative'])('reject incomplete validator evidence for %s',async field=>{
+  const root=await temp()
+  const {dir,q,seal}=await sdk(root)
+  const file=join(dir,'compatibility.json')
+  const report=JSON.parse(await readFile(file))
+  if(field==='scope') delete report.scope
+  else if(field==='signature') report.invalidSignatureRejected=false
+  else if(field==='negative') report.executions[2].observed.status='PASS'
+  else report.inspection.manifest[field]='unrelated'
+  const bytes=JSON.stringify(report)
+  q.compatibility=ref('compatibility.json',bytes)
+  await writeFile(file,bytes)
+  await seal()
+  await expect(qualify(root,dir,version,lock,async()=>{})).rejects.toThrow(/Incomplete validator/)
+})
+
 test('publisher cannot elevate the FG plan checker to solution validator by signing it',async()=>{
   const root=await temp()
   const {dir,q,seal}=await sdk(root)
@@ -332,4 +350,68 @@ test('solution validator compatibility requires independent negative cases',asyn
   expect(validatorCases(profile).map(c=>c.name)).toEqual(['valid','missing','tampered'])
   profile.tampered.expected.status='PASS'
   expect(()=>validatorCases(profile)).toThrow(/negative/)
+})
+
+test('repair pins verified failures, denies stale or replayed observations and carries the original image',async()=>{
+  const {mergeReviews,repairFromReport}=await import('./studio-merge-review.mjs')
+  const {mkdir}=await import('node:fs/promises')
+  const root=await temp()
+  const fixture=await submit(await temp(),'R1')
+  const spec=await readFile(join(fixture.dir,'acceptance.json'))
+  const target={repository:repo,ideaId:'r1',commit:'c'.repeat(40),base:'main',pr:repo+'/pull/11'}
+  const record={...target,status:'passed',acceptance:fixture.spec,checkResults:{code:'passed',functional:'passed',performance:'passed',security:'passed'}}
+  const pull={merged:true,merge_commit_sha:merge,html_url:target.pr,head:{sha:target.commit},base:{ref:'main'}}
+  const flow=mergeReviews(root,{collector:'',lookup:async()=>pull})
+  await flow.start(target,record,spec)
+  const dir=join(flow.get(target).message.split('evidence in ')[1],'..')
+  const request=JSON.parse(await readFile(join(dir,'merge.json')))
+  const image='sha256:'+sha('image')
+  const cases=[{id:'R1-A04',probe:'FAIL',observed:'exclusion refused',expected:'record exclusion'},
+    {id:'R1-A05',probe:'PASS',observed:'passed'}]
+  const blob=JSON.stringify({request,image,cases,regression:[]})
+  await mkdir(join(dir,'observations'))
+  await writeFile(join(dir,'observations',sha(blob)+'.json'),blob)
+  await writeFile(join(dir,'observations','latest'),sha(blob))
+  await flow.start(target,record,spec)
+  expect(flow.get(target).repair).toBe(sha(blob))
+  await expect(flow.repair(target,'stale')).rejects.toThrow(/Refresh/)
+  const repair=await flow.repair(target,sha(blob))
+  expect(repair.failures.map(row=>row.id)).toEqual(['R1-A04'])
+  expect(repair).toMatchObject({image,acceptance:fixture.spec,merge,pr:target.pr})
+  expect(()=>repairFromReport({cases:[],regression:[]})).toThrow(/No failed checks/)
+  pull.merge_commit_sha='d'.repeat(40)
+  await expect(flow.repair(target,sha(blob))).rejects.toThrow(/changed/)
+  pull.merge_commit_sha=merge
+  await writeFile(join(dir,'observations',sha(blob)+'.json'),'{}')
+  await expect(flow.repair(target,sha(blob))).rejects.toThrow(/no longer match/)
+})
+
+test('inventory uses its own criteria, collector failures and owner rejection for repair',async()=>{
+  const {mergeReviews}=await import('./studio-merge-review.mjs')
+  const {cp}=await import('node:fs/promises')
+  const root=await temp()
+  const repository='https://github.com/example/warehouse'
+  const fixture=await submit(await temp(),'inventory',['receive','ship'].map(id=>({id,mandatory:true,expected:'pass'})),repository)
+  const target={repository,ideaId:'stock',commit:'d'.repeat(40),base:'main',pr:repository+'/pull/42'}
+  const record={...target,status:'passed',acceptance:fixture.spec,
+    checkResults:{code:'passed',functional:'passed',performance:'passed',security:'passed'}}
+  const flow=mergeReviews(root,{collector:'',lookup:async()=>({merged:true,merge_commit_sha:merge,
+    html_url:target.pr,head:{sha:target.commit},base:{ref:'main'}}),
+    reviewer:(root,id)=>recordDecision(root,id,'independent','Reviewer','APPROVED','Checked files')})
+  await flow.start(target,record,await readFile(join(fixture.dir,'acceptance.json')))
+  const bundle=flow.get(target).message.split('evidence in ')[1]
+  const cases={receive:{expected:'pass',status:'PASS'},ship:{expected:'pass',status:'FAIL',observed:'wrong balance'}}
+  const file=join(bundle,'results.json')
+  await writeFile(file,JSON.stringify({repository,revision:merge,acceptance_sha256:fixture.spec,cases}))
+  await flow.start(target,record)
+  const failed=flow.get(target).repair
+  expect((await flow.repair(target,failed)).failures.map(c=>c.id)).toEqual(['ship'])
+  await rm(file)
+  await expect(flow.repair(target,failed)).rejects.toThrow(/changed/)
+  await cp(fixture.dir,bundle,{recursive:true})
+  await flow.start(target,record)
+  const {id}=flow.get(target)
+  await flow.decide(target,{subject:id,status:'REJECTED',rationale:'Broken walkthrough'})
+  expect((await flow.repair(target,id)).failures[0].observed).toBe('Broken walkthrough')
+  await expect(prerequisites(root,{name:'shipping',previous:'inventory'},history(fixture.spec),version,lock,true)).rejects.toThrow(/inventory needs/)
 })

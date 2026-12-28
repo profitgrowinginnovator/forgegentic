@@ -9,6 +9,7 @@ export type Acceptance = {
   independent?: string
   rationale?: string
   owner?: string
+  repair?: string
   cases?: {id:string; observed:string; limitations:string[]}[]
 }
 
@@ -27,7 +28,9 @@ export default function AcceptanceReview({result, ideaId, busy, mutate}: {
     {result.id && <p>Subject <code>{result.id}</code></p>}
     {result.independent && <p>Independent review · {result.independent} · {result.rationale}</p>}
     {result.cases?.map(row=><details key={row.id}><summary>{row.id}</summary>
-      <p>{row.observed}</p>{row.limitations.map((item,i)=><p key={i}>{item}</p>)}</details>)}
+      <p>{row.observed}</p>{row.limitations?.map((item,i)=><p key={i}>{item}</p>)}</details>)}
+      {result.repair && <button className="button" disabled={busy || result.busy}
+        onClick={()=>void mutate({action:'acceptance-repair',ideaId,observation:result.repair})}>Build repair for failed checks</button>}
     {result.owner ? <p>Owner · {result.owner}</p> : <>
       <button className="button" disabled={busy || result.busy} onClick={()=>void mutate({action:'acceptance-refresh',ideaId})}>Check acceptance evidence</button>
       {!result.busy && result.independent==='APPROVED' && result.id && <form onSubmit={event=>{

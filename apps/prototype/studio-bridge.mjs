@@ -29,7 +29,7 @@ const text = (value, limit) => typeof value === 'string' && value.trim() && valu
 
 const lifecycleActions = ['fix-bug', 'archive-workspace', 'restore-workspace', 'delete-workspace', 'create-feature', 'retire-feature',
   'generate-prototype', 'test-prototype', 'decide-prototype']
-const candidateActions = ['acceptance-refresh','acceptance-owner','candidate-exception', 'candidate-pause', 'candidate-resume', 'candidate-cancel', 'candidate-start', 'candidate-refresh', 'candidate-status', 'candidate-review', 'candidate-content', 'candidate-rework', 'candidate-publish']
+const candidateActions = ['acceptance-repair','acceptance-refresh','acceptance-owner','candidate-exception', 'candidate-pause', 'candidate-resume', 'candidate-cancel', 'candidate-start', 'candidate-refresh', 'candidate-status', 'candidate-review', 'candidate-content', 'candidate-rework', 'candidate-publish']
 const verifierActions = ['verifier-suggest', 'verifier-approve', 'verifier-auto', 'verifier-status']
 
 export function studioBridge({ repositories, stateRoot, engine, localUpgrade, updates, docker, store, hosted = false, checkout, enableGitHubSetup = false, releasePolicies = JSON.parse(process.env.FORGEGENTIC_RELEASE_POLICIES ?? "{}") }) {
@@ -39,7 +39,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
   const releaseHandoff = managed && studioReleaseHandoff(stateRoot)
   const candidates = managed && studioCandidates(stateRoot, engine, process.env.FORGEGENTIC_WORKSPACE_VERIFIERS ?? '{}', verifiers, ensureChecks)
   const read = options => managed ? managed.read(options) : store.read()
-  const reviews = managed && mergeReviews(stateRoot)
+  const reviews = managed && mergeReviews(stateRoot,{engine})
   async function collect(target) {
     const state = await read()
     const product = state.products.find(p=>p.id===target.productId && p.repository===target.repository && !p.archivedAt)
@@ -428,12 +428,20 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
           if (!candidates || !bound(product)) {
             return send(403, { error: 'Candidate actions require a locally connected GitHub workspace and a trusted verifier.' })
           }
-          if (data.action === 'acceptance-refresh' || data.action === 'acceptance-owner') {
+          if (['acceptance-refresh','acceptance-owner','acceptance-repair'].includes(data.action)) {
             const current = await candidates.handle('candidate-status',product,idea,{})
             if (current.status!=='passed' || !current.pr || idea.lifecycle==='stopped' || idea.prototype?.decision?.status!=='approved')
               return send(409,{error:'A verified and published candidate is required.'})
             const target = {...await deployApprovals.target(product.repository,current),productId:product.id,ideaId:idea.id}
             if ((await deployApprovals.status(target))?.status!=='merged') return send(409,{error:'Merge is pending.'})
+            if (data.action==='acceptance-repair') {
+              if (updates?.paused || await candidates.planned(product,idea)) return send(409,{error:'A single active Studio candidate is required.'})
+              const repair=await reviews.repair(target,data.observation)
+              const candidate=await candidates.handle('candidate-start',product,idea,
+                {prototypeFingerprint:candidateFingerprint(product,idea),repair,scope:['./']},
+                bindings.find(item=>item.repository===product.repository)?.checkout,snapshot.ideas)
+              return send(200,{...await load(),candidate})
+            }
             if (data.action==='acceptance-owner') await reviews.decide(target,data)
             else await collect(target)
             return send(200,await load())

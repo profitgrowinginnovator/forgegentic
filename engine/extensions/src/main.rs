@@ -9,6 +9,8 @@ use fastgentic::runtime::types::{Context, ErrorCode, Failure, StepResult};
 
 struct Component;
 
+mod validator;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Plan {
@@ -41,7 +43,9 @@ fn controls(bytes: &[u8]) -> Option<BTreeSet<String>> {
 
 impl Guest for Component {
     fn describe() -> Vec<u8> {
-        let contract = if cfg!(feature = "reviewer") {
+        let contract = if cfg!(feature = "validator") {
+            "forgegentic.validator@1"
+        } else if cfg!(feature = "reviewer") {
             "forgegentic.reviewer@1"
         } else if cfg!(feature = "checker") {
             "forgegentic.checker@1"
@@ -56,6 +60,9 @@ impl Guest for Component {
     async fn step(context: Context, input: Vec<u8>, checkpoint: Option<Vec<u8>>) -> StepResult {
         if !cfg!(feature = "progress") && checkpoint.is_some() {
             return failure(ErrorCode::InvalidInput);
+        }
+        if cfg!(feature = "validator") {
+            return StepResult::Completed(validator::evaluate(&input));
         }
         #[cfg(feature = "document")]
         let input = {
@@ -192,7 +199,16 @@ export!(Component);
 fn main() {}
 
 #[cfg(any(
-    not(any(feature = "checker", feature = "reviewer", feature = "collector")),
+    not(any(
+        feature = "validator",
+        feature = "checker",
+        feature = "reviewer",
+        feature = "collector"
+    )),
+    all(
+        feature = "validator",
+        any(feature = "checker", feature = "reviewer", feature = "collector")
+    ),
     all(feature = "reviewer", feature = "checker"),
     all(feature = "reviewer", feature = "collector"),
     all(feature = "checker", feature = "collector")
