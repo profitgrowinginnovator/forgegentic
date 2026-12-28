@@ -323,7 +323,7 @@ export function studioCandidates(root, engine, configuration, profiles, ensureCh
       const files = await discoveryFiles(root,idea,product,true)
       const gate = await packageGate(files)
       // Local readiness can reject a launch, but only the full checkout-bound check can admit one.
-      if (gate && (retry || rework)) await preflight(root,gate,undefined,true)
+      if (gate && (retry || rework)) await preflight(root,gate,{project:{repository:product.repository}},true)
       const { branch, checkout } = await run('studio-candidate-checkout', product.repository, dir)
       if (retry) {
         const { stdout } = await exec('git', ['-C', checkout, 'rev-parse', 'HEAD'])
@@ -470,7 +470,7 @@ ${await runtimeHint(projectContextText + evidenceText)}
           if (gate) {
             const previous = number && await status(attempt(directory,number),idea)
             if (['running','pending','queued'].includes(previous?.status)) return reviewSummary(previous)
-            try { await preflight(root,gate,undefined,true) }
+            try { await preflight(root,gate,{project:{repository:product.repository}},true) }
             catch (error) {
               if (previous?.status!=='passed' && /^R[1-5] blocked before worker dispatch\./.test(error.message)) {
                 await mkdir(directory,{recursive:true,mode:0o700})

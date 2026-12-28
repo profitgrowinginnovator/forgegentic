@@ -4,6 +4,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { join, isAbsolute } from 'node:path'
 import { promisify } from 'node:util'
 import { freeze, subject, recordDecision, saveExact } from './studio-acceptance.mjs'
+import { collectR1, observations } from './studio-r1-runner.mjs'
 import { review } from './studio-independent.mjs'
 
 const run = promisify(execFile)
@@ -68,12 +69,35 @@ export function mergeReviews(root, {lookup=github, reviewer=review, collector=pr
     const update = fields => states.set(k,{...request,...fields})
     update({message:'Collecting acceptance evidence'})
     const report = join(bundle,'evidence.json')
+    const checklist = await optional(join(dir,'checklist.json'))
+    let observed = await observations(dir,request)
+    if (!observed && checklist?.package==='R1' && !collector && !await optional(report) &&
+        !await optional(join(bundle,'results.json')) && process.env.FORGEGENTIC_R1_IMAGE && process.env.FORGEGENTIC_R1_CHECKOUT) {
+      update({message:'Running seven R1 probes and four regression checks offline'})
+      observed = await collectR1(dir,process.env.FORGEGENTIC_R1_CHECKOUT,process.env.FORGEGENTIC_R1_IMAGE)
+    }
+    if (observed) {
+      const failures = observed.cases.filter(row=>row.probe!=='PASS').map(row=>row.id)
+      const regressions = observed.regression.filter(row=>row.status!=='PASS').map(row=>row.phase)
+      if (failures.length || regressions.length || (!collector && !await optional(report) && !await optional(join(bundle,'results.json')))) {
+        const failed = [...failures,...regressions]
+        update({package:'R1',cases:observed.cases.map(row=>({...row,observed:row.probe+' · '+row.observed})),
+          message:failed.length ? 'Checks failed for '+failed.join(', ')+'. Correct R1 and verify a new merge.' :
+            'Probes completed. Full acceptance evidence and walkthrough are still required in '+bundle})
+        return
+      }
+    }
     if (collector && !await optional(report) && !await optional(join(bundle,'results.json'))) {
       if (!isAbsolute(collector)) throw Error('Configure an absolute path to the trusted acceptance collector.')
       await run(collector,[join(dir,'merge.json'),bundle],{cwd:dir,timeout:900000,
         env:{PATH:process.env.PATH,HOME:process.env.HOME,SystemRoot:process.env.SystemRoot}})
     }
     const submitted = await optional(report)
+    if (!submitted && await optional(join(bundle,'results.json')) &&
+        !await readFile(join(bundle,'contract.md')).catch(error=>{if(error.code!=='ENOENT')throw error})) {
+      update({message:'Results collected. Add the approved contract.md in '+bundle})
+      return
+    }
     const evidence = submitted ?? await assemble(bundle,request)
     if (!evidence) {
       update({message:'Waiting for case results, installation and regression evidence in '+bundle})
@@ -85,7 +109,14 @@ export function mergeReviews(root, {lookup=github, reviewer=review, collector=pr
     // Add the verified merge receipt to the candidate evidence before freezing.
     const bytes = JSON.stringify(request)
     await saveExact(join(bundle,'verified-merge.json'),bytes)
-    const id = await freeze(root,bundle,{...request,artifact:{
+    let snapshot
+    if (observed) {
+      const data = await readFile(join(dir,'observations',observed.id+'.json'))
+      if (digest(data)!==observed.id) throw Error('R1 evidence changed before review')
+      snapshot={uri:'observations-'+observed.id+'.json',bytes:data.length,sha256:observed.id}
+      await saveExact(join(bundle,snapshot.uri),data)
+    }
+    const id = await freeze(root,bundle,{...request,observations:snapshot,artifact:{
       uri:'verified-merge.json',bytes:Buffer.byteLength(bytes),sha256:digest(bytes)}},submitted ? undefined : evidence)
     const folder = join(root,'acceptance','subjects',id)
     let independent = await optional(join(folder,'independent.json'))

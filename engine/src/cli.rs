@@ -53,8 +53,9 @@ enum Action {
         /// Local workspace, if Studio was launched with --workspace.
         #[arg(long)]
         workspace: Option<PathBuf>,
-        /// list | review DIR | inspect SUBJECT | owner SUBJECT | qualify-sdk DIR | import-fg DIR SHA256
-        #[arg(required=true,num_args=1..=3)]
+        /// status | list | collect-r1 MERGE_ID CHECKOUT IMAGE | prepare-sdk COMPONENTS HOST OUTPUT |
+        /// package-sdk INPUT OUTPUT | review DIR | inspect SUBJECT | owner SUBJECT | qualify-sdk DIR | import-fg DIR SHA256
+        #[arg(required=true,num_args=1..=4)]
         args: Vec<OsString>,
     },
     /// Start the installed Studio on loopback.

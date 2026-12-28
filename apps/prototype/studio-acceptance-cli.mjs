@@ -1,10 +1,20 @@
+import { collectR1 } from './studio-r1-runner.mjs'
+import { prepareSDK } from './studio-sdk-probe.mjs'
 import { review } from './studio-independent.mjs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline/promises'
 import { freeze, importFG, inventory, subject, recordDecision, qualify, runtimeLock, packageSDK, acceptanceStatus } from './studio-acceptance.mjs'
 
-async function main([root,version,action,arg,pin]) {
+async function main([root,version,action,arg,pin,extra]) {
+  if (action === 'collect-r1') {
+    if (!/^[a-f0-9]{64}$/.test(arg) || !pin || !extra) throw Error('Use collect-r1 MERGE_ID ABSOLUTE_CHECKOUT IMAGE_DIGEST')
+    return collectR1(join(root,'acceptance','merges',arg),pin,extra)
+  }
+  if (action === 'prepare-sdk') {
+    if (!arg || !pin || !extra) throw Error('Use prepare-sdk COMPONENTS HOST NEW_OUTPUT')
+    return prepareSDK(root,version,arg,pin,extra)
+  }
   if (action === 'import-fg') return importFG(root,arg,pin)
   if (action === 'status') return acceptanceStatus(root,version,await runtimeLock())
   if (action === 'list') return inventory(root)
@@ -35,11 +45,11 @@ async function main([root,version,action,arg,pin]) {
     const lock = await runtimeLock()
     return qualify(root,arg,version,lock)
   }
-  throw Error('Use acceptance status, list, package-sdk INPUT OUTPUT, review DIR, inspect SUBJECT, owner SUBJECT or qualify-sdk DIR')
+  throw Error('Use acceptance status, list, collect-r1 MERGE_ID ABSOLUTE_CHECKOUT IMAGE_DIGEST, prepare-sdk COMPONENTS HOST NEW_OUTPUT, package-sdk INPUT OUTPUT, review DIR, inspect SUBJECT, owner SUBJECT or qualify-sdk DIR')
 }
 
 try { console.log(JSON.stringify(await main(process.argv.slice(2)),null,2)) }
 catch (error) {
-  console.error(error.cmd ? 'Independent review did not finish. Check Codex CLI availability and authentication.' : error.message)
+  console.error(error.cmd ? 'Acceptance subprocess failed. Check the configured executable and its inputs.' : error.message)
   process.exitCode = 1
 }

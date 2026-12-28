@@ -71,3 +71,27 @@ Run `forgegentic acceptance status` to see the active version, approved subjects
 A Studio upgrade can leave an older launcher on PATH. Use the active executable shown in the blocked build message if the shell command predates 1.0.5. Starting with the 1.0.5 bundled launcher, default-store acceptance commands follow a newer completed Studio update after checking its executable digest. Workspace-specific commands stay with the selected installation.
 
 A blocked single-candidate launch retains its last reason across refresh. After supplying the missing evidence, retry the build to evaluate the latest records. Local readiness checks happen before automatic verifier setup and checkout. A successful local check still requires verification against the repository, merge and exact approved specification before dispatch.
+
+## Run the R1 probes in 1.0.6
+
+Use `forgegentic acceptance status` to find the R1 merge ID. The checkout must contain the exact recorded merge. The operator selects a local image built with the R1 verification dependencies, including vendored Rust crates, Chromium, Playwright and Fastgentic. Use the full immutable image ID, including the sha256 prefix. No Docker image is pulled.
+
+```sh
+forgegentic acceptance collect-r1 MERGE_ID ABSOLUTE_CHECKOUT IMAGE_DIGEST
+```
+
+For automatic collection on new R1 merges, set `FORGEGENTIC_R1_CHECKOUT` and `FORGEGENTIC_R1_IMAGE` before launching Studio. The checkout needs to contain the merge object before collection. A configured external collector takes precedence. Refresh **Work → Review** to see the saved observations. Use the command again to repeat a run. Studio retains earlier reports by digest.
+
+The runner exports the pinned commit into a disposable, network-disabled Linux container without host mounts. It exercises migration, cross-interface state, a fresh amount boundary and invalid inputs, separate reviewer actions, replay, retry and restart. It also runs the project's code, functional, security and performance checks. Per-phase log hashes and byte counts are retained. Raw project logs are discarded because they can contain credentials. The diagnostic report records input and binary digests, actions and the actual outcome for each case. The probes do not certify the full acceptance specification. A successful probe remains BLOCKED for formal acceptance until the outstanding artifacts and review are supplied. For a failure, correct the product and verify a new merge. Successful evidence packages include the matching observation file in the frozen subject.
+
+## Prepare SDK compatibility evidence
+
+```sh
+forgegentic acceptance prepare-sdk COMPONENTS FASTGENTIC_HOST NEW_OUTPUT
+```
+
+This profile uses the accepted FG dev.4 component layout, the locked Fastgentic 0.5.4 host and the trusted wasm-tools configured above. Keep the accepted `combined/infrastructure.wasm` and `combined/review-deployment.json` under COMPONENTS. With only `checker/application.wasm` and its original inspect.json, the probe runs a plan checker compatibility test. Its result is CHECKER_ONLY. Signing that result cannot qualify a solution validator.
+
+For the solution profile, install the operator-reviewed `validator/application.wasm`, its verified Fastgentic inspect.json and a `validator/probes.json` in COMPONENTS. The supported profile is a grant-free validator exporting the Fastgentic application ABI, capability validator, contract forgegentic.validator@1. The probe specification contains sdkVersion, sha256 of the exact component and three objects named valid, missing and tampered. Each includes an input object and an independently chosen expected output object. Expected status must be PASS for valid and FAIL for both negative cases. Use synthetic test data because the compatibility file includes invocation inputs and results.
+
+The probe runs the supplied component with a temporary deployment key and checks rejection of a corrupt signature. It never registers that key as a publisher. The publisher must review the output, choose an expiry time in publisher.json, then sign using package-sdk. Registration still requires the independently pinned publisher key and matching accepted FG history.

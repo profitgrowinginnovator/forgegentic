@@ -81,3 +81,23 @@ fn acceptance_command_reads_only_the_selected_studio_store() {
     );
     assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "[]");
 }
+
+#[test]
+fn acceptance_tools_forward_three_operands_to_studio() {
+    let home = tempfile::tempdir().unwrap();
+    for (action, reason) in [
+        ("collect-r1", "Use collect-r1"),
+        ("prepare-sdk", "subject.json"),
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_forgegentic"))
+            .args(["acceptance", action, "input", "host", "output"])
+            .env("FORGEGENTIC_HOME", home.path())
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && error.contains(reason),
+            "{error}"
+        );
+    }
+}

@@ -262,3 +262,74 @@ test('R2 preflight survives refresh without checkout or worker dispatch', async(
     else process.env.FORGEGENTIC_ENGINE_VERSION=old
   }
 })
+
+test('R1 case probes remain diagnostic and reject missing cases and wrong regression order',async()=>{
+  const {parseRun}=await import('./studio-r1-runner.mjs')
+  const spec={cases:Array.from({length:7},(_,i)=>({id:'R1-A0'+(i+1),mandatory:true,expected:'verified'}))}
+  const rows=spec.cases.map((_,i)=>({id:i+1,observed:'checked',elapsed_ms:1,ok:i!==3}))
+  const lines=['code','functional','security','performance'].map(s=>s+' PASS '+sha(s)+' 5')
+  const run=()=>parseRun([sha('binary'),JSON.stringify(rows),...lines].join('\n'),spec)
+  expect(run().cases.map(x=>x.status)).toEqual(['BLOCKED','BLOCKED','BLOCKED','FAIL','BLOCKED','BLOCKED','BLOCKED'])
+  lines.reverse()
+  expect(run).toThrow(/regression/)
+  lines.reverse()
+  rows.pop()
+  expect(run).toThrow(/Incomplete/)
+})
+
+test('verified observations prevent a failed merge from being selected despite existing decisions',async()=>{
+  const {mkdir}=await import('node:fs/promises')
+  const {observations}=await import('./studio-r1-runner.mjs')
+  const {acceptanceStatus}=await import('./studio-acceptance.mjs')
+  const root=await temp()
+  const r1=await submit(root,'R1')
+  await approve(root,r1.id)
+  const {dir}=await sdk(root)
+  await qualify(root,dir,version,lock,async()=>{})
+  const folder=join(root,'acceptance','merges',sha('merged'))
+  const request={repository:repo,revision:merge,acceptance_sha256:r1.spec,pr:repo+'/pull/11'}
+  const blob=JSON.stringify({request,cases:[{id:'R1-A01',probe:'FAIL',observed:'No preview'}],regression:[]})
+  await mkdir(join(folder,'observations'),{recursive:true})
+  await mkdir(join(folder,'bundle'))
+  await writeFile(join(folder,'merge.json'),JSON.stringify(request))
+  await writeFile(join(folder,'checklist.json'),JSON.stringify({package:'R1'}))
+  await writeFile(join(folder,'observations',sha(blob)+'.json'),blob)
+  await writeFile(join(folder,'observations','latest'),sha(blob))
+  const state=await acceptanceStatus(root,version,lock)
+  expect(state.merges[0].observations.probes[0].probe).toBe('FAIL')
+  await expect(prerequisites(root,gate,history(r1.spec),version,lock)).rejects.toThrow(/R1 needs/)
+  await expect(observations(folder,{...request,revision:'changed'})).rejects.toThrow(/no longer match/)
+  await writeFile(join(folder,'observations',sha(blob)+'.json'),'{}')
+  await expect(observations(folder,request)).rejects.toThrow(/no longer match/)
+  await expect(prerequisites(root,gate,history(r1.spec),version,lock)).rejects.toThrow(/R1 needs/)
+})
+
+test('R1 runner rejects unpinned images and SDK preparation requires accepted FG history',async()=>{
+  const {collectR1}=await import('./studio-r1-runner.mjs')
+  const {prepareSDK}=await import('./studio-sdk-probe.mjs')
+  const root=await temp()
+  await expect(collectR1(root,root,'latest')).rejects.toThrow(/immutable Docker/)
+  await expect(prepareSDK(root,version,root,root,root)).rejects.toThrow(/ENOENT/)
+})
+
+test('publisher cannot elevate the FG plan checker to solution validator by signing it',async()=>{
+  const root=await temp()
+  const {dir,q,seal}=await sdk(root)
+  const file=join(dir,'compatibility.json')
+  const report=JSON.parse(await readFile(file))
+  report.inspection.manifest.contract='forgegentic.checker@1'
+  const bytes=JSON.stringify(report)
+  q.compatibility=ref('compatibility.json',bytes)
+  await writeFile(file,bytes)
+  await seal()
+  await expect(qualify(root,dir,version,lock,async()=>{})).rejects.toThrow(/Plan checker/)
+})
+
+test('solution validator compatibility requires independent negative cases',async()=>{
+  const {validatorCases}=await import('./studio-sdk-probe.mjs')
+  const row=(name,status)=>({input:{name},expected:{status}})
+  const profile={sdkVersion:'1',valid:row('valid','PASS'),missing:row('missing','FAIL'),tampered:row('tampered','FAIL')}
+  expect(validatorCases(profile).map(c=>c.name)).toEqual(['valid','missing','tampered'])
+  profile.tampered.expected.status='PASS'
+  expect(()=>validatorCases(profile)).toThrow(/negative/)
+})

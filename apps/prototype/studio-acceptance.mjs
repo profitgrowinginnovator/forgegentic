@@ -81,7 +81,8 @@ export async function freeze(root, source, merge, generated) {
   if (merge) {
     const row = evidence.candidate.find(c=>c.repository===merge.repository && c.revision===merge.revision)
     check(row && evidence.acceptance_sha256===merge.acceptance_sha256,'Merge evidence changed')
-    if (!row.artifacts.some(a=>isDeepStrictEqual(a,merge.artifact))) row.artifacts.push(merge.artifact)
+    for (const item of [merge.artifact,merge.observations].filter(Boolean))
+      if (!row.artifacts.some(a=>isDeepStrictEqual(a,item))) row.artifacts.push(item)
   }
   const specification = await readFile(join(source,'acceptance.json'))
   const contract = await readFile(join(source,'contract.md'))
@@ -241,6 +242,8 @@ async function verifyReport(root,dir,version,lock,q) {
   const report = JSON.parse(await artifact(dir,q.compatibility))
   check(report.status === 'PASS' && report.sdk === q.sdk.sha256 && report.runtimeLock === q.runtimeLock &&
     report.forgegentic === version && report.componentSignatures === 'PASS','Invalid SDK compatibility evidence')
+  check(report.scope!=='checker' && report.inspection?.manifest?.contract!=='forgegentic.checker@1',
+    'Plan checker evidence cannot qualify a solution validator')
   const wasm = await artifact(dir,q.sdk)
   check(wasm.length > 8 && wasm.subarray(0,8).toString('hex') === '0061736d0d000100' &&
     report.abi === 'fastgentic:runtime/application@0.1.0' && report.execution === 'PASS' &&
@@ -323,23 +326,36 @@ export async function packageGate(files, capture) {
   return found[0]
 }
 
-export async function acceptanceStatus(root,version,lock) {
+async function mergeSummaries(root) {
   const merges = []
   for (const id of await ids(join(store(root),'merges'))) {
     const dir = join(store(root),'merges',id)
+    let merge
     try {
-      const merge = await json(join(dir,'merge.json'))
+      merge = await json(join(dir,'merge.json'))
       const checklist = await json(join(dir,'checklist.json'))
       const bundle = join(dir,'bundle')
       const files = await readdir(bundle)
-      merges.push({package:checklist.package,pr:merge.pr,revision:merge.revision,
+      const {observations} = await import('./studio-r1-runner.mjs')
+      const report = await observations(dir,merge)
+      merges.push({id,observations:report && {id:report.id,probes:report.cases.map(({id,probe,observed})=>({id,probe,observed})),
+        regressions:report.regression.map(({phase,status})=>({phase,status}))},package:checklist.package,repository:merge.repository,pr:merge.pr,revision:merge.revision,
         acceptance:merge.acceptance_sha256,bundle,
         missing:[...(!files.includes('contract.md')?['contract.md']:[]),
           ...(!files.includes('results.json')&&!files.includes('evidence.json')?['results.json or evidence.json']:[])]})
-    } catch { merges.push({id,error:'Incomplete merge receipt'}) }
+    } catch { merges.push({id,repository:merge?.repository,revision:merge?.revision,acceptance:merge?.acceptance_sha256,error:'Incomplete merge receipt or invalid observations'}) }
   }
+  return merges
+}
+
+export async function acceptanceStatus(root,version,lock) {
+  const merges = await mergeSummaries(root)
   const key = await readFile(join(store(root),'validator.pub'),'utf8').catch(()=> '')
   const validator = {trustedKey:hex.test(key.trim()),qualifications:[]}
+  const draft=join(store(root),'publisher-'+version)
+  const compatibility = await json(join(draft,'compatibility.json')).catch(()=>null)
+  if (compatibility?.forgegentic===version && compatibility.runtimeLock===hash(lock))
+    validator.unsignedDraft={directory:draft,scope:compatibility.scope??compatibility.inspection?.manifest?.capability}
   for (const id of await ids(join(store(root),'sdk'))) {
     try {
       const verified = await sdk(root,join(store(root),'sdk',id),version,lock)
@@ -358,9 +374,19 @@ export async function prerequisites(root,gate,history,version,lock,localOnly=fal
   const receipt = localOnly ? {} : {gate,base:history.project.base,repository:history.project.repository}
   if (n > 1) {
     const prior = 'R'+(n-1)
+    const reports = n===2 ? (await mergeSummaries(root)).filter(m=>(m.observations || m.error) && m.repository===history?.project?.repository) : []
+    const failed = report=>report.error ? [report.error] : [...report.observations.probes.filter(p=>p.probe!=='PASS').map(p=>p.id),
+      ...report.observations.regressions.filter(r=>r.status!=='PASS').map(r=>r.phase)]
     const possible = rows.some(r=>r.package===prior && r.owner==='APPROVED')
     if (localOnly && !possible) missing.push(prior+' needs independent and owner approvals. Open the merged '+prior+' idea in Work → Review and check its acceptance evidence')
+    if (localOnly && !possible) {
+      for (const report of reports) {
+        const issues=failed(report)
+        if (issues.length) missing.push((report.pr || report.revision)+' failed '+issues.join(', '))
+      }
+    }
     for (const item of localOnly ? [] : history.evidence) {
+      if (reports.some(r=>r.revision===item.merge && r.acceptance===item.acceptance && failed(r).length)) continue
       for (const row of rows.filter(r=>r.package===prior && r.owner==='APPROVED')) {
         const {id,e,reviews} = await accepted(root,row.id)
         if (item.acceptance !== e.acceptance_sha256 ||
