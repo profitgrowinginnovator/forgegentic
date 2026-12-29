@@ -94,6 +94,8 @@ test('verified R1 merge, acceptance digest, owner and qualified SDK are all nece
   expect(status.validator.qualifications[0].version).toBe('1')
   expect(await prerequisites(root,gate,undefined,version,lock,true)).toBeUndefined()
   const ready = await check()
+  await expect(prerequisites(root,{...gate,previousDigest:sha('different')},history(r1.spec),version,lock)).rejects.toThrow(/R1 needs/)
+  await expect(prerequisites(root,{...gate,previousDigest:sha('different')},history(r1.spec),version,lock,true)).rejects.toThrow(/R1 needs/)
   expect(ready.previous.subject).toBe(r1.id)
   expect(ready.validator.version).toBe('1')
   await expect(check(history('bad'))).rejects.toThrow(/R1 needs/)
@@ -543,4 +545,32 @@ test('a verified repair replaces only its own stale findings in preflight messag
   expect(message).toContain('failed case-3')
   expect(message).toContain('blocked before worker dispatch')
   expect((await (await import('./studio-acceptance.mjs')).acceptanceStatus(root,version,lock)).merges).toHaveLength(3)
+})
+
+test('approved packages resolve one target regardless of order and capture only that specification', async()=>{
+  const root=await temp()
+  async function entry(name,previous,extra={}) {
+    const data=JSON.stringify({schema:'gentics.acceptance.v1',package:name,previous,cases:[{id:'case',mandatory:true}],...extra})
+    const path=join(root,sha(data))
+    await writeFile(path,data)
+    return {name:'acceptance.json',approvedAt:1,path,size:data.length,sha256:sha(data),documents:[]}
+  }
+  async function select(entries,capture) {
+    const bytes=JSON.stringify(entries),manifest=join(root,'manifest.json')
+    await writeFile(manifest,bytes)
+    return packageGate({manifest,sha256:sha(bytes)},capture)
+  }
+  const first=await entry('R1'), second=await entry('R2')
+  for (const inputs of [[first,second],[second,first,second]]) {
+    const captured=[]
+    expect(await select(inputs,b=>captured.push(sha(b)))).toEqual({name:'R2',digest:second.sha256,previousDigest:first.sha256})
+    expect(captured).toEqual([second.sha256])
+  }
+  const base=await entry('base'), mid=await entry('review','base'), top=await entry('deliver','review')
+  expect(await select([mid,top,base])).toMatchObject({name:'deliver',previousDigest:mid.sha256})
+  await expect(select([base,mid,await entry('other','base')])).rejects.toThrow(/one target/)
+  await expect(select([first,await entry('R1',undefined,{revision:2})])).rejects.toThrow(/Conflicting/)
+  await expect(select([await entry('a','b'),await entry('b','a'),top])).rejects.toThrow(/one target/)
+  await writeFile(first.path,'{}')
+  await expect(select([second,first])).rejects.toThrow()
 })

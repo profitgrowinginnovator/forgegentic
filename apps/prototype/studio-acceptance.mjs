@@ -353,6 +353,11 @@ export async function qualify(root,source,version,lock,inspect=inspectComponent)
   return id
 }
 
+function predecessor(gate) {
+  const stage = legacyStage(gate.name)
+  return stage ? (stage > 1 ? 'R'+(stage-1) : undefined) : gate.previous
+}
+
 export async function packageGate(files, capture) {
   if (!files?.sha256) {
     const legacy = files?.manifest ? await json(files.manifest) : (files ?? []).map(f=>f.name)
@@ -361,7 +366,7 @@ export async function packageGate(files, capture) {
     return
   }
   const entries = await openInputs(files,{phase:'planning',worker:'acceptance-preflight',attempt:1},()=>{})
-  const found = []
+  const found = new Map()
   for (const item of entries.filter(x=>/(^|\/)acceptance\.json$/i.test(x.name))) {
     if (item.size > 1024*1024) throw Error('Acceptance specification exceeds 1 MiB')
     const bytes = await item.read()
@@ -379,12 +384,31 @@ export async function packageGate(files, capture) {
           gate.previous=spec.previous
         }
       }
-      found.push(gate)
-      capture?.(bytes)
+      if (legacyStage(spec.package) && spec.previous != null)
+        check(spec.previous===predecessor(gate),'Conflicting package predecessor for '+gate.name)
+      const existing = found.get(gate.name)
+      check(!existing || existing.gate.digest===gate.digest,'Conflicting acceptance specifications for '+gate.name)
+      found.set(gate.name,{gate,bytes})
     }
   }
-  check(found.length <= 1,'Select one Gentics package per candidate')
-  return found[0]
+  if (!found.size) return
+  // Only a single linear chain identifies a unique build target. The order
+  // of uploaded files is immaterial. A reference is never an approval.
+  const targets = new Set(found.keys())
+  for (const {gate} of found.values()) targets.delete(predecessor(gate))
+  const ambiguous = 'Attach one target package and its prerequisite chain. Found '+[...found.keys()].join(', ')
+  check(targets.size===1,ambiguous)
+  const target = found.get([...targets][0])
+  const seen = new Set()
+  for (let row=target; row; row=found.get(predecessor(row.gate))) {
+    check(!seen.has(row.gate.name),ambiguous)
+    seen.add(row.gate.name)
+  }
+  check(seen.size===found.size,ambiguous)
+  const prior = found.get(predecessor(target.gate))
+  if (prior) target.gate.previousDigest = prior.gate.digest
+  capture?.(target.bytes)
+  return target.gate
 }
 
 // Record an operator-approved contract for one immutable verified merge.
@@ -455,6 +479,7 @@ async function currentFindings(root, reports) {
   if (!reports.length) return []
   const replaced = new Set()
   const running = new Set()
+  const awaitingReview = new Set()
   const candidates = join(root,'candidates')
   for (const key of await ids(candidates)) {
     const directory = join(candidates,key)
@@ -469,7 +494,14 @@ async function currentFindings(root, reports) {
       if (!source) continue
       const files = await readdir(dir).catch(()=>[])
       if (name==='attempt-'+latest && files.includes('active')) running.add(source.id)
-      if (!files.includes('publication.json')) continue
+      if (!files.includes('publication.json')) {
+        if (name==='attempt-'+latest && files.includes('run') && !files.includes('active')) {
+          const status = await promisify(execFile)('sqlite3',['-readonly','-batch','-init','/dev/null',
+            join(dir,'run','run.sqlite'),'SELECT status FROM tasks WHERE position=0;'],{timeout:3000}).catch(()=>null)
+          if (status?.stdout.trim()==='passed') awaitingReview.add(source.id)
+        }
+        continue
+      }
       const pr = await json(join(dir,'publication.json')).catch(()=>null)
       if (pr?.url && pr.headRefOid && reports.some(r=>!r.error && r.id!==source.id &&
           r.package===source.package && r.acceptance===source.acceptance && r.repository===source.repository &&
@@ -477,7 +509,7 @@ async function currentFindings(root, reports) {
     }
   }
   const current = reports.filter(r=>!replaced.has(r.id))
-  return (current.length ? current : reports).map(r=>({...r,repairRunning:running.has(r.id)}))
+  return (current.length ? current : reports).map(r=>({...r,repairRunning:running.has(r.id),repairReady:awaitingReview.has(r.id)}))
 }
 
 export async function prerequisites(root,gate,history,version,lock,localOnly=false) {
@@ -486,7 +518,7 @@ export async function prerequisites(root,gate,history,version,lock,localOnly=fal
   const missing = []
   const rows = await inventory(root)
   const receipt = localOnly ? {} : {gate,base:history.project.base,repository:history.project.repository}
-  const prior = n ? (n>1 ? 'R'+(n-1) : undefined) : gate.previous
+  const prior = predecessor(gate)
   if (prior) {
     const reports = (await mergeSummaries(root)).filter(m=>(m.package===prior || m.error) && m.repository===history?.project?.repository)
     const failed = report=>report.error ? [report.error] : [...new Set([
@@ -494,7 +526,15 @@ export async function prerequisites(root,gate,history,version,lock,localOnly=fal
       ...report.observations?.probes.filter(p=>p.probe!=='PASS').map(p=>p.id) ?? [],
       ...report.observations?.regressions.filter(r=>r.status!=='PASS').map(r=>r.phase) ?? [],
     ])]
-    const possible = rows.some(r=>r.package===prior && r.owner==='APPROVED')
+    let possible = false
+    for (const row of rows.filter(r=>r.package===prior && r.owner==='APPROVED')) {
+      const {e} = await accepted(root,row.id)
+      if ((!gate.previousDigest || e.acceptance_sha256===gate.previousDigest) &&
+          (!history?.project?.repository || e.candidate.some(c=>c.repository===history.project.repository))) {
+        possible = true
+        break
+      }
+    }
     if (localOnly && !possible) missing.push(prior+' needs independent and owner approvals. Open the merged '+prior+' idea in Work → Review and check its acceptance evidence')
     if (localOnly && !possible) {
       for (const report of await currentFindings(root,reports)) {
@@ -503,11 +543,16 @@ export async function prerequisites(root,gate,history,version,lock,localOnly=fal
           missing.push((report.pr || report.revision)+' has a repair in progress for '+(issues.join(', ') || prior)+'. Follow '+prior+' in Work → Build')
           continue
         }
+        if (report.repairReady) {
+          missing.push('The repair for '+(issues.join(', ') || prior)+' passed local checks and is awaiting deployment in '+prior+' → Review. Merge it before acceptance')
+          continue
+        }
         if (issues.length) missing.push((report.pr || report.revision)+' failed '+issues.join(', ')+'. Open '+prior+' → Review for the recorded findings and repair')
         else if(report.missing.length) missing.push((report.pr || report.revision)+(report.observations?' passed diagnostics.':'')+' Review bundle still needs '+report.missing.join(' and '))
       }
     }
     for (const item of localOnly ? [] : history.evidence) {
+      if (gate.previousDigest && item.acceptance!==gate.previousDigest) continue
       if (reports.some(r=>r.revision===item.merge && r.acceptance===item.acceptance && failed(r).length)) continue
       for (const row of rows.filter(r=>r.package===prior && r.owner==='APPROVED')) {
         const {id,e,reviews} = await accepted(root,row.id)

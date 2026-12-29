@@ -2,6 +2,8 @@
 
 Studio checks approved Gentics v1 `acceptance.json` attachments before starting a development worker. A normal project without a Gentics package continues through the usual build checks. Older unpinned package attachments need to be reattached. The verifier uses the approved attachment bytes, the original verification plan and the merge commit returned by GitHub. Prototype approval, successful checks and a merge cannot supply an owner decision.
 
+One candidate can include the target package and its prerequisite specifications in any order. Studio resolves a single dependency chain using `previous` or the numbered R1–R5 sequence. Identical copies count once. Conflicting specifications, cycles and unrelated targets stop selection. An attached prerequisite pins its acceptance digest and still requires independent and owner approval for the verified merge.
+
 When all discovery attempts time out, Studio can recover a complete draft from the same run. It checks the original revision, changed files, output size, schema and required design again. A recovered draft still needs the usual answers and prototype review. Cancellation or an independent check failure prevents timeout recovery.
 
 For a blocked prerequisite, Studio follows recorded repair links to show current findings and active repairs. A replacement must have a matching merged PR, verified commit, repository and specification before it replaces an earlier failure in the message. The complete history remains available through `acceptance status`. Dispatch still requires the verified merge and both decisions on the same subject.
