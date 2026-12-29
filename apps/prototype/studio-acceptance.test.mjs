@@ -166,6 +166,8 @@ test.skipIf(process.platform === 'win32')('submission starts a read-only reviewe
   await writeFile(file,JSON.stringify({...e,review:{owner:{status:'APPROVED'}}}))
   await writeFile(join(root,'codex'),'#!'+process.execPath+'\n'+`
     const args=process.argv
+    // A CLI reading piped input must see EOF before processing the prompt.
+    if(require('node:fs').readFileSync(0,'utf8')!=='') process.exit(1)
     if (args[args.indexOf('--sandbox')+1]!=='read-only' || !args.includes('--ephemeral') ||
         !process.cwd().endsWith('${id}') || process.env.GH_TOKEN) process.exit(1)
     require('node:fs').writeFileSync(args[args.indexOf('--output-last-message')+1],
@@ -173,7 +175,7 @@ test.skipIf(process.platform === 'win32')('submission starts a read-only reviewe
   `,{mode:0o700})
   const cli = join(import.meta.dirname,'studio-acceptance-cli.mjs')
   const env = {...process.env,PATH:root,GH_TOKEN:'do-not-forward'}
-  const result = await exec(process.execPath,[cli,root,version,'review',dir],{env})
+  const result = await exec(process.execPath,[cli,root,version,'review',dir],{env,timeout:10000})
   expect(JSON.parse(result.stdout)).toMatchObject({status:'BLOCKED',role:'independent',subject_sha256:id})
   expect((await inventory(root))[0].owner).toBe('PENDING')
   await expect(recordDecision(root,id,'owner','Owner','APPROVED','yes')).rejects.toThrow(/Independent/)

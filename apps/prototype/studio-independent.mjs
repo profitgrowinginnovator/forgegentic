@@ -5,6 +5,13 @@ import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { recordDecision } from './studio-acceptance.mjs'
 
+export async function runReadOnly(args,options) {
+  const task=promisify(execFile)('codex',['exec','--ephemeral','--skip-git-repo-check','--sandbox','read-only',...args],options)
+  // Codex also reads piped input when the prompt is supplied via argv.
+  task.child.stdin.on('error',()=>{}).end()
+  return task
+}
+
 export async function review(root,id) {
   const cwd = join(root,'acceptance','subjects',id)
   const work = await mkdtemp(join(tmpdir(),'fg-review-'))
@@ -24,7 +31,7 @@ export async function review(root,id) {
     ].join(' ')
     const env = {...process.env}
     for (const key of Object.keys(env)) if (/^(GITHUB_|GH_|FORGEGENTIC_|SSH_|GIT_)/.test(key)) delete env[key]
-    await promisify(execFile)('codex',['exec','--ephemeral','--skip-git-repo-check','--sandbox','read-only',
+    await runReadOnly([
       '--output-schema',schema,'--output-last-message',output,prompt],{cwd,env,timeout:900000,maxBuffer:16*1024*1024})
     const d = JSON.parse(await readFile(output,'utf8'))
     return recordDecision(root,id,'independent','Codex independent review',d.status,d.rationale)

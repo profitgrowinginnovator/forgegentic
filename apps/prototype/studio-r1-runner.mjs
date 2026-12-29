@@ -16,6 +16,15 @@ export REGENTIC_HOME=/tmp/probe-home
 . forgegentic.verify/common.sh
 printf %s "$1"|base64 -d >/tmp/probes.mjs
 node /tmp/probes.mjs "$2" >/tmp/report
+if [ -f /opt/runtime.json ] && [ -f /opt/cache.sha256 ]; then
+  HOME=/tmp/fastgentic-home fastgentic doctor --json >/tmp/runtime-report
+  sha256sum --quiet -c /opt/cache.sha256
+  jq -ce --arg version "$(HOME=/tmp/fastgentic-home fastgentic --version)" --slurpfile pins /opt/runtime.json '.tools as $t |
+    ["fastgentic-host","fastgentic-compiler","sqlite.wasm","local.wasm"] as $keys |
+    select(all($keys[]; ($t[.]|type)=="string" and $t[.]==$pins[0][.])) |
+    {scope:"offline verification",version:$version,tools:($t|with_entries(select(.key as $k|$keys|index($k))))}' /tmp/runtime-report |
+    sed 's/^/RUNTIME /'
+fi
 sha256sum /work/target/debug/regentic | cut -c1-64
 cat /tmp/report
 for phase in code functional security performance; do
@@ -62,7 +71,9 @@ export function parseRun(stdout,spec) {
       throw Error('Regression log mismatch')
     return {phase,status,sha256,bytes:Number(size),log}
   })
-  return {binary,cases,regression}
+  const receipt=lines.at(-7)
+  const runtime=receipt?.startsWith('RUNTIME ')?JSON.parse(receipt.slice(8)):undefined
+  return {binary,cases,regression,runtime}
 }
 
 export async function collectR1(dir,checkout,image) {

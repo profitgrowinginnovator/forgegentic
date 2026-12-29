@@ -131,7 +131,8 @@ try {
         runs.push(result.findings.map(f=>f.result))
       }
       for(const row of runs) assert.deepEqual(row,runs[0])
-      trace.push([amount,expected,runs])
+      trace.push({input:data,expected,ids,limit:bound,command:'invoice apply '+runFile,action:'run',
+        studio:[runs[0],runs[2]],cli:[runs[1],runs[3]]})
       const findings=runs[0].map(result=>({result}))
       assert.equal(findings[0].result,expected)
       assert.equal(findings[1].result,'INSUFFICIENT_EVIDENCE')

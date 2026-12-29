@@ -1,3 +1,4 @@
+import {runReadOnly} from './studio-independent.mjs'
 // Only receipts from the verified merge enter this read-only worker. It cannot
 // supply an executable, a path to read, a decision or a different candidate.
 import { execFile } from 'node:child_process'
@@ -24,7 +25,7 @@ async function assess(cwd) {
     'Use status PASS on each supported case, BLOCKED otherwise. Cite actual outputs by inventory key. Unknown cost and times are null.'
   ].join(' ')
   const env={PATH:process.env.PATH,HOME:process.env.HOME}
-  await run('codex',['exec','--ephemeral','--skip-git-repo-check','--sandbox','read-only',
+  await runReadOnly([
     '--output-last-message',output,prompt],{cwd,env,timeout:900000,maxBuffer:16*1024*1024})
   return JSON.parse(await readFile(output,'utf8'))
 }
@@ -86,7 +87,16 @@ export async function recoverEvidence({root,dir,source,request,observed,previous
         revision:q.revision,compatibility:q.compatibility
       })))
     }
-    if(observed) await attach('diagnostics.json',Buffer.from(JSON.stringify(observed)))
+    if(observed) {
+      await attach('diagnostics.json',Buffer.from(JSON.stringify(observed)))
+      const probe=await readFile(new URL('./studio-r1-probes.mjs',import.meta.url))
+      if(sha(probe)===observed.probe) await attach('offline-probe.txt',probe)
+      await attach('offline-run.json',Buffer.from(JSON.stringify({
+        revision:request.revision,archive:observed.archive,image:observed.image,binary:observed.binary,
+        started:observed.started,finished:observed.finished,runtime:observed.runtime,
+        traces:observed.cases.filter(c=>c.trace),logs:observed.regression.map(({phase,status,sha256})=>({phase,status,sha256}))
+      })))
+    }
     for(const row of observed?.regression??[]) if(row.log) {
       const b=Buffer.from(row.log,'base64')
       if(sha(b)!==row.sha256 || b.length!==row.bytes) throw Error('Regression log mismatch')
