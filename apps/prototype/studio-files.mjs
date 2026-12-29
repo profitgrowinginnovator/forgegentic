@@ -1,10 +1,10 @@
 import { isSupportingDocument, unpack, limit as limitValue } from './studio-archive.mjs'
 import { constants } from 'node:fs'
-import { open, mkdir, writeFile, readFile, rm, stat } from 'node:fs/promises'
+import { open, mkdir, writeFile, readFile, rm, stat, lstat, link, unlink } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 
-function directory(root, idea, product) {
+export function directory(root, idea, product) {
   const key = createHash('sha256').update(JSON.stringify([product.repository, product.id, idea.id])).digest('hex')
   return join(root, 'idea-files', key)
 }
@@ -137,6 +137,71 @@ export async function verifyStudioFiles(root, idea, product) {
   if (idea.sources?.length) await manifestFor(directory(root, idea, product), idea, false, true)
 }
 
+// Registered only by managed GitHub workspaces. Never accept remote URLs or
+// filesystem paths from a submission. Retry missing files, not changed files.
+const recoveries = new Map()
+export function registerRecovery(dir, recover) {
+  recoveries.set(dir,recover)
+}
+
+async function privateDirectory(path) {
+  try { await mkdir(path,{mode:0o700}) }
+  catch(error) { if(error.code!=='EEXIST') throw error }
+  if(!(await lstat(path)).isDirectory()) throw Error('Unsafe attachment directory')
+}
+
+async function restoreSlot(folder,slot,item,bytes) {
+  const path=join(folder,String(slot))
+  const temp=join(folder,'.restore-'+randomUUID())
+  await writeFile(temp,bytes,{flag:'wx',mode:0o600})
+  try { await link(temp,path) }
+  catch(error) {
+    if(error.code!=='EEXIST') throw error
+    await readApproved(path,item)
+  } finally { await unlink(temp) }
+}
+
+export async function syncSource(root,idea,product,source,remote) {
+  const dir=directory(root,idea,product)
+  const {submission,index,size,sha256,name}=source
+  if(source.ideaId!==idea.id || !/^[a-f0-9-]{36}$/.test(submission) ||
+     typeof submission!=='string' || typeof sha256!=='string' || !Number.isSafeInteger(index) || index<0 || !Number.isSafeInteger(size) || size<0 ||
+     size>50000000 || typeof name!=='string' || !/^[a-f0-9]{64}$/.test(sha256))
+    throw Error('Invalid attachment identity or size')
+  const folder=join(dir,submission)
+  for(const path of [join(root,'idea-files'),dir,folder]) await privateDirectory(path)
+  const slot=String(index)
+  const key=sha256
+  let bytes=await readApproved(join(folder,slot),source).catch(error=>{
+    if(error.code!=='ENOENT') throw error
+  })
+  const missing=!bytes
+  if(missing) bytes=await remote.get(key,size)
+  if(!bytes) throw Error('Attachment unavailable. Open this workspace on the original device to sync its files.')
+  if(bytes.length!==size || identity(bytes).sha256!==sha256) throw Error('Attachment digest mismatch')
+  const archive=/\.zip$/i.test(name)
+  if(archive && size>limitValue('ZIP_BYTES',50000000)) throw Error('ZIP upload limit exceeded')
+  const docs=archive ? unpack(bytes,{restoreApproved:Boolean(source.approvedAt)}) : []
+  const expected=source.documents??[]
+  if(!Array.isArray(expected) || docs.length!==expected.length) throw Error('Archive inventory changed')
+  for(const [i,doc] of docs.entries()){
+    const item=expected[i]
+    if(item.slot!==slot+'-'+i || item.name!==doc.name || item.size!==doc.data.length ||
+      item.sha256!==identity(doc.data).sha256) throw Error('Archive document digest mismatch')
+  }
+  // Rebuild from the original upload; never copy another device's manifest.
+  for(const [i,doc] of docs.entries()){
+    const item=expected[i]
+    try { await readApproved(join(folder,item.slot),item) }
+    catch(error) {
+      if(error.code!=='ENOENT') throw error
+      await restoreSlot(folder,item.slot,item,doc.data)
+    }
+  }
+  if(missing) await restoreSlot(folder,slot,source,bytes)
+  else await remote.put(key,bytes)
+}
+
 async function manifestFor(dir, idea, forceManifest, verifyOnly = false) {
   const inputs = []
   let large = false
@@ -148,7 +213,15 @@ async function manifestFor(dir, idea, forceManifest, verifyOnly = false) {
       const path = join(folder,String(slot))
       try {
         return {path,bytes:await readApproved(path,item)}
-      } catch (error) { throw Error(item.name + ': ' + error.message) }
+      } catch (error) {
+        if(error.code!=='ENOENT') throw Error(item.name + ': ' + error.message)
+        const recover=recoveries.get(dir)
+        if(!recover) throw Error(item.name+': missing local attachment. Restore the original submission on this device.')
+        try {
+          await recover(source)
+          return {path,bytes:await readApproved(path,item)}
+        } catch(cause) { throw Error(item.name+': '+cause.message) }
+      }
     }
     const {path,bytes} = await checked(source,source.index)
     const documents = []

@@ -12,7 +12,7 @@ export function isSupportingDocument(name) {
   return /\.(md|markdown|txt|json|ya?ml|csv|xml|pdf|docx|xlsx|html?|css|js|png|jpe?g)$/i.test(name)
 }
 
-export function unpack(bytes) {
+export function unpack(bytes, { restoreApproved = false } = {}) {
   const u16 = offset => bytes.readUInt16LE(offset)
   const u32 = offset => bytes.readUInt32LE(offset)
   const end = bytes.length - 22
@@ -60,21 +60,25 @@ export function unpack(bytes) {
     pos += 46+raw.length+u16(pos+30)+u16(pos+32)
   }
   if (pos !== end || !docs.length) throw Error('Empty or corrupt ZIP')
-  verifyAttachmentManifest(docs)
+  verifyAttachmentManifest(docs, restoreApproved)
   return docs
 }
 
 // The manifest checks internal consistency only. Owner approval still binds
 // the entire ZIP. The optional evidence helper stays in a private numeric slot.
-function verifyAttachmentManifest(docs) {
+function verifyAttachmentManifest(docs, restoreApproved) {
   const manifest = docs.find(doc => doc.name.toLowerCase() === 'attachment-manifest.json')
   if (!manifest) {
     if (docs.some(doc => doc.name === 'validate_evidence.py'))
       throw Error('validate_evidence.py: unsupported without attachment manifest')
     return
   }
-  const { version, files } = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(manifest.data)) ?? {}
-  if (version !== '1.0' || !Array.isArray(files) || !files.length || files.length !== docs.length - 1)
+  const { version, files: entries, sources } = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(manifest.data)) ?? {}
+  // Older approved manifests called the same digest records "sources".
+  // Keep the normal import policy and all per-entry checks intact.
+  const legacy = restoreApproved && version === undefined && entries === undefined && Array.isArray(sources)
+  const files = legacy ? sources : entries
+  if ((!legacy && version !== '1.0') || !Array.isArray(files) || !files.length || files.length !== docs.length - 1)
     throw Error('Invalid attachment manifest version or file count')
   const remaining = new Map(docs.filter(doc => doc !== manifest).map(doc => [doc.name, doc.data]))
   for (const entry of files) {

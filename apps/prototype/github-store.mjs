@@ -51,14 +51,14 @@ export function githubWorkspaceIdentity(repository) {
   return `https://github.com/${repository.toLowerCase()}`
 }
 
-async function request(path, token, { method = 'GET', body, accept = 'application/vnd.github+json' } = {}) {
+async function request(path, token, { method = 'GET', body, accept = 'application/vnd.github+json', timeout = 12000 } = {}) {
   return fetch(`https://api.github.com${path}`, {
     method,
     headers: { Authorization: `Bearer ${token}`, Accept: accept, 'Content-Type': 'application/json',
       'X-GitHub-Api-Version': '2022-11-28' },
     body: body === undefined ? undefined : JSON.stringify(body),
     redirect: 'error',
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout(timeout),
   }).catch(() => { throw new Error('Studio could not reach GitHub.') })
 }
 
@@ -112,7 +112,7 @@ function stateFromDocument(document) {
   return document.state
 }
 
-export async function githubStudioStore({ repository, branch = 'forgegentic-state', credentials, allowPublic = false }) {
+export async function githubStudioStore({ repository, branch = 'forgegentic-state', credentials, allowPublic = false, attachmentRoot }) {
   githubWorkspaceIdentity(repository)
   if (!branchName.test(branch) || /\.\.|\/\/|\/$|\.lock$|\/\./.test(branch) || branch.startsWith('refs/')) {
     throw new Error('Set a valid GitHub Studio state branch name.')
@@ -121,6 +121,7 @@ export async function githubStudioStore({ repository, branch = 'forgegentic-stat
   const token = credentials ? githubAppAuth(credentials, name) : localToken
   const refName = `refs/heads/${branch}`
   let retryGraphAt = 0
+  let attachmentWrites = 0
   async function graphql(query, variables) {
     if (Date.now() < retryGraphAt) return { limited: true }
     const response = await request('/graphql', await token(), { method: 'POST', body: { query, variables } })
@@ -196,14 +197,24 @@ export async function githubStudioStore({ repository, branch = 'forgegentic-stat
     throw new Error('GitHub rejected the Studio history commit. Check repository permissions and branch rules.')
   }
   await head()
-  return {
+  const store = {
     async read() { return (await snapshot()).state },
     async change(mutation) {
       for (let attempt = 0; attempt < 5; attempt++) {
         if (Date.now() < retryGraphAt) throw Error("GitHub is rate limiting history updates. Retry after " + new Date(retryGraphAt).toISOString() + ".")
-        const current = await snapshot()
+        const generation = attachmentWrites
+        let current = await snapshot()
         const { state } = current
+        const before = attachmentRoot && JSON.stringify(state)
         const result = await mutation(state)
+        // Creating a content-addressed object also advances the state branch.
+        // Rebase only if the actual history is unchanged. A concurrent history
+        // edit still requires the normal mutation retry at the new head.
+        if (generation !== attachmentWrites) {
+          const next = await snapshot()
+          if (current.exists !== next.exists || before !== JSON.stringify(next.state)) continue
+          current = next
+        }
         if (await save(current, state)) return result
       }
       throw new Error('GitHub Studio history changed repeatedly. Retry this action.')
@@ -214,4 +225,52 @@ export async function githubStudioStore({ repository, branch = 'forgegentic-stat
       if (current.exists || !await save(current, state)) throw new Error('Import requires a state branch without studio.json.')
     },
   }
+  if (!attachmentRoot) return store
+  const { attachmentStore } = await import('./studio-attachment-sync.mjs')
+  // Reuse the verified history destination and its visibility. No attachment
+  // metadata can select an owner, branch, filename or alternate service.
+  let writes = Promise.resolve()
+  async function connect() {
+    const auth = await token()
+    let { revision } = await head()
+    const path = digest => {
+      if (!/^[a-f0-9]{64}$/.test(digest)) throw Error('Invalid attachment digest.')
+      return '/repos/' + owner + '/' + name + '/contents/idea-files/v1/' + digest
+    }
+    async function get(digest, size) {
+      const response = await request(path(digest) + '?ref=' + revision, auth, {
+        accept:'application/vnd.github.raw+json', timeout:120000,
+      })
+      if (response.status === 404) return
+      if (!response.ok) throw Error('Cannot read GitHub attachment (HTTP ' + response.status + ').')
+      const chunks = []
+      let total = 0
+      for await (const chunk of response.body) {
+        total += chunk.length
+        if (total > size) throw Error('GitHub attachment exceeds approved size.')
+        chunks.push(chunk)
+      }
+      return Buffer.concat(chunks)
+    }
+    async function create(digest, bytes) {
+      const existing = await get(digest, bytes.length)
+      if (existing?.equals(bytes)) return
+      if (existing) throw Error('Existing GitHub attachment digest mismatch.')
+      // No sha means create only. A concurrent writer may have won the race.
+      const response = await request(path(digest), auth, { method:'PUT', timeout:120000,
+        body:{ branch, message:'Store Forgegentic idea attachment', content:bytes.toString('base64') },
+      })
+      if (!response.ok && ![409,422].includes(response.status))
+        throw Error('Cannot save GitHub attachment (HTTP ' + response.status + ').')
+      attachmentWrites++
+      revision = (await head()).revision
+      if (!(await get(digest,bytes.length))?.equals(bytes)) throw Error('Uploaded attachment could not be verified.')
+    }
+    return { get, put(digest,bytes) {
+      const result = writes.then(() => create(digest,bytes))
+      writes = result.catch(() => {})
+      return result
+    } }
+  }
+  return attachmentStore(store, attachmentRoot, githubWorkspaceIdentity(repository), connect)
 }

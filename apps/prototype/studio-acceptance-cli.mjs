@@ -7,6 +7,11 @@ import { createInterface } from 'node:readline/promises'
 import { bindContract, freeze, importFG, inventory, subject, recordDecision, qualify, runtimeLock, packageSDK, acceptanceStatus } from './studio-acceptance.mjs'
 
 async function main([root,version,action,arg,pin,extra]) {
+  if (action === 'sync-files') {
+    if(!arg || pin) throw Error('Supply one workspace as OWNER/REPO')
+    const {syncWorkspace} = await import('./studio-attachment-sync.mjs')
+    return syncWorkspace(root,arg)
+  }
   if (action === 'bind-contract') {
     if(!arg || !pin || !extra) throw Error('Use bind-contract MERGE_ID FILE APPROVED_SHA256')
     return bindContract(root,arg,pin,extra)
@@ -49,7 +54,7 @@ async function main([root,version,action,arg,pin,extra]) {
     const lock = await runtimeLock()
     return qualify(root,arg,version,lock)
   }
-  throw Error('Use acceptance status, list, bind-contract MERGE_ID FILE APPROVED_SHA256, collect-r1 MERGE_ID ABSOLUTE_CHECKOUT IMAGE_DIGEST, prepare-sdk COMPONENTS HOST NEW_OUTPUT, package-sdk INPUT OUTPUT, review DIR, inspect SUBJECT, owner SUBJECT or qualify-sdk DIR')
+  throw Error('Use acceptance status, list, sync-files OWNER/REPO, bind-contract MERGE_ID FILE APPROVED_SHA256, collect-r1 MERGE_ID ABSOLUTE_CHECKOUT IMAGE_DIGEST, prepare-sdk COMPONENTS HOST NEW_OUTPUT, package-sdk INPUT OUTPUT, review DIR, inspect SUBJECT, owner SUBJECT or qualify-sdk DIR')
 }
 
 try { console.log(JSON.stringify(await main(process.argv.slice(2)),null,2)) }

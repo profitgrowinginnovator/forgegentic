@@ -1,5 +1,9 @@
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
 import { afterEach, expect, test, vi } from 'vitest'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { saveFiles, discoveryFiles } from './studio-files.mjs'
 import { githubStudioStore } from './github-store.mjs'
 
 const repository = 'example/history'
@@ -12,6 +16,7 @@ function github(visibility = 'PRIVATE') {
   let revision = '1'.repeat(40)
   let document
   let race = false
+  const blobs = new Map()
   const json = (body, status = 200) => Response.json(body, { status })
   vi.stubGlobal('fetch', async (url, options) => {
     expect(new URL(url).origin).toBe('https://api.github.com')
@@ -36,10 +41,25 @@ function github(visibility = 'PRIVATE') {
       revision = '3'.repeat(40)
       return json({ data: { createCommitOnBranch: { commit: { oid: revision } } } })
     }
+    if (url.includes('/contents/idea-files/v1/')) {
+      const path = new URL(url).pathname
+      expect(path).toMatch(/^\/repos\/example\/history\/contents\/idea-files\/v1\/[0-9a-f]{64}$/)
+      if (options.method === 'PUT') {
+        const input = JSON.parse(options.body)
+        expect(input.branch).toBe('forgegentic-state')
+        expect(input.sha).toBeUndefined()
+        expect(blobs.has(path)).toBe(false)
+        blobs.set(path, Buffer.from(input.content, 'base64'))
+        revision = '4'.repeat(40)
+        return json({},201)
+      }
+      expect(new URL(url).searchParams.get('ref')).toBe(revision)
+      return blobs.has(path) ? new Response(blobs.get(path)) : new Response(null,{status:404})
+    }
     expect(url).toContain(`/contents/studio.json?ref=${revision}`)
     return document ? new Response(JSON.stringify(document)) : new Response(null, { status: 404 })
   })
-  return { stored: () => document, raceNextWrite() { race = true } }
+  return { blobs, stored: () => document, raceNextWrite() { race = true } }
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -110,4 +130,34 @@ test('oversized writes leave the previous history intact', async () => {
   await expect(store.change(draft => draft.ideas.push({ title: 'x'.repeat(16 * 1024 * 1024) }))).rejects.toThrow(/16 MiB/)
   await expect(store.change(draft => draft.ideas.push({ title: randomBytes(1024 * 1024).toString('base64') }))).rejects.toThrow(/Compressed/)
   expect(await store.read()).toEqual(initial)
+})
+
+test.each(['PUBLIC','PRIVATE'])('uploads and restores on the same %s repository history branch',async visibility=>{
+  const {blobs}=github(visibility)
+  const base=await mkdtemp(join(tmpdir(),'history-attachments-'))
+  try {
+    const product={id:'p',repository:'https://github.com/example/history'}
+    const idea={id:'i'}
+    const open=attachmentRoot=>githubStudioStore({repository,credentials,attachmentRoot,allowPublic:visibility==='PUBLIC'})
+    const sender=await open(base)
+    await saveFiles(base,idea,product,[{name:'source.txt',data:Buffer.from('approved').toString('base64')}])
+    const mutation=vi.fn(s=>{s.products.push(product);s.ideas.push({...idea,productId:'p'})})
+    await sender.change(mutation)
+    expect(mutation).toHaveBeenCalledTimes(1)
+    expect(blobs.size).toBe(1)
+    const other=join(base,'ubuntu')
+    const {mkdir}=await import('node:fs/promises')
+    await mkdir(other)
+    const receiver=await open(other)
+    const saved=await receiver.read()
+    await receiver.settled()
+    const [file]=await discoveryFiles(other,saved.ideas[0],product)
+    expect(await readFile(file.path,'utf8')).toBe('approved')
+    expect(blobs.size).toBe(1)
+    const [path]=blobs.keys()
+    blobs.set(path,Buffer.from('tampered'))
+    await rm(file.path)
+    await expect(discoveryFiles(other,saved.ideas[0],product)).rejects.toThrow(/digest mismatch/)
+    await expect(readFile(file.path)).rejects.toMatchObject({code:'ENOENT'})
+  } finally {await rm(base,{recursive:true,force:true})}
 })

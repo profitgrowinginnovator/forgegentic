@@ -314,3 +314,52 @@ test('manifest binds every document, including inert evidence helper bytes', () 
       .map(change => [{ ...files[0], ...change }, files[1]])])
     expect(() => unpack(bundle(invalid))).toThrow(/manifest/)
 })
+
+test('repository backfill restores the approved ZIP and regenerates manifests on another device', async () => {
+  const { attachmentStore } = await import('./studio-attachment-sync.mjs')
+  const { verifyStudioFiles, sourcePin } = await import('./studio-files.mjs')
+  const mac = await mkdtemp(join(tmpdir(),'first-device-'))
+  const linux = await mkdtemp(join(tmpdir(),'second-device-'))
+  try {
+    const product = {id:'p',repository:'https://github.com/example/project'}
+    const idea = {id:'example',productId:product.id}
+    const zip = archiveFixture([['brief.md','project'],['notes.md','information']],true)
+    await saveFiles(mac,idea,product,[{name:'work.zip',data:zip.toString('base64')}])
+    approveFiles(idea,idea.pendingFiles[0].submission)
+    const original = await discoveryFiles(mac,idea,product,true)
+    const files = new Map()
+    const remote = { put:async(k,b)=>files.set(k,b), get:async k=>files.get(k) }
+    const history = { read:async()=>JSON.parse(JSON.stringify({products:[product],ideas:[idea]})) }
+    const open = root=>attachmentStore(history,root,product.repository,async()=>remote)
+    const first = open(mac)
+    await first.read()
+    await first.settled()
+    expect([...files.values()]).toEqual([zip])
+    const second = open(linux)
+    const received = (await second.read()).ideas[0]
+    await verifyStudioFiles(linux,received,product)
+    await second.settled()
+    const local = await discoveryFiles(linux,received,product,true)
+    expect(sourcePin(received)).toBe(sourcePin(idea))
+    expect(local.sha256).not.toBe(original.sha256)
+    const [source] = JSON.parse(await readFile(local.manifest))
+    expect(source.path.startsWith(linux)).toBe(true)
+    expect(await readFile(source.path)).toEqual(zip)
+    await rm(source.documents[0].path)
+    await verifyStudioFiles(linux,received,product)
+    expect(await readFile(source.documents[0].path,'utf8')).toEqual('project')
+    expect(await readFile(source.documents[1].path,'utf8')).toEqual('information')
+  } finally {
+    await Promise.all([mac,linux].map(path=>rm(path,{recursive:true,force:true})))
+  }
+})
+
+test('legacy sources manifests require an approved restoration and exact digests',()=>{
+  const bytes=Buffer.from('old')
+  const entry={path:'file.txt',bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}
+  const archive=()=>archiveFixture([['file.txt',bytes],['attachment-manifest.json',JSON.stringify({sources:[entry]})]])
+  expect(()=>unpack(archive())).toThrow(/version/)
+  expect(unpack(archive(),{restoreApproved:true})).toHaveLength(2)
+  entry.sha256='0'.repeat(64)
+  expect(()=>unpack(archive(),{restoreApproved:true})).toThrow(/mismatch/)
+})

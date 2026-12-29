@@ -19,6 +19,7 @@ export function managedWorkspaces({ root, engine, local }) {
       pending = githubStudioStore({
         repository: binding.repository.slice('https://github.com/'.length),
         allowPublic: true, // The operator selected history on the source repository.
+        attachmentRoot: root,
       }).catch(error => {
         preparedStores.delete(binding.repository)
         throw error

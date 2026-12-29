@@ -103,7 +103,7 @@ export default defineConfig(async () => {
       workspaceRepositories = [githubWorkspaceIdentity(process.env.FORGEGENTIC_WORKSPACE_GITHUB)]
       checkout = repositories[0]
       store = await githubStudioStore({
-        repository: historyRepository,
+        repository: historyRepository, attachmentRoot: githubWorkspaceIdentity(historyRepository) === workspaceRepositories[0] ? stateRoot : undefined,
         branch: process.env.FORGEGENTIC_GITHUB_STATE_BRANCH,
         allowPublic: process.env.FORGEGENTIC_GITHUB_STATE_ALLOW_PUBLIC === '1',
       })

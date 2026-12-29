@@ -98,3 +98,17 @@ For Forgegentic, the [repository release profile](../../.forgegentic/release.jso
 ### GitHub history size
 
 Studio saves compact JSON on the dedicated state branch. Once a save exceeds 1 MiB of compact JSON, Studio writes a version 2 document with a gzip-compressed, base64-encoded payload. Upgrade all Studio clients sharing the branch before crossing this threshold. Clients through 1.0.15 cannot read version 2. The stored document must fit 1 MiB and the expanded history must fit 16 MiB. An oversized save leaves the previous commit intact.
+
+### Cross-device attachments (Studio 1.0.17)
+
+Install Studio 1.0.17 or newer on both machines and open the same GitHub-backed workspace. Studio stores the original idea files under `idea-files/v1/<sha256>` on the repository's dedicated `forgegentic-state` branch. **Public repositories have public attachments.** Private repositories restrict attachment access to their readers. This applies to existing submissions as well as new ones, including pending uploads and prior versions. Deleting a working copy does not erase Git history. Use local history for material that should stay on one device.
+
+Open the workspace first on a device with the original files. Studio automatically backfills verified attachments and downloads missing files in the background. To explicitly reconcile the workspace or retry an interrupted transfer, use this command on either machine with the actual repository name.
+
+```sh
+forgegentic acceptance sync-files OWNER/REPO
+```
+
+The command reports how many attachment records were verified. Identical uploads share one stored object. Studio checks SHA-256 and byte counts, expands ZIPs under the original validation limits and builds new manifests with local paths. It refuses conflicting file contents. Each original upload can be up to 50,000,000 bytes. Files that are absent from every device and GitHub require the original bytes. Legacy files with names only must be resubmitted with checksums.
+
+Sync covers GitHub-backed desktop Studio workspaces. It does not transfer credentials, checkouts, running processes or the local acceptance receipt store.
