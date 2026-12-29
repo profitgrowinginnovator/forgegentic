@@ -94,3 +94,7 @@ Add `.forgegentic/release.json` to the GitHub default branch to tell development
 Set `policy` to `ask` to expose the approval step for a tag or dispatch. Set it to `observe` when an existing service triggers releases. Set `versioning.strategy` to `patch` to let Studio prepare and publish a version bump from the same Deploy stage. The optional `versioning.companions` list names additional version metadata such as a local Cargo.lock package entry. Approval covers the prepared release PR and the corresponding version tag after GitHub permits its merge. Use `guide` to link a tracked Markdown deployment runbook. Keep workflow definitions and permissions in GitHub. Studio does not approve environments or supply deployment credentials through the profile.
 
 For Forgegentic, the [repository release profile](../../.forgegentic/release.json) uses the Cargo version and checks both GitHub Releases and crates.io. Successful CI on the default branch verifies installation. Release publication runs on a version tag.
+
+### GitHub history size
+
+Studio saves compact JSON on the dedicated state branch. Once a save exceeds 1 MiB of compact JSON, Studio writes a version 2 document with a gzip-compressed, base64-encoded payload. Upgrade all Studio clients sharing the branch before crossing this threshold. Clients through 1.0.15 cannot read version 2. The stored document must fit 1 MiB and the expanded history must fit 16 MiB. An oversized save leaves the previous commit intact.

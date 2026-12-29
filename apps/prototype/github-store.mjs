@@ -1,11 +1,48 @@
 import { execFile } from 'node:child_process'
 import { createPrivateKey, sign } from 'node:crypto'
+import { gzip, gunzip } from 'node:zlib'
 import { promisify } from 'node:util'
 
 const exec = promisify(execFile)
 const repositoryName = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+$/
 const branchName = /^[A-Za-z0-9_-][A-Za-z0-9_./-]*$/
-const maxSize = 1024 * 1024
+const maxStored = 1024 * 1024
+const maxDecoded = 16 * maxStored
+const compress = promisify(gzip)
+const expand = promisify(gunzip)
+
+// Keep v1 readable by older Studio clients until compact JSON no longer fits.
+// The entire history remains one compare-and-swap commit, including after compression.
+async function encodeHistory(state) {
+  const raw = Buffer.from(JSON.stringify({ version: 1, state }) + '\n')
+  if (raw.length <= maxStored) return raw
+  if (raw.length > maxDecoded) throw Error('GitHub Studio history exceeds 16 MiB uncompressed. No changes saved.')
+  const data = (await compress(raw)).toString('base64')
+  const stored = Buffer.from(JSON.stringify({ version: 2, encoding: 'gzip+base64', data }) + '\n')
+  if (stored.length > maxStored) throw Error('Compressed GitHub Studio history exceeds 1 MiB. No changes saved. Use PostgreSQL for larger history.')
+  return stored
+}
+
+async function decodeHistory(response) {
+  const chunks = []
+  let size = 0
+  for await (const chunk of response.body) {
+    size += chunk.length
+    if (size > maxStored) throw Error('GitHub Studio history exceeds the stored document limit.')
+    chunks.push(chunk)
+  }
+  const document = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  if (document?.version !== 2) return stateFromDocument(document)
+  try {
+    if (document.encoding !== 'gzip+base64' || typeof document.data !== 'string') throw Error()
+    const compressed = Buffer.from(document.data, 'base64')
+    if (compressed.toString('base64') !== document.data) throw Error()
+    const bytes = await expand(compressed, { maxOutputLength: maxDecoded })
+    return stateFromDocument(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)))
+  } catch {
+    throw Error('Invalid or oversized compressed GitHub Studio history. No changes saved.')
+  }
+}
 
 export function githubWorkspaceIdentity(repository) {
   if (!repositoryName.test(repository ?? '') || /\/\.{1,2}$/.test(repository)) {
@@ -141,20 +178,17 @@ export async function githubStudioStore({ repository, branch = 'forgegentic-stat
     })
     if (response.status === 404) return { revision, branchId, exists: false, state: { products: [], ideas: [] } }
     if (!response.ok) throw new Error(`GitHub Studio could not read history (HTTP ${response.status}).`)
-    const data = await response.text()
-    if (Buffer.byteLength(data) > maxSize) throw new Error('GitHub Studio history exceeds 1 MiB.')
-    return { revision, branchId, exists: true, state: stateFromDocument(JSON.parse(data)) }
+    return { revision, branchId, exists: true, state: await decodeHistory(response) }
   }
   async function save({ revision, branchId }, state) {
-    const json = JSON.stringify({ version: 1, state }, null, 2) + '\n'
-    if (Buffer.byteLength(json) > maxSize) throw new Error('GitHub Studio history exceeds 1 MiB. Use PostgreSQL for larger history.')
+    const encoded = await encodeHistory(state)
     const result = await graphql(`mutation ($input: CreateCommitOnBranchInput!) {
       createCommitOnBranch(input: $input) { commit { oid } }
     }`, { input: {
       branch: { id: branchId },
       expectedHeadOid: revision,
       message: { headline: 'Update Forgegentic Studio history' },
-      fileChanges: { additions: [{ path: 'studio.json', contents: Buffer.from(json).toString('base64') }] },
+      fileChanges: { additions: [{ path: 'studio.json', contents: encoded.toString('base64') }] },
     } })
     if (result.limited) throw Error('GitHub is rate limiting history updates. Retry after ' + new Date(retryGraphAt).toISOString() + '.')
     if (result.data?.createCommitOnBranch?.commit?.oid) return true

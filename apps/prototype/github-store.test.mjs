@@ -1,4 +1,4 @@
-import { generateKeyPairSync } from 'node:crypto'
+import { generateKeyPairSync, randomBytes } from 'node:crypto'
 import { afterEach, expect, test, vi } from 'vitest'
 import { githubStudioStore } from './github-store.mjs'
 
@@ -39,7 +39,7 @@ function github(visibility = 'PRIVATE') {
     expect(url).toContain(`/contents/studio.json?ref=${revision}`)
     return document ? new Response(JSON.stringify(document)) : new Response(null, { status: 404 })
   })
-  return { raceNextWrite() { race = true } }
+  return { stored: () => document, raceNextWrite() { race = true } }
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -81,4 +81,33 @@ test('rate-limited reads validate repository and ref and never fall back to blin
   expect(mutate).not.toHaveBeenCalled()
   ref = 'refs/heads/main'
   await expect(store.read()).rejects.toThrow('Invalid GitHub state reference')
+})
+
+test('compact JSON retains compatibility until the history needs compression', async () => {
+  const remote = github()
+  const store = await githubStudioStore({ repository, credentials })
+  const idea = { title: '新しい idea', body: 'é'.repeat(20000) }
+  const state = { products: [{ id: 'p' }], ideas: Array(16).fill(idea) }
+  await store.import(state)
+  expect(remote.stored().version).toBe(1)
+  await store.change(draft => draft.ideas.push(...Array(15).fill(idea)))
+  expect(remote.stored()).toMatchObject({ version: 2, encoding: 'gzip+base64' })
+  const reopened = await githubStudioStore({ repository, credentials })
+  expect(await reopened.read()).toEqual({ ...state, ideas: Array(31).fill(idea) })
+  await reopened.change(draft => draft.ideas.push({ title: 'Next' }))
+  expect((await store.read()).ideas.at(-1)).toEqual({ title: 'Next' })
+  remote.stored().data = 'corrupt'
+  const mutate = vi.fn()
+  await expect(store.change(mutate)).rejects.toThrow(/compressed GitHub Studio history/)
+  expect(mutate).not.toHaveBeenCalled()
+})
+
+test('oversized writes leave the previous history intact', async () => {
+  github()
+  const store = await githubStudioStore({ repository, credentials })
+  const initial = { products: [], ideas: [{ title: 'Retain me' }] }
+  await store.import(initial)
+  await expect(store.change(draft => draft.ideas.push({ title: 'x'.repeat(16 * 1024 * 1024) }))).rejects.toThrow(/16 MiB/)
+  await expect(store.change(draft => draft.ideas.push({ title: randomBytes(1024 * 1024).toString('base64') }))).rejects.toThrow(/Compressed/)
+  expect(await store.read()).toEqual(initial)
 })
