@@ -292,6 +292,10 @@ test('R1 case probes remain diagnostic and reject missing cases and wrong regres
   const lines=['code','functional','security','performance'].map(s=>s+' PASS '+sha(s)+' 5')
   const run=()=>parseRun([sha('binary'),JSON.stringify(rows),...lines].join('\n'),spec)
   expect(run().cases.map(x=>x.status)).toEqual(['BLOCKED','BLOCKED','BLOCKED','FAIL','BLOCKED','BLOCKED','BLOCKED'])
+  lines[0]='code PASS '+sha('code')+' 4 '+Buffer.from('code').toString('base64')
+  expect(run().regression[0].log).toBe('Y29kZQ==')
+  lines[0]=lines[0].replace('Y29kZQ==','YmFk')
+  expect(run).toThrow(/log mismatch/)
   lines.reverse()
   expect(run).toThrow(/regression/)
   lines.reverse()
@@ -573,4 +577,75 @@ test('approved packages resolve one target regardless of order and capture only 
   await expect(select([await entry('a','b'),await entry('b','a'),top])).rejects.toThrow(/one target/)
   await writeFile(first.path,'{}')
   await expect(select([second,first])).rejects.toThrow()
+})
+
+test('recollects blocked evidence on the same verified merge and preserves decisions across restart',async()=>{
+  const {mergeReviews}=await import('./studio-merge-review.mjs')
+  const {recoverEvidence}=await import('./studio-evidence-worker.mjs')
+  const {bindContract}=await import('./studio-acceptance.mjs')
+  const {cp}=await import('node:fs/promises')
+  const root=await temp()
+  const fixture=await submit(await temp(),'Inventory',[{id:'count',mandatory:true,expected:'pass'}])
+  const target={repository:repo,ideaId:'stock',commit:'e'.repeat(40),base:'main',pr:repo+'/pull/7'}
+  const record={...target,status:'passed',acceptance:fixture.spec,
+    checkResults:{code:'passed',functional:'passed',performance:'passed',security:'passed'}}
+  const lookup=async()=>({merged:true,merge_commit_sha:merge,html_url:target.pr,head:{sha:target.commit},base:{ref:'main'}})
+  const spec=await readFile(join(fixture.dir,'acceptance.json'))
+  const setup=mergeReviews(root,{collector:'',lookup})
+  await setup.start(target,record,spec)
+  const path=setup.get(target).message.split('evidence in ')[1]
+  await cp(fixture.dir,path,{recursive:true})
+  await bindContract(root,path.split('/').at(-2),join(path,'contract.md'),sha('terms'))
+  const ids=[]
+  let rounds=0
+  const options={engine:'test',lookup,reviewer:async(root,id)=>{
+    ids.push(id)
+    return recordDecision(root,id,'independent','Reviewer',ids.length===1?'BLOCKED':'APPROVED','Install receipt')
+  },recover:opts=>recoverEvidence({...opts,receipts:async(_,put)=>put('test.log',Buffer.from('actual test fixture')),
+    assessor:async cwd=>{
+      rounds++
+      const prior=JSON.parse(await readFile(join(cwd,'prior.json')))
+      expect(prior.decision.status).toBe('BLOCKED')
+      const e=prior.subject
+      for(const item of [...e.cases,e.operations,e.regression]) item.artifacts=['test.log']
+      return {...e,cases:{count:e.cases[0]}}
+    }})}
+  const flow=mergeReviews(root,options)
+  await flow.start(target,record,spec)
+  expect(flow.get(target)).toMatchObject({independent:'APPROVED',message:'Owner walkthrough required'})
+  expect(new Set(ids).size).toBe(2)
+  await expect(accepted(root,ids[1])).rejects.toThrow()
+  const next=mergeReviews(root,options)
+  await next.start(target,record,spec)
+  expect(next.get(target).id).toBe(ids[1])
+  expect(rounds).toBe(1)
+  expect(JSON.parse(await readFile(join(root,'acceptance','subjects',ids[0],'independent.json'))).status).toBe('BLOCKED')
+  await next.decide(target,{subject:ids[1],status:'APPROVED',rationale:'Test walkthrough'})
+  await accepted(root,ids[1])
+})
+
+test('a missing installation stays blocked, retries explicitly and never fabricates a review',async()=>{
+  const {mergeReviews}=await import('./studio-merge-review.mjs')
+  const {bindContract}=await import('./studio-acceptance.mjs')
+  const root=await temp()
+  const fixture=await submit(await temp(),'Warehouse',[{id:'count',mandatory:true,expected:'pass'}])
+  const target={repository:repo,ideaId:'stock',commit:'e'.repeat(40),base:'main',pr:repo+'/pull/7'}
+  const record={...target,status:'passed',acceptance:fixture.spec,
+    checkResults:{code:'passed',functional:'passed',performance:'passed',security:'passed'}}
+  const lookup=async()=>({merged:true,merge_commit_sha:merge,html_url:target.pr,head:{sha:target.commit},base:{ref:'main'}})
+  const spec=await readFile(join(fixture.dir,'acceptance.json'))
+  const setup=mergeReviews(root,{collector:'',lookup})
+  await setup.start(target,record,spec)
+  const path=setup.get(target).message.split('evidence in ')[1]
+  await bindContract(root,path.split('/').at(-2),join(fixture.dir,'contract.md'),sha('terms'))
+  let attempts=0
+  const options={engine:'test',lookup,recover:async()=>{ attempts++;return {blocked:'Missing native installation'} }}
+  for(const refresh of [false,false,true]){
+    const flow=mergeReviews(root,options)
+    await flow.start(target,record,spec,refresh)
+    expect(flow.get(target).message).toMatch(/Missing native installation/)
+    expect(flow.get(target).repair).toBeUndefined()
+  }
+  expect(attempts).toBe(2)
+  expect(await inventory(root)).toEqual([])
 })

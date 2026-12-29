@@ -53,12 +53,13 @@ async function project(data=evidence) {
     return (await act('run')).invoice
   }}
 }
+let resultsTrace
 const results=[]
 async function probe(id,title,fn){
   const start=Date.now()
   try {
     const observed=await fn()
-    results.push({id,title,observed,ok:true})
+    results.push({id,title,observed,ok:true,...(id===3?{trace:resultsTrace}:{})})
   }catch(error){
     results.push({id,title,ok:false,observed:error.code==='ERR_ASSERTION'?'Assertion failed':String(error.message).split('\n')[0].slice(0,150)})
   }
@@ -116,14 +117,27 @@ try {
     return 'Project and report digests retained after restart'
   })
   await probe(3,'Six fresh boundary and invalid inputs, twice',async()=>{
-    for(let i=0;i<2;i++) for(const [amount,expected] of [[bound-1,'PASS'],[bound,'PASS'],[bound+1,'FAIL'],
+    const runFile='/tmp/invoice-run.json'
+    writeFileSync(runFile,JSON.stringify({action:'run'}))
+    const trace=[]
+    for(const [amount,expected] of [[bound-1,'PASS'],[bound,'PASS'],[bound+1,'FAIL'],
       [null,'INSUFFICIENT_EVIDENCE'],['10','INSUFFICIENT_EVIDENCE'],[0,'PASS']]){
-      const p=await project({...evidence,amount,consentSubject:'other'})
-      const findings=(await p.run()).findings
+      const data={...evidence,amount,consentSubject:'other'}
+      const runs=[]
+      for(let i=0;i<2;i++) for(const mode of ['studio','cli']) {
+        const p=await project(data)
+        await p.review('evidence')
+        const result=mode==='studio'?(await p.act('run')).invoice:p.cli('apply',runFile)
+        runs.push(result.findings.map(f=>f.result))
+      }
+      for(const row of runs) assert.deepEqual(row,runs[0])
+      trace.push([amount,expected,runs])
+      const findings=runs[0].map(result=>({result}))
       assert.equal(findings[0].result,expected)
       assert.equal(findings[1].result,'INSUFFICIENT_EVIDENCE')
     }
-    return '12 fresh assessments matched amount and mismatched consent oracle'
+    resultsTrace=trace
+    return 'Studio and invoice apply each ran twice on six identical fixtures. All 24 matched the oracle.'
   })
   await probe(4,'Manual review and explicit reviewed exclusion',async()=>{
     const p=await project()

@@ -434,7 +434,10 @@ async function mergeSummaries(root) {
     try {
       merge = await json(join(dir,'merge.json'))
       const checklist = await json(join(dir,'checklist.json'))
-      const bundle = join(dir,'bundle')
+      const pointer=await json(join(dir,'current-review.json')).catch(error=>{if(error.code!=='ENOENT')throw error})
+      if(pointer && (!/^recovery-[a-zA-Z0-9]+$/.test(pointer.folder) || !hex.test(pointer.id))) throw Error('Invalid review pointer')
+      const status=await json(join(dir,'evidence-status.json')).catch(error=>{if(error.code!=='ENOENT')throw error})
+      const bundle = join(dir,pointer?.folder??'bundle')
       const files = await readdir(bundle)
       const {observations} = await import('./studio-r1-runner.mjs')
       const report = await observations(dir,merge)
@@ -442,7 +445,7 @@ async function mergeSummaries(root) {
       const results=files.includes('results.json') ? await failedResults(bundle,merge) : undefined
       const failures=results ? [...results.cases.filter(c=>c.probe==='FAIL').map(c=>c.id),
         ...results.regression.filter(c=>c.status==='FAIL').map(c=>c.phase)] : []
-      merges.push({id,verified:merge.verified,failures,observations:report && {id:report.id,probes:report.cases.map(({id,probe,observed})=>({id,probe,observed})),
+      merges.push({id,subject:pointer?.id,blocked:status?.revision===merge.revision?status.blocked:undefined,verified:merge.verified,failures,observations:report && {id:report.id,probes:report.cases.map(({id,probe,observed})=>({id,probe,observed})),
         regressions:report.regression.map(({phase,status})=>({phase,status}))},package:checklist.package,repository:merge.repository,pr:merge.pr,revision:merge.revision,
         acceptance:merge.acceptance_sha256,bundle,
         missing:[...(!files.includes('contract.md')?['contract.md']:[]),
@@ -548,6 +551,9 @@ export async function prerequisites(root,gate,history,version,lock,localOnly=fal
           continue
         }
         if (issues.length) missing.push((report.pr || report.revision)+' failed '+issues.join(', ')+'. Open '+prior+' → Review for the recorded findings and repair')
+        else if(report.blocked) missing.push((report.pr || report.revision)+' evidence blocked. '+report.blocked.slice(0,600))
+        else if(report.subject && rows.some(row=>row.id===report.subject && row.independent==='APPROVED' && row.owner==='PENDING'))
+          missing.push('Independent review passed. Record the owner walkthrough in '+prior+' → Review')
         else if(report.missing.length) missing.push((report.pr || report.revision)+(report.observations?' passed diagnostics.':'')+' Review bundle still needs '+report.missing.join(' and '))
       }
     }
@@ -556,6 +562,7 @@ export async function prerequisites(root,gate,history,version,lock,localOnly=fal
       if (reports.some(r=>r.revision===item.merge && r.acceptance===item.acceptance && failed(r).length)) continue
       for (const row of rows.filter(r=>r.package===prior && r.owner==='APPROVED')) {
         const {id,e,reviews} = await accepted(root,row.id)
+        if (reports.some(r=>r.revision===item.merge && r.acceptance===item.acceptance && r.subject && r.subject!==id)) continue
         if (item.acceptance !== e.acceptance_sha256 ||
             !e.candidate.some(c => c.repository === history.project.repository && c.revision === item.merge)) continue
         receipt.previous = {package:prior,subject:id,revision:item.merge,pr:item.pr,

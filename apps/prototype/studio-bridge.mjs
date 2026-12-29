@@ -47,7 +47,27 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
     if (!product || !idea?.sources || !state.bindings?.some(b=>b.repository===target.repository)) return
     let specification
     const [record] = await candidates.priorRecords(product,{},[idea],bytes=>{ specification=bytes })
-    if (record && !updates?.paused) void reviews.start(target,record,specification,refresh===true)
+    if (!record || updates?.paused) return
+    const running=reviews.start(target,record,specification,refresh===true)
+    if(refresh) return
+    await running
+    const outcome=reviews.get(target)
+    // One repair per original approval. Never rebuild for missing evidence,
+    // a rejected walkthrough, a historical merge or another repair attempt.
+    if (!outcome?.autoRepair || record.repair || refresh || updates?.paused) return
+    const latest=await read({partial:true})
+    const approved=latest.ideas.find(i=>i.id===idea.id && i.productId===product.id)
+    const owner=latest.products.find(p=>p.id===product.id && !p.archivedAt && p.repository===target.repository)
+    const binding=latest.bindings?.find(b=>b.repository===target.repository)
+    if(!owner || !binding || !approved || approved.lifecycle==='stopped' ||
+      approved.prototype?.decision?.status!=='approved' ||
+      candidateFingerprint(owner,approved)!==candidateFingerprint(product,idea) ||
+      await candidates.planned(owner,approved)) return
+    const current=await candidates.handle('candidate-status',owner,approved,{})
+    if(current.status!=='passed'||current.commit!==target.commit||current.pr!==target.pr) return
+    const repair=await reviews.repair(target,outcome.repair)
+    if(!updates?.paused) await candidates.handle('candidate-start',owner,approved,
+      {prototypeFingerprint:candidateFingerprint(owner,approved),repair,scope:['./']},binding.checkout,latest.ideas)
   }
   const deployApprovals = managed && studioDeployApprovals(stateRoot, undefined, async target => {
     const state = await read({partial:true})

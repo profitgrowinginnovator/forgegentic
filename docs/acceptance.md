@@ -138,3 +138,13 @@ Omit previous for the first package. Custom packages require the signed validato
 ### Repair a failed merge
 
 After SDK qualification, open the original package review and choose **Build repair for failed checks**. Studio checks the current merge and observation, then starts a fresh candidate with the failed checks and original acceptance digest. Reverification carries the repair receipt forward. After the verified repair merges, Studio runs the configured collector for the new revision. The legacy offline runner reuses its pinned image. Passing probes still require full evidence, independent review and owner approval before R2.
+
+## Automatic evidence recovery in 1.0.15
+
+After a verified merge, Studio checks for a pinned contract and matching mandatory criteria. It uses the configured collector when present. Otherwise the installed Studio starts a read-only Codex evidence worker with the verified merge, GitHub commit and workflow receipts, available offline diagnostics and the signed validator compatibility run. The worker may reference only inventoried files. It cannot approve a release. Project-specific installation and verification that CI does not cover still require a trusted collector. Missing evidence keeps the package blocked.
+
+The legacy R1 verifier retains the four offline logs with their digests. Its boundary test runs each fixture twice through each interface. Existing diagnostic records without logs can be rechecked against the original image. Other packages use their own acceptance criteria.
+
+Studio retains the original subject and independent decision. Recovery uses a separate directory per attempt. A successful submission updates current-review.json and triggers independent review of the new subject. A blocked review can trigger one evidence retry. Use **Check acceptance evidence** after supplying missing evidence or restoring service access. The next package becomes eligible after independent approval and the owner's recorded walkthrough for the exact subject. Start or retry that build through Work.
+
+A failed test can start one repair candidate for the currently approved idea. Review and deployment permissions remain unchanged. A missing receipt, a stopped idea or an already active repair does not trigger another automatic product change.

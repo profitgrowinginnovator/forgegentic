@@ -20,7 +20,7 @@ sha256sum /work/target/debug/regentic | cut -c1-64
 cat /tmp/report
 for phase in code functional security performance; do
   if timeout 300 sh "forgegentic.verify/$phase.sh" >/tmp/log 2>&1; then status=PASS; else status=FAIL; fi
-  echo "$phase $status $(sha256sum /tmp/log|cut -c1-64) $(wc -c </tmp/log)"
+  echo "$phase $status $(sha256sum /tmp/log|cut -c1-64) $(wc -c </tmp/log) $(base64 </tmp/log | tr -d '\\n')"
 done`
 
 async function execute(image,archive,probe,bound) {
@@ -50,15 +50,17 @@ export function parseRun(stdout,spec) {
     const criterion=spec.cases.find(c=>c.id===id&&c.mandatory)
     if(!criterion || r.id!==i+1 || typeof r.ok!=='boolean' || typeof r.observed!=='string' ||
        !Number.isSafeInteger(r.elapsed_ms)||r.elapsed_ms<0) throw Error('Invalid result for '+id)
-    return {id,expected:criterion.expected,requirements:criterion.requirements,elapsed_ms:r.elapsed_ms,
+    return {id,...(i===2 && r.trace?{trace:r.trace}:{}),expected:criterion.expected,requirements:criterion.requirements,elapsed_ms:r.elapsed_ms,
       observed:r.observed.slice(0,300),probe:r.ok?'PASS':'FAIL',status:r.ok?'BLOCKED':'FAIL',
       limitations:criterion.required_evidence??[]}
   })
   const regression=checks.map((line,i)=>{
-    const [phase,status,sha256,size]=line.split(/\s+/)
+    const [phase,status,sha256,size,log]=line.split(/\s+/)
     if(phase!==['code','functional','security','performance'][i] || !['PASS','FAIL'].includes(status)||!pin.test(sha256)||!/^\d+$/.test(size))
       throw Error('Incomplete R1 regression')
-    return {phase,status,sha256,bytes:Number(size)}
+    if(log && (hash(Buffer.from(log,'base64'))!==sha256 || Buffer.from(log,'base64').length!==Number(size)))
+      throw Error('Regression log mismatch')
+    return {phase,status,sha256,bytes:Number(size),log}
   })
   return {binary,cases,regression}
 }

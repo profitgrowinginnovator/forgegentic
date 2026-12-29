@@ -25,7 +25,7 @@ export async function review(root,id) {
     const env = {...process.env}
     for (const key of Object.keys(env)) if (/^(GITHUB_|GH_|FORGEGENTIC_|SSH_|GIT_)/.test(key)) delete env[key]
     await promisify(execFile)('codex',['exec','--ephemeral','--skip-git-repo-check','--sandbox','read-only',
-      '--output-schema',schema,'--output-last-message',output,prompt],{cwd,env,timeout:600000,maxBuffer:4*1024*1024})
+      '--output-schema',schema,'--output-last-message',output,prompt],{cwd,env,timeout:900000,maxBuffer:16*1024*1024})
     const d = JSON.parse(await readFile(output,'utf8'))
     return recordDecision(root,id,'independent','Codex independent review',d.status,d.rationale)
   } finally { await rm(work,{recursive:true,force:true}) }

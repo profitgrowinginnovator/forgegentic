@@ -1,7 +1,8 @@
+import { recoverEvidence } from './studio-evidence-worker.mjs'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, mkdtemp, rm } from 'node:fs/promises'
-import { join, isAbsolute } from 'node:path'
+import { mkdir, readFile, mkdtemp, rm, rename, writeFile } from 'node:fs/promises'
+import { join, isAbsolute, basename } from 'node:path'
 import { promisify } from 'node:util'
 import { bindContract, freeze, subject, recordDecision, saveExact } from './studio-acceptance.mjs'
 import { collectR1, observations } from './studio-r1-runner.mjs'
@@ -74,7 +75,7 @@ export async function failedResults(bundle,request) {
     return {id:digest(bytes),request,package:spec.package,cases,regression}
 }
 
-export function mergeReviews(root, {engine,runProbes=collectR1,lookup=github, reviewer=review, collector=process.env.FORGEGENTIC_ACCEPTANCE_COLLECTOR}={}) {
+export function mergeReviews(root, {engine,recover=recoverEvidence,runProbes=collectR1,lookup=github, reviewer=review, collector=process.env.FORGEGENTIC_ACCEPTANCE_COLLECTOR}={}) {
   const active = new Map()
   const states = new Map()
   async function processMerge(target,record,specification,refresh) {
@@ -88,7 +89,7 @@ export function mergeReviews(root, {engine,runProbes=collectR1,lookup=github, re
       pr:target.pr,checks,acceptance_sha256:record.acceptance}
     await mkdir(dir,{recursive:true,mode:0o700})
     await saveExact(join(dir,'merge.json'),JSON.stringify(request))
-    const bundle = join(dir,'bundle')
+    let bundle = join(dir,'bundle')
     await mkdir(bundle,{recursive:true,mode:0o700})
     if (specification) {
       if (digest(specification)!==record.acceptance) throw Error('Acceptance specification changed')
@@ -105,13 +106,27 @@ export function mergeReviews(root, {engine,runProbes=collectR1,lookup=github, re
     }
     const update = fields => states.set(k,{...request,...fields})
     update({message:'Collecting acceptance evidence'})
+    const pointer=join(dir,'current-review.json')
+    const current=await optional(pointer)
+    if(current) {
+      if(!/^recovery-[a-zA-Z0-9]+$/.test(current.folder)) throw Error('Invalid review folder')
+      bundle=join(dir,current.folder)
+    }
+    const pinned=await optional(join(dir,'contract-pin.json'))
+    const automatic=Boolean(pinned && (collector || (engine && collector===undefined)))
+    if(automatic && collector && !isAbsolute(collector)) throw Error('Configure an absolute path to the trusted acceptance collector.')
     const report = join(bundle,'evidence.json')
     const checklist = await optional(join(dir,'checklist.json'))
     let observed = await observations(dir,request)
     // Refresh only unfinished diagnostics. Keep the same merge and offline image.
     const incomplete=observed && (observed.cases.some(row=>row.probe!=='PASS') ||
       observed.regression.some(row=>row.status!=='PASS'))
-    const rerun=refresh && observed && (incomplete || (!collector && !await optional(report) &&
+    const prior=await optional(report)
+    const original=prior && digest(JSON.stringify(prior))
+    const decision=original && await optional(join(root,'acceptance','subjects',original,'independent.json'))
+    const missingLogs=automatic && engine && !current && (!prior || decision?.status==='BLOCKED') &&
+      observed?.regression.some(row=>row.bytes && !row.log)
+    const rerun=missingLogs || refresh && observed && (incomplete || (!collector && !await optional(report) &&
       !await optional(join(bundle,'results.json'))))
     const image=rerun ? observed.image : record.repair?.image ?? process.env.FORGEGENTIC_R1_IMAGE
     if ((!observed || rerun) && checklist?.package==='R1' && image && (rerun || record.repair ||
@@ -128,63 +143,117 @@ export function mergeReviews(root, {engine,runProbes=collectR1,lookup=github, re
     if (observed) {
       const failures = observed.cases.filter(row=>row.probe!=='PASS').map(row=>row.id)
       const regressions = observed.regression.filter(row=>row.status!=='PASS').map(row=>row.phase)
-      if (failures.length || regressions.length || (!collector && !await optional(report) && !await optional(join(bundle,'results.json')))) {
+      if (failures.length || regressions.length || (!automatic && !collector && !await optional(report) && !await optional(join(bundle,'results.json')))) {
         const failed = [...failures,...regressions]
         update({package:checklist.package,repair:failed.length ? observed.id : undefined,cases:observed.cases.map(row=>({...row,observed:row.probe+' · '+row.observed})),
-          message:failed.length ? 'Checks failed for '+failed.join(', ')+'. Correct the implementation and verify a new merge.' :
+          autoRepair:Boolean(pinned && (observed.cases.some(c=>c.probe==='FAIL') || observed.regression.some(r=>r.status==='FAIL'))),message:failed.length ? 'Checks failed for '+failed.join(', ')+'. Correct the implementation and verify a new merge.' :
             'Probes completed. Full acceptance evidence and walkthrough are still required in '+bundle})
         return
       }
     }
-    if (collector && !await optional(report) && !await optional(join(bundle,'results.json'))) {
+    if (!automatic && collector && !await optional(report) && !await optional(join(bundle,'results.json'))) {
       if (!isAbsolute(collector)) throw Error('Configure an absolute path to the trusted acceptance collector.')
       await run(collector,[join(dir,'merge.json'),bundle],{cwd:dir,timeout:900000,
         env:{PATH:process.env.PATH,HOME:process.env.HOME,SystemRoot:process.env.SystemRoot}})
     }
-    const submitted = await optional(report)
-    const failed=!submitted && await failedResults(bundle,request)
-    if(failed) {
-      update({package:failed.package,repair:failed.id,cases:failed.cases.map(c=>({...c,observed:c.probe+' · '+c.observed})),
-        message:'Acceptance failed for '+[...failed.cases.filter(c=>c.probe==='FAIL').map(c=>c.id),
-          ...failed.regression.filter(c=>c.status==='FAIL').map(c=>c.phase)].join(', ')+'. Repair the implementation and verify a new merge.'})
+    const recoveryStatus=join(dir,'evidence-status.json')
+    let usedFeedback=false
+    async function recoverRound(previous) {
+      usedFeedback=Boolean(previous)
+      const priorStatus=await optional(recoveryStatus)
+      if(!refresh && priorStatus?.revision===request.revision && priorStatus?.subject===previous?.id &&
+        priorStatus?.observation===observed?.id && priorStatus?.blocked && !collector) {
+        update({id:previous?.id,independent:previous?.decision.status,rationale:previous?.decision.rationale,
+          message:'Evidence collection blocked. '+priorStatus.blocked+' Check acceptance evidence to retry.'})
+        return false
+      }
+      update({message:'Collecting missing evidence for the verified merge'})
+      const result=await recover({root,dir,source:bundle,request,observed,previous,collector}).catch(error=>{
+        if(!error.cmd) throw error
+        return {blocked:'The evidence worker did not finish. Check GitHub, collector and Codex access, then retry.'}
+      })
+      if(result.blocked) {
+        const pending=join(dir,'evidence-status.tmp')
+        await writeFile(pending,JSON.stringify({revision:request.revision,subject:previous?.id,
+          observation:observed?.id,blocked:result.blocked}),{mode:0o600})
+        await rename(pending,recoveryStatus)
+        update({id:previous?.id,independent:previous?.decision.status,rationale:previous?.decision.rationale,
+          message:'Evidence collection blocked. '+result.blocked})
+        return false
+      }
+      await rm(recoveryStatus,{force:true})
+      bundle=result.work
+      return true
+    }
+    if(automatic && !current && decision?.status==='BLOCKED') {
+      await subject(root,original)
+      if(!prior.candidate.some(c=>c.repository===request.repository && c.revision===request.revision) ||
+        decision.subject_sha256!==original || prior.acceptance_sha256!==request.acceptance_sha256 ||
+        prior.contract_sha256!==pinned.contract) throw Error('Prior acceptance changed')
+      if(!await recoverRound({id:original,decision})) return
+    } else if(automatic && !await optional(report) && !await optional(join(bundle,'results.json')) && !await recoverRound()) return
+    for(let round=0;round<2;round++){
+      const submitted = await optional(join(bundle,'evidence.json'))
+      const failed=!submitted && await failedResults(bundle,request)
+      if(failed) {
+        update({package:failed.package,repair:failed.id,resultsFolder:basename(bundle),autoRepair:Boolean(pinned),cases:failed.cases.map(c=>({...c,observed:c.probe+' · '+c.observed})),
+          message:'Acceptance failed for '+[...failed.cases.filter(c=>c.probe==='FAIL').map(c=>c.id),
+            ...failed.regression.filter(c=>c.status==='FAIL').map(c=>c.phase)].join(', ')+'. Repair the implementation and verify a new merge.'})
+        return
+      }
+      if (!submitted && await optional(join(bundle,'results.json')) &&
+          !await readFile(join(bundle,'contract.md')).catch(error=>{if(error.code!=='ENOENT')throw error})) {
+        update({message:'Results collected. Add the approved contract.md in '+bundle})
+        return
+      }
+      const evidence = submitted ?? await assemble(bundle,request)
+      if (!evidence) {
+        update({message:engine && !pinned ? 'Bind the approved contract before automatic verification with forgegentic acceptance bind-contract '+k+' FILE APPROVED_SHA256' : 'Waiting for case results, installation and regression evidence in '+bundle})
+        return
+      }
+      if (evidence.acceptance_sha256 !== record.acceptance ||
+          !evidence.candidate?.some(c=>c.repository===target.repository && c.revision===request.revision))
+        throw Error('Evidence must match the exact merged revision and approved acceptance specification.')
+      // Add the verified merge receipt to the candidate evidence before freezing.
+      const bytes = JSON.stringify(request)
+      await saveExact(join(bundle,'verified-merge.json'),bytes)
+      let snapshot
+      if (observed) {
+        const data = await readFile(join(dir,'observations',observed.id+'.json'))
+        if (digest(data)!==observed.id) throw Error('R1 evidence changed before review')
+        snapshot={uri:'observations-'+observed.id+'.json',bytes:data.length,sha256:observed.id}
+        await saveExact(join(bundle,snapshot.uri),data)
+      }
+      const id = await freeze(root,bundle,{...request,observations:snapshot,artifact:{
+        uri:'verified-merge.json',bytes:Buffer.byteLength(bytes),sha256:digest(bytes)}},submitted ? undefined : evidence)
+      if(basename(bundle)!=='bundle' && current?.folder!==basename(bundle)){
+        const tmp=join(bundle,'current.tmp')
+        await writeFile(tmp,JSON.stringify({folder:basename(bundle),id}),{flag:'wx',mode:0o600})
+        await rename(tmp,pointer)
+      }
+      const folder = join(root,'acceptance','subjects',id)
+      let independent = await optional(join(folder,'independent.json'))
+      if (!independent) {
+        update({id,message:'Independent review in progress'})
+        try {
+          independent = await reviewer(root,id)
+        } catch(error) {
+          if(!error.cmd) throw error
+          update({id,message:'Independent review did not finish. Check acceptance evidence to retry the same frozen submission.'})
+          return
+        }
+      }
+      const owner = await optional(join(folder,'owner.json'))
+      if(!owner && independent.status==='BLOCKED' && automatic && !usedFeedback && round===0 && (!current || refresh)) {
+        if(!await recoverRound({id,decision:independent})) return
+        continue
+      }
+      const e = await subject(root,id)
+      update({id,package:e.package,repair:(owner?.status ?? independent.status)==='REJECTED' ? id : undefined,independent:independent.status,rationale:independent.rationale,
+        owner:owner?.status,cases:e.cases.map(({id,observed,limitations})=>({id,observed,limitations})),
+        message:owner ? 'Owner decision recorded' : independent.status==='APPROVED' ? 'Owner walkthrough required' : 'Independent review needs attention'})
       return
     }
-    if (!submitted && await optional(join(bundle,'results.json')) &&
-        !await readFile(join(bundle,'contract.md')).catch(error=>{if(error.code!=='ENOENT')throw error})) {
-      update({message:'Results collected. Add the approved contract.md in '+bundle})
-      return
-    }
-    const evidence = submitted ?? await assemble(bundle,request)
-    if (!evidence) {
-      update({message:'Waiting for case results, installation and regression evidence in '+bundle})
-      return
-    }
-    if (evidence.acceptance_sha256 !== record.acceptance ||
-        !evidence.candidate?.some(c=>c.repository===target.repository && c.revision===request.revision))
-      throw Error('Evidence must match the exact merged revision and approved acceptance specification.')
-    // Add the verified merge receipt to the candidate evidence before freezing.
-    const bytes = JSON.stringify(request)
-    await saveExact(join(bundle,'verified-merge.json'),bytes)
-    let snapshot
-    if (observed) {
-      const data = await readFile(join(dir,'observations',observed.id+'.json'))
-      if (digest(data)!==observed.id) throw Error('R1 evidence changed before review')
-      snapshot={uri:'observations-'+observed.id+'.json',bytes:data.length,sha256:observed.id}
-      await saveExact(join(bundle,snapshot.uri),data)
-    }
-    const id = await freeze(root,bundle,{...request,observations:snapshot,artifact:{
-      uri:'verified-merge.json',bytes:Buffer.byteLength(bytes),sha256:digest(bytes)}},submitted ? undefined : evidence)
-    const folder = join(root,'acceptance','subjects',id)
-    let independent = await optional(join(folder,'independent.json'))
-    if (!independent) {
-      update({id,message:'Independent review in progress'})
-      independent = await reviewer(root,id)
-    }
-    const owner = await optional(join(folder,'owner.json'))
-    const e = await subject(root,id)
-    update({id,package:e.package,repair:['REJECTED','BLOCKED'].includes(owner?.status ?? independent.status) ? id : undefined,independent:independent.status,rationale:independent.rationale,
-      owner:owner?.status,cases:e.cases.map(({id,observed,limitations})=>({id,observed,limitations})),
-      message:owner ? 'Owner decision recorded' : independent.status==='APPROVED' ? 'Owner walkthrough required' : 'Independent review needs attention'})
   }
   function start(target,record,specification,refresh=false) {
     const k = key(target)
@@ -219,7 +288,7 @@ export function mergeReviews(root, {engine,runProbes=collectR1,lookup=github, re
          !e.candidate.some(c=>c.repository===request.repository && c.revision===request.revision))
         throw Error('Review decision changed')
       report={id,request,image:observed?.image,regression:[],cases:[{id:role,probe:'FAIL',observed:decision.rationale,expected:'Resolve review findings'}]}
-    } else if(observed?.id!==id) report=await failedResults(join(dir,'bundle'),request)
+    } else if(observed?.id!==id) report=await failedResults(join(dir,current.resultsFolder??'bundle'),request)
     const pull=await lookup(target)
     if(report?.id!==id || request.pr!==target.pr || request.repository!==target.repository ||
        request.verified!==target.commit || current.revision!==request.revision ||
