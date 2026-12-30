@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+base=$(cd ../../../../.. && pwd)
+trial=$(mktemp -d "$PWD/admission.XXXXXXXX")
+echo "$trial"
+mkdir "$trial/home" "$trial/tmp"
+host=$(cd "$base"/fastgentic-0.5.4/home/.cache/fastgentic/*/libexec/fastgentic && pwd)/fastgentic-host
+bin=$(cd ../.. && pwd)/prefix/forgegentic
+printf '%s  %s\n' 67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65 "$bin" b2a3065cfac79a2685ac73e6021cb3d5f19144b1aad9bd64dc5120d236f7e8e9 ../../../../probe.mjs | shasum -a 256 -c -
+(cd "$base/p3-progress/replay" && shasum -a 256 -c SHA256SUMS)
+env -i PATH="$PATH" HOME="$trial/home" TMPDIR="$trial/tmp" node ../../../../probe.mjs "$bin" "$host" "$base/p3-progress/replay" > "$trial/profiles.ndjson"
+cmp ../../installed-profiles-1.ndjson "$trial/profiles.ndjson"
+echo PASS

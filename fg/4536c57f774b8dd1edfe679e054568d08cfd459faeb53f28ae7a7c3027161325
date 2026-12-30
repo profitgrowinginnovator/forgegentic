@@ -1,0 +1,74 @@
+#!/Users/maarten/.nvm/versions/node/v24.18.0/bin/node
+import {readFileSync as read,writeFileSync as write} from 'node:fs'
+import {createHash} from 'node:crypto'
+import {execFileSync as exec} from 'node:child_process'
+import {join,resolve,dirname} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import assert from 'node:assert/strict'
+process.umask(0o077)
+const root=fileURLToPath(new URL('.',import.meta.url)),base=resolve(root,'..')
+const oracle=join(base,'independent-oracle-a09')
+const verifier=join(base,'review-decisions/test-source/engine/target/debug/examples/mission_acceptance')
+const hash=p=>createHash('sha256').update(read(p)).digest('hex')
+const json=p=>JSON.parse(read(p))
+const save=(p,o)=>write(p,JSON.stringify(o)+'\n',{flag:'wx',mode:0o600})
+const e=process.env
+const run=(cmd,args,opts={})=>exec(cmd,args,{env:{...e,PATH:dirname(process.execPath)+':/usr/bin:/bin',NODE_OPTIONS:''},stdio:['ignore','pipe','pipe'],maxBuffer:8388608,...opts})
+function pins(){
+ assert.equal(hash(verifier),'e4caf322b9fb8632d00a78c9b2c1e47a129c806b014f9417662a6f923d6878ed')
+ for(const [d,p] of [[oracle,'85ef7eb36654faff51f7b0c1fbbe06017b2480702114cdc8818f71dee93d6aa8'],[join(oracle,'runner-v2'),'5c5abaadb60708324c95ca8c4e40151393a6578819da8dc28fe6bdd99c168ac2']]){
+  assert.equal(hash(join(d,'SHA256SUMS')),p)
+  run('/usr/bin/shasum',['-a','256','-c','SHA256SUMS'],{cwd:d})
+ }
+}
+let phase='pins'
+try{
+ pins()
+ const [profile,pin]=process.argv.slice(2)
+ assert.equal(profile,join(base,'review-alpha3/profile'))
+ assert.equal(pin,'4e05edb09b63cf2724ff67348871fa452f91806eb9483b5eb678a8e7eb534d98')
+ assert.equal(hash(join(profile,'pins.json')),pin)
+ const attempt=Number(e.FORGEGENTIC_ATTEMPT),commit=e.FORGEGENTIC_COMMIT
+ assert([1,2].includes(attempt))
+ const tree=process.cwd(),store=e.FORGEGENTIC_RECONCILIATION_DIR
+ const dir=join(root,'run','task-0-attempt-'+attempt)
+ assert.equal(tree,join(dir,'accepted-tree'))
+ assert.equal(store,join(dir,'reconciliation'))
+ assert.equal(hash(e.FORGEGENTIC_CONTRACT),hash(join(oracle,'SOLUTION-CONTRACT.md')))
+ assert.equal(hash(e.FORGEGENTIC_ACCEPTANCE),hash(join(oracle,'criteria.json')))
+ const mode=attempt===1?'seed':'repair'
+ phase='guard'
+ run(process.execPath,['--input-type=module','-e','import {checkSource} from "./source.mjs";checkSource(...process.argv.slice(1))',mode,tree,commit],{cwd:oracle})
+ phase='boundary execution'
+ const bytes=run(verifier,[profile,pin],{stdio:['ignore','pipe','inherit']})
+ const report=JSON.parse(bytes)
+ const file=join(dir,'boundary.json')
+ write(file,bytes,{flag:'wx',mode:0o600})
+ if(report.cases.some(c=>c.status==='BLOCKED')){
+  process.stdout.write(bytes)
+ }else{
+  phase='independent boundary inspection'
+  const app=json(join(store,'subject.json')).application_sha256
+  const args=[file,store,commit,String(attempt),app,pin,tree]
+  const receipt=JSON.parse(run(process.execPath,[join(oracle,'check.mjs'),mode,...args]))
+  save(join(dir,'inspection.json'),receipt)
+  if(attempt===2){
+   phase='private holdout'
+   const fresh=join(oracle,'private-results/trial')
+   run(join(oracle,'runner-v2/fresh.sh'),[profile,pin],{env:{...e,FG_FRESH_LABEL:'trial',PATH:dirname(process.execPath)+':/usr/bin:/bin',NODE_OPTIONS:''}})
+   const first=join(root,'run/task-0-attempt-1')
+   const orig=json(join(first,'inspection.json'))
+   const manifest=join(dir,'journey-input.json')
+   save(manifest,{seed:[join(first,'boundary.json'),join(first,'reconciliation'),orig.commit,'1',orig.application,pin,join(first,'accepted-tree')],repair:args,fresh:[join(fresh,'report.json'),join(fresh,'store'),commit,'2',app,pin,tree]})
+   phase='independent journey'
+   const result=JSON.parse(run(process.execPath,[join(oracle,'journey.mjs'),manifest]))
+   assert.equal(result.observation,'BOUNDARY_AND_HELD_OUT_EVIDENCE_MATCH')
+   save(join(dir,'journey.json'),result)
+  }
+  pins()
+  process.stdout.write(bytes)
+ }
+}catch{
+ console.error('Verification blocked during '+phase)
+ process.exitCode=1
+}

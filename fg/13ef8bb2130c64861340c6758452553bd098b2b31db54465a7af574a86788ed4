@@ -1,0 +1,64 @@
+import {createHash,verify} from 'node:crypto'
+import {execFileSync} from 'node:child_process'
+import {readFileSync as read,statSync,existsSync} from 'node:fs'
+import assert from 'node:assert/strict'
+const A=process.cwd()+'/'
+process.chdir('../../../../../dev4-r2')
+const evidence={},hash=b=>createHash('sha256').update(b).digest('hex'),sha=p=>evidence[p.replace(A,'supplement/')]=hash(read(p)),j=p=>(sha(p),JSON.parse(read(p))),eq=assert.deepEqual
+const canon=o=>JSON.stringify(o,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v)
+const r=j('evidence/request.json'),p=r.pins,f=j('evidence/final.json'),s=j('evidence/plan.json').tasks[0].solution
+eq(p.contract,'d395f0bc2b169d607cb0001032e0e6e9ce67f8f0bc36f413cb8aa8c20f46aab8')
+eq(p.contract,sha(s.contract));eq(j(s.approval).decision,'APPROVED');eq(j(s.approval).contract_sha256,p.contract)
+eq(sha(s.approval),p.approval);eq(sha(s.acceptance),p.criteria);eq(sha('verify.mjs'),s.verifier_sha256)
+for(const [role,obj,key] of [['reviewer',s.review,'host'],['app',s.mission,'adapter']]){
+ eq(sha(obj[key]),obj[key+'_sha256']);eq(sha(role+'/deployment.json'),obj.deployment_sha256)
+ const d=j(role+'/deployment.json')
+ for(const [cap,z] of Object.entries(d.routes)){
+ const rel=j(role+'/'+z.release),m=JSON.parse(rel.manifest),root=d.trust_roots[rel.key_id]
+ eq(root.revoked,false);eq(m.capability,cap);eq(m.sha256,sha(role+'/'+z.component))
+ assert(verify(null,Buffer.from(rel.manifest),{key:Buffer.from('302a300506032b6570032100'+root.public_key,'hex'),type:'spki',format:'der'},Buffer.from(rel.signature,'hex')))
+ }
+}
+for(const [dir,ver,pass] of [['original','original',false],['run','plan',true]]){
+ const plan=j('evidence/'+ver+'.json'),q=dir+'/plan-review/',d=j(q+'decision.json'),subject=hash(canon({baseline:p.baseline,plan,repository:f.repository}))
+ eq(d.subject_sha256,subject);eq(d.admitted,pass)
+ eq(j(q+'controls.json').controls,[...plan.tasks[0].solution.review.controls,'subject-'+subject])
+ eq(d.finding,{control:'independent-review',plan_sha256:sha(q+'controls.json'),present:pass,recommendation:pass?'retain':'add'})
+ eq(d.reviewer_stdout_sha256,sha(q+'reviewer.stdout'));eq(JSON.parse(j(q+'reviewer.stdout').output_json),d.finding)
+ eq(d.steps.length,3);for(const [i,x] of d.steps.entries()){eq(x.sha256,sha(q+'step-'+i+'.stdout'));eq(x.execution,d.execution)}
+ for(const [path,h] of Object.entries(d.artifacts))eq(sha(path),h)
+ if(pass){eq(subject,p.subject);eq(p.review,sha(q+'decision.json'))}
+ else{eq(s.review.correction.decision_sha256,sha(q+'decision.json'));assert(!existsSync(dir+'/task-0-attempt-1'))}
+}
+eq(r.choice,'approve');eq(r.release_authorized,false);eq(r.actor,'reviewer')
+eq(j('run/mission/signed-decision.json').body,r);eq(j('run/mission/signed-decision.json').signature.trim(),read('evidence/request.json.sig','utf8').trim())
+sha('evidence/request.json.sig');sha('evidence/allowed_signers')
+execFileSync('ssh-keygen',['-Y','verify','-f','evidence/allowed_signers','-I','reviewer','-n',r.schema,'-s','evidence/request.json.sig'],{input:read('evidence/request.json')})
+eq(j('run/mission/input.json'),p)
+const completion=j('run/mission/completed.json');eq(completion.execution,r.execution);eq(JSON.parse(completion.output_json).decision,'approve')
+const a='run/task-0-attempt-1/',b='run/task-0-attempt-2/'
+eq(r.reviewer_key_sha256,hash(read('evidence/allowed_signers','utf8').trim().split(/\s+/).slice(1,3).join(' ')))
+eq(sha('evidence/plan.json'),sha('evidence/repeat.json'))
+eq(j('evidence/delivered.json').tasks[0].mission.phase,'review-delivered')
+eq(f.tasks[0].mission.phase,'completed');eq(f.tasks[0].mission.pins,p)
+eq(f.tasks[0].integrated,null);eq(f.tasks[0].decision,null)
+eq(read('evidence/advance.exit','utf8').trim(),'1');sha('evidence/advance.exit')
+const timing=['original/plan-review/decision.json','run/plan-review/decision.json','evidence/request.json.sig','run/mission/completed.json',a+'task.json',a+'acceptance.stdout',b+'task.json',b+'acceptance.stdout'].map(x=>[x,statSync(x).mtime.toISOString()])
+eq(timing.map(x=>x[1]),timing.map(x=>x[1]).sort())
+const journey=j(b+'journey.json'),builds=j('rebuild/result.json')
+sha('rebuild/verify.mjs');eq(builds.result,'MATCH');eq(builds.journey_sha256,sha(b+'journey.json'))
+eq(journey.checks.map(c=>c.observation),['EXPECTED_FAILURE_CONFIRMED','EXPECTED_SUCCESS_CONFIRMED','EXPECTED_SUCCESS_CONFIRMED'])
+for(const c of journey.checks){assert(c.all_effects_receipted&&!c.release);eq(c.application,builds.builds[c.attempt-1].application);eq(c.commit,builds.builds[c.attempt-1].commit)}
+for(const [i,dir] of [a,b].entries()){
+ const report=j(dir+'acceptance.stdout'),c=journey.checks[i]
+ eq(report.commit,c.commit);eq(report.acceptance_sha256,p.criteria);eq(report.contract_sha256,p.contract);eq(c.report_sha256,sha(dir+'acceptance.stdout'))
+ eq(report.cases.map(t=>t.status),i?['PASS','PASS','PASS','PASS']:['PASS','FAIL','PASS','FAIL'])
+}
+eq(f.tasks[0].solution.report_sha256,sha(b+'acceptance.stdout'));eq(f.tasks[0].status,'passed')
+const log=read(A+'omissions.log','utf8');sha(A+'omissions.log');sha(A+'omissions.sh')
+for(const file of [A+'mandatory.rs',A+'../../../preview-source/engine/src/orchestrator/solution.rs'])assert(log.includes(sha(file)))
+assert(log.includes('1 passed; 0 failed'))
+const misses=log.split('\n').filter(l=>l.startsWith('{"blocked"')).map(JSON.parse)
+eq(misses.map(m=>m.removed),j(b+'acceptance.stdout').cases.map(t=>t.id))
+for(const m of misses){eq(m.commit,f.tasks[0].solution.commit);eq(m.criteria,p.criteria);assert(m.blocked&&m.reason.includes(m.removed))}
+console.log(JSON.stringify({id:'FG-A07',status:'PASS',subject_sha256:sha(A+'../../manifest.json'),scope:'Independent technical review of dev4-r2 only',timing,misses,evidence,limits:['Local development trust and shared account custody','Timing uses file modification times and execution receipts','Fresh regression receipt checked without reopening private holdout inputs or rerunning providers','No UX, integration, owner or release approval']},null,2))

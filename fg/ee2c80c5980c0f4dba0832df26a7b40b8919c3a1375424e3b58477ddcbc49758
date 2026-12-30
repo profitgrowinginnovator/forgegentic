@@ -1,0 +1,13 @@
+# Independent local dev.4 preview verification
+
+The pinned development public key, signed provenance and binary SHA-256 matched. The Ed25519 signature and all seven file pins verified. The clean source and Git tree matched provenance. This provides local integrity evidence only.
+
+The initial sandbox bind was denied. The approved loopback run took 2218 ms. Two launches of the signed dev.4 debug preview and a disposable rollback to corrected dev.3 (5ba968cf…) served all five identical UI files, returned HTTP 200 and preserved the idea and product IDs. The first rejected unselected workspace registration with HTTP 403. Every child process exited and the probe rebound and closed all three ports. The unpacked dist trees also matched.
+
+The read-only status check used the unchanged dev.4 copy from the initial sandbox attempt. The output matched routing-mission-v2/evidence/final.json byte for byte. The database and selected evidence digests matched before and after. The previously completed trial remains eligible at attempt two with no integration decision or integration. No advance, new proving mission, package, release or approval occurred.
+
+Commands executed here follow. For another disposable run use a new directory name in place of clean.
+
+    bash verify.sh > verification.log
+    bash run.sh clean > clean.log 2>&1
+    bash status.sh

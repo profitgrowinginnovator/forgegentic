@@ -1,0 +1,14 @@
+{
+  "summary_sha256": "464bb5337197e17291154fdda39ec189fd0355a1f14e43c8a7e7ee0caf3449f5",
+  "final_sha256": "464bb5337197e17291154fdda39ec189fd0355a1f14e43c8a7e7ee0caf3449f5",
+  "byte_equal": true,
+  "changed_fields": [],
+  "subject": "176a75218078b3af015887d281b3f9b155eabd5754f54b05e80e8c3c3b70a626",
+  "phase": "completed",
+  "status": "passed",
+  "attempt": 2,
+  "commit": "2b9c64424f0f2dba9791d993119174f5c0d98359",
+  "eligible": true,
+  "decision": null,
+  "integrated": null
+}

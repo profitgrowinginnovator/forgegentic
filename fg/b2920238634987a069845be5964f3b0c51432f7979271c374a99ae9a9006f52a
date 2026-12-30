@@ -1,0 +1,22 @@
+{
+  "actor": "independent agent technical reviewer",
+  "id": "FG-A09",
+  "status": "BLOCKED",
+  "preliminary": true,
+  "base_subject_sha256": "6a61044f9b518b0b8b0b61099837054dc414f3226a961d62f782316733a1301a",
+  "binary_sha256": "67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65",
+  "archive_sha256": "116fedf149da67d6075eb5cc3b57806b4f8b8ba930ee944c6a27db5822737fd8",
+  "rationale": "A01 through A08 have local pass receipts across the base and supplements. The clean installer independently launched Studio, restarted it and inspected the same digest's completed dev4-r2 mission. The coordinator executed that mission. The A09 procedure still requires the independent runner to perform a proving mission, retain results across restart and bind the evidence to the final review subject.",
+  "levels": {
+    "code": "62 default and eight live regression passes",
+    "component": "A03 signed parity, cancellation, overlap and rollback",
+    "integration": "Clean local verification job passed code, functional, security and performance suites. The workflow hash matches. No hosted job is presumed necessary.",
+    "journey": "The dev4-r2 worker repaired the threshold in one retry. All effects receipted. Independent inspection only.",
+    "operations": "Signed Apple Silicon installation, seven installer denials, launch, HTTP API, persistence, restart and disposable rollback evidenced."
+  },
+  "human_walkthrough_minutes": null,
+  "timing_finding": "The 669 ms automated restart check cannot establish the 30 minute human walkthrough target. Human timing remains unmeasured.",
+  "p0_finding": "No candidate P0 demonstrated by the reviewed receipts. The older revision 8 operations belong to another application digest. Their unknown outcomes remain quarantined. Do not retry or infer reconciliation.",
+  "owner_accepted": false,
+  "release_authorized": false
+}

@@ -1,0 +1,90 @@
+dbbaa0f4e7a988699d984abdeb3132e673b3b09974967c8c49f81054b0ed18d2  /Users/maarten/Documents/GitHub/forgegentic/.bootstrap/candidate7d3/qualification/preview-source/engine/src/orchestrator/solution.rs
+9cd3c06292ca75c881e2e69bfb1bf6807fc7b3f882ab7e1dc4c8aba9c1fd7211  mandatory.rs
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling stable_deref_trait v1.2.1
+   Compiling libc v0.2.191
+   Compiling syn v3.0.10
+   Compiling writeable v0.6.4
+   Compiling version_check v0.9.5
+   Compiling litemap v0.8.3
+   Compiling utf_types v1.0.0
+   Compiling utf8_iter v1.1.0
+   Compiling generic-array v0.14.7
+   Compiling icu_properties_data v2.4.0
+   Compiling icu_normalizer_data v2.4.0
+   Compiling synstructure v0.14.0
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling zerovec-derive v0.11.7
+   Compiling zerofrom v0.1.8
+   Compiling yoke v0.8.4
+   Compiling displaydoc v0.2.7
+   Compiling zerovec v0.11.9
+   Compiling zerotrie v0.2.5
+   Compiling tinystr v0.8.5
+   Compiling icu_locale_core v2.4.0
+   Compiling potential_utf v0.1.6
+   Compiling icu_collections v2.4.0
+   Compiling icu_provider v2.4.0
+   Compiling typenum v1.20.1
+   Compiling smallvec v1.16.6
+   Compiling memchr v2.8.4
+   Compiling utf8parse v0.2.2
+   Compiling serde_core v1.0.230
+   Compiling anstyle-parse v1.0.0
+   Compiling icu_normalizer v2.4.0
+   Compiling icu_properties v2.4.0
+   Compiling zmij v1.0.23
+   Compiling anstyle v1.0.14
+   Compiling colorchoice v1.0.5
+   Compiling cfg-if v1.0.5
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling getrandom v0.4.4
+   Compiling rustix v1.1.6
+   Compiling anstyle-query v1.1.5
+   Compiling anstream v1.0.0
+   Compiling idna_adapter v1.2.2
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling aho-corasick v1.1.5
+   Compiling errno v0.3.15
+   Compiling serde v1.0.230
+   Compiling serde_json v1.0.157
+   Compiling clap_lex v1.1.2
+   Compiling strsim v0.11.1
+   Compiling percent-encoding v2.3.2
+   Compiling heck v0.5.0
+   Compiling regex-syntax v0.8.12
+   Compiling bitflags v2.13.2
+   Compiling anyhow v1.0.105
+   Compiling regex-automata v0.4.19
+   Compiling clap_derive v4.6.9
+   Compiling form_urlencoded v1.2.3
+   Compiling clap_builder v4.6.7
+   Compiling digest v0.10.7
+   Compiling idna v1.1.0
+   Compiling serde_derive v1.0.230
+   Compiling cpufeatures v0.2.17
+   Compiling once_cell v1.21.4
+   Compiling forgegentic v1.0.0-alpha.7-dev.4 (/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/candidate7d3/qualification/dev4/supplement/a07/test.pTHwOd/engine)
+   Compiling itoa v1.0.19
+   Compiling fastrand v2.5.0
+   Compiling tempfile v3.27.0
+   Compiling sha2 v0.10.9
+   Compiling url v2.5.9
+   Compiling clap v4.6.9
+   Compiling regex v1.13.2
+    Finished `test` profile [unoptimized] target(s) in 17.94s
+     Running unittests src/main.rs (test.pTHwOd/engine/target/debug/deps/forgegentic-3f3ecfaa0ad77bce)
+
+running 1 test
+{"blocked":true,"commit":"66977d4461bd9428aa4a8795e82a84d088149e44","criteria":"cb005ef22d936e66c7067c68c0590296ed1c98634011403fde1af201132023d4","reason":"missing mandatory cases: {\"GBP-99999\"}","removed":"GBP-99999"}
+{"blocked":true,"commit":"66977d4461bd9428aa4a8795e82a84d088149e44","criteria":"cb005ef22d936e66c7067c68c0590296ed1c98634011403fde1af201132023d4","reason":"missing mandatory cases: {\"GBP-100000\"}","removed":"GBP-100000"}
+{"blocked":true,"commit":"66977d4461bd9428aa4a8795e82a84d088149e44","criteria":"cb005ef22d936e66c7067c68c0590296ed1c98634011403fde1af201132023d4","reason":"missing mandatory cases: {\"GBP-100001\"}","removed":"GBP-100001"}
+{"blocked":true,"commit":"66977d4461bd9428aa4a8795e82a84d088149e44","criteria":"cb005ef22d936e66c7067c68c0590296ed1c98634011403fde1af201132023d4","reason":"missing mandatory cases: {\"REVIEW-REPLAY\"}","removed":"REVIEW-REPLAY"}
+test orchestrator::solution::exact_report_omissions ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 21 filtered out; finished in 0.01s
+

@@ -1,0 +1,2 @@
+{"api":200,"asset":"/assets/index-D6QSawbQ.js","idea":"71646071-dafc-4b66-83c8-d7b44a934379","product_ids_sha256":"7778e333fcbdd9c4f1cd1de40349953f1acdfd42ff28867130edbbd0ef2b74db","missions":[{"idea":"71646071-dafc-4b66-83c8-d7b44a934379","phase":"verified","attempt":2,"commit":"3bf25d196ed0bc741fb77a04d784db7d1cf84536"}]}
+{"status":"PASS","port":55025,"stopped":true,"binary_sha256":"67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65","ms":15895}

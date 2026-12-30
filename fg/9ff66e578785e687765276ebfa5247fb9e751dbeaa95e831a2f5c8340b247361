@@ -1,0 +1,20 @@
+{
+  "actor": "reviewer",
+  "choice": "approve",
+  "execution": "gateway-af176cf4d51eaee2a2d290c58a6693c757e8f133315f33c1e429e04e47dedcca",
+  "note": "Agent-only technical review approves this isolated A09 two-attempt local proving trial. Blinded fixtures are regression cases. Shared account custody is limited. No integration, UX, owner, payments or release authorization.",
+  "pins": {
+    "approval": "5e7502b5adf40541eae831c0a6f859740ae84f54ecda3ce1b75755c8004209a1",
+    "baseline": "f2c7afeb6325f425a3aaef3d4ce78f87fd6c8842",
+    "contract": "d395f0bc2b169d607cb0001032e0e6e9ce67f8f0bc36f413cb8aa8c20f46aab8",
+    "criteria": "cb005ef22d936e66c7067c68c0590296ed1c98634011403fde1af201132023d4",
+    "request_id": "60ce9485bad7157e41ee119a5d3f9572d6607350f2ce8f597e3c9c2c7295929c",
+    "review": "f2dbe902a047c6e8cce5ed9c4d0f171149e881b45e9bcf39aca8b96532910db8",
+    "subject": "60ce9485bad7157e41ee119a5d3f9572d6607350f2ce8f597e3c9c2c7295929c"
+  },
+  "release_authorized": false,
+  "reviewer_key_sha256": "d2443d1e8b890dd9bae11bb31d61ac55f92ea99b92c277a7c154933f43bf2435",
+  "revision": 2,
+  "schema": "forgegentic-plan-v1",
+  "subscription": "review"
+}

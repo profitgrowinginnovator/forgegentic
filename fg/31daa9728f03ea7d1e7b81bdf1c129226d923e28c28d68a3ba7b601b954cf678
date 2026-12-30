@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+base=$(cd ../../../../.. && pwd)
+dev=$(cd ../.. && pwd)
+host=$(cd "$base"/fastgentic-0.5.4/home/.cache/fastgentic/*/libexec/fastgentic && pwd)/fastgentic-host
+binary=$dev/prefix/forgegentic
+trial=$(mktemp -d "$PWD/trial.XXXXXXXX")
+echo "$trial"
+mkdir "$trial/home" "$trial/tmp"
+export HOME="$trial/home" TMPDIR="$trial/tmp" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1
+printf '%s  %s\n' 67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65 "$binary" c473f34a829a08588440d7ab7c2759bcb03ab315d5b7ac111d4afb76228a865e "$host" | shasum -a 256 -c -
+cd "$base/fg-v1"
+grep -E '  (limits/|runtime-replay.zip$)' DEVELOPMENT-SHA256SUMS | shasum -a 256 -c -
+unzip -q runtime-replay.zip -d "$trial/runtime"
+(cd "$trial/runtime" && shasum -a 256 -c SHA256SUMS)
+env -i PATH="$PATH" HOME="$HOME" TMPDIR="$TMPDIR" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 node limits/replay.mjs "$host" limits "$trial/runtime" "$binary" > "$trial/reports.ndjson"
+shasum -a 256 "$binary" "$host"
+echo PASS

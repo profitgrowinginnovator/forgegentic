@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict'
+import {readFileSync as read,writeFileSync,lstatSync} from 'node:fs'
+import {createHash} from 'node:crypto'
+import {execFileSync as run} from 'node:child_process'
+import {fileURLToPath} from 'node:url'
+process.chdir(fileURLToPath(new URL('..',import.meta.url)))
+const sha=b=>createHash('sha256').update(b).digest('hex')
+const json=f=>JSON.parse(read(f))
+const pack=o=>JSON.stringify(o,null,2)+'\n'
+const save=(name,value)=>writeFileSync(name,pack(value),{flag:'wx'})
+const artifact=uri=>{
+  assert(lstatSync(uri).isFile())
+  const b=read(uri)
+  return {uri,bytes:b.length,sha256:sha(b)}
+}
+function schema(x,s,root){
+  if(s.$ref)return schema(x,root.$defs[s.$ref.split('/').pop()],root)
+  const type=x===null?'null':Array.isArray(x)?'array':typeof x
+  if(s.type)assert([].concat(s.type).some(t=>t===type||t==='integer'&&Number.isInteger(x)))
+  if(s.enum)assert(s.enum.includes(x))
+  if(type==='string'){
+    if(s.pattern)assert.match(x,new RegExp(s.pattern))
+    if(s.format==='date-time')assert.equal(new Date(x).toISOString(),x)
+    assert(x.length>=(s.minLength??0))
+  }
+  if(s.minimum!==undefined)assert(x>=s.minimum)
+  if(type==='array'){assert(x.length>=(s.minItems??0));for(const v of x)schema(v,s.items,root)}
+  for(const key of s.required??[])assert(Object.hasOwn(x,key),key)
+  for(const [k,v] of Object.entries(s.properties??{}))if(Object.hasOwn(x,k))schema(x[k],v,root)
+}
+const root='supplement/', t='../../../dev4-r2/',u='../../../a09-trial/',spec='../../../fg-v1/spec/'
+const basePin='6a61044f9b518b0b8b0b61099837054dc414f3226a961d62f782316733a1301a'
+const rules=json(spec+'evidence.schema.json'),criteria=json(spec+'acceptance.json').cases
+const pin=file=>artifact(file).sha256
+const cases=[
+ ['a01/decision.json','a01/RESULTS.md','a01/matrix.json','a01/audit.mjs','a01/architecture.diffstat','a01/verification.log'],
+ [],
+ [],
+ ['a04/decision.json','a04/RESULTS.md','a04/sandbox.sh','a04/sandbox.log','a04/scope.log','a04/gate-tests.sh','a04/results.log'],
+ ['a05/case.json','a05/RESULTS.md','a05/SHA256SUMS','a05/summary.json','a05/replay.sh','a05/admission.sh','a05/isolation.sh','a05/drift.ndjson'],
+ [],
+ ['a07/decision.json','a07/RESULTS.md','a07/omissions.log','a07/omissions.sh','a07/mandatory.rs','a07/review.mjs'],
+ ['a08/decision.json','a08/RESULTS.md','a08/SHA256SUMS','a08/recovery.ndjson','a08/results.log','a08/test.sh'],
+ ['a09/assessment.json','a09/RESULTS.md','a09/local-job.sh','a09/local-job.json','a09/local-job.log','a09/archive.sha256','a09/Forgegentic-dev4-local-arm64.tar.gz','a09/independent/RESULTS.md','a09/independent/SHA256SUMS','a09/independent/summary.json','WALKTHROUGH.md']
+]
+const outcomes=[
+ 'All ten master allocations classified. Eight local dependencies qualified at pinned revisions.',
+ 'Signed correction, persistent wait, delivery and a completed two-attempt mission observed. Clean install reproduced the status.',
+ '22 WASMs validated and 18 executions verified. Both progress sequences and cancellation under ten seconds passed.',
+ 'The delegated reviewer signed the precise decision. Unauthorized roles, revoked scope, changed attachments, stale approvals and outside writes were denied.',
+ 'Signed invalid inputs, incompatible WIT, memory, deadline, fuel, stale binding and forbidden effect cases stopped. Positive controls passed.',
+ 'The exact dev.4 binary executed the isolated trial. The first attempt failed at the threshold and replay. One comparator repair passed all four cases and blinded regression.',
+ 'Review feedback and a separate approval preceded worker execution. Each of four mandatory omissions blocked evaluation in isolation.',
+ '17 focused tests plus independent crash recovery passed. One effect remained after restart. Bounded retry, exclusion and persistent budget stops verified.',
+ 'See the independent installation and proving mission assessment. The local clean job ran all four suites.'
+]
+const limits=[
+ 'Retrieval deferred. Native rendering remains outside this local proof.',
+ 'Shared local account. No production identity claim.',
+ 'Concurrent workers used separate stores.',
+ 'Agent delegation applies only to technical review. No human identity or owner acceptance is asserted.',
+ 'Local signed fixtures and controlled networking only.',
+ 'The original unseen cases were reused as blinded regression fixtures on dev.4.',
+ 'The omission harness uses a scratch copy of the exact evaluator. The independent CLI test verifies blocked scheduler behavior.',
+ 'PR effects used doubles. Two older operations at a different application digest remain quarantined without receipts.',
+ 'No hosted CI job. Owner walkthrough time was not measured. API checks are not frontend UX approval.'
+]
+const cmd='bash supplement/verify.sh'
+const refs=paths=>[...new Set(paths)].map(artifact)
+const now=()=>new Date().toISOString()
+function assemble(){
+ const started=now()
+ run('bash',['supplement/verify.sh'],{stdio:'inherit'})
+ const {review,...old}=json('evidence.json')
+ assert.equal(pin('manifest.json'),basePin)
+ assert.deepEqual(old,json('manifest.json').evidence)
+ const extra=cases.map((list,i)=>list.map(f=>root+f))
+ for(const dir of [t,u]){
+  const report=json(dir+'evidence/final.json').tasks[0]
+  assert.equal(report.mission.phase,'completed')
+  assert.equal(report.status,'passed')
+  assert.equal(report.attempt,2)
+  assert.equal(report.integrated,null)
+  assert.equal(report.decision,null)
+  assert.equal(report.solution.contract_sha256,old.contract_sha256)
+  assert.equal(report.solution.acceptance_sha256,json(t+'evidence/request.json').pins.criteria)
+  for(const file of ['evidence/plan.json','evidence/request.json','evidence/request.json.sig','evidence/final.json','run/mission/completed.json','run/plan-review/decision.json'])extra[1].push(dir+file)
+  for(const file of ['run/task-0-attempt-1/boundary.json','run/task-0-attempt-2/boundary.json','run/task-0-attempt-2/journey.json','verify.mjs'])extra[5].push(dir+file)
+ }
+ extra[6].push(t+'CHECKSUMS',t+'evidence/repair.patch',t+'rebuild/result.json')
+ extra[7].push(t+'evidence/worker-usage.json')
+ extra[8].push(...['RESULTS.md','evidence/SHA256SUMS','evidence/timings.json','evidence/usage.json','evidence/restart.ndjson','evidence/repair.patch','evidence/intake.ndjson','audit.sh'].map(f=>u+f))
+ const evidence={...old,environment:{...old.environment,started_utc:started,scope:'Local receipt recheck. Case times measure audit work only. See attached execution logs for trial times.'}}
+ evidence.cases=old.cases.map((c,i)=>{
+  const start=now(),decision=cases[i].length?json(extra[i][0]):c
+  assert.equal(decision.id,c.id)
+  assert.equal(c.expected,criteria[i].expected)
+  assert.deepEqual(c.requirements,criteria[i].requirements)
+  assert(['PASS','BLOCKED'].includes(decision.status))
+  const artifacts=refs([...extra[i],...c.artifacts.map(x=>x.uri)])
+  const end=now()
+  return {...c,status:decision.status,observed:outcomes[i],limitations:[limits[i]],artifacts,commands:[cmd,'node supplement/freeze.mjs CHECKPOINT_SHA256'],started_utc:start,ended_utc:end,elapsed_ms:Date.parse(end)-Date.parse(start)}
+ })
+ evidence.regression={status:'PASS',artifacts:refs(['default.log','live.log','container.log','supplement/a09/local-job.log','supplement/a09/local-job.json'])}
+ evidence.operations={candidate_install:'PASS',walkthrough_minutes:null,artifacts:evidence.cases[8].artifacts}
+ evidence.supervision={...old.supervision,elapsed_minutes:(Date.now()-Date.parse(started))/60000,unknowns:['Recheck only. Total owner time and subscription cost unknown. Agent supervision and local trial timings are recorded separately.']}
+ const files=refs(['manifest.json','independent-decision.json','supplement/verify.sh','supplement/freeze.mjs','supplement/a09/preliminary.json','provenance.json','development.pub','provenance.sig','prefix/forgegentic','../preview-source/.github/workflows/repository-verification.yml',...extra.flat()])
+ const manifest={scope:'Local FG dev.4 technical review only',prior:basePin,files,evidence}
+ const subject=sha(pack(manifest))
+ const pending={status:'PENDING',actor:null,subject_sha256:subject,rationale:'Awaiting separate decision against this exact subject.'}
+ const full={...evidence,review:{independent:pending,owner:pending}}
+ schema(full,rules,rules)
+ save('supplement/manifest.json',manifest)
+ save('supplement/evidence.json',full)
+ console.log(subject)
+}
+if(process.argv[2]==='record')assemble()
+else{
+ const m=json(root+'manifest.json'),subject=process.argv[2]
+ assert.equal(pin(root+'manifest.json'),subject)
+ const full=json(root+'evidence.json')
+ schema(full,rules,rules)
+ const {review,...rest}=full
+ assert.deepEqual(rest,m.evidence)
+ assert.equal(m.prior,basePin)
+ assert.equal(rest.cases.length,9)
+ for(const file of [...m.files,...rest.cases.flatMap(c=>c.artifacts)])assert.deepEqual(artifact(file.uri),file)
+ for(const r of Object.values(review))assert.equal(r.subject_sha256,subject)
+ console.log('Verified',subject,rest.cases.map(c=>c.id+' '+c.status).join(', '))
+}

@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+node checkpoint.mjs 6a61044f9b518b0b8b0b61099837054dc414f3226a961d62f782316733a1301a
+bash verify.sh
+bash ../../../dev4-r2/audit.sh
+node supplement/a01/audit.mjs | cmp - supplement/a01/matrix.json
+for path in a05 a08 a09/independent; do
+ (cd "supplement/$path" && shasum -a 256 -c SHA256SUMS >/dev/null)
+done
+(cd supplement/a09 && shasum -a 256 -c archive.sha256)
+grep -q 'PASS inside control' supplement/a04/sandbox.log
+grep -q '5 passed; 0 failed' supplement/a04/results.log
+jq -e '.status=="PASS" and (.misses|length)==4 and all(.misses[];.blocked)' supplement/a07/decision.json
+jq -e '.mission.byte_equal and .mission.status=="passed" and .mission.attempt==2 and .journey_match and .release==false' supplement/a09/independent/summary.json
+jq -e --slurpfile p provenance.json '.status=="PASS" and .hosted==false and .source==$p[0].source' supplement/a09/local-job.json
+for suite in code functional security performance;do grep -F "Forgegentic check: $suite passed" supplement/a09/local-job.log;done
+(cd ../../../a09-trial && shasum -a 256 -c evidence/SHA256SUMS >/dev/null && bash audit.sh)
+jq -es '.[0].missions[0].phase=="verified" and .[0].missions[0].attempt==2 and .[-1].stopped==true' ../../../a09-trial/evidence/restart.ndjson

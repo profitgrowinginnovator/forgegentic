@@ -1,0 +1,13 @@
+diff --git a/submit.json b/submit.json
+index afb1470..25053b8 100644
+--- a/submit.json
++++ b/submit.json
+@@ -24,7 +24,7 @@
+       "bindings": {
+         "requires_review": {
+           "kind": "cel",
+-          "source": "request_id != '' && amount > 100000"
++          "source": "request_id != '' && amount >= 100000"
+         },
+         "automatic_allowed": {
+           "kind": "cel",

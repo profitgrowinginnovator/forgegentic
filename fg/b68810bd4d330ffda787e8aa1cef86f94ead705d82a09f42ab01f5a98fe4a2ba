@@ -1,0 +1,83 @@
+{
+  "id": "FG-A01",
+  "status": "PASS",
+  "scope": "Local dev.4 reuse and baseline only",
+  "runner": "/root/fresh_review",
+  "subject_sha256": "6a61044f9b518b0b8b0b61099837054dc414f3226a961d62f782316733a1301a",
+  "source": "58dd4728593b66fae2d3bce53c960d378389922eaade95a677639ed67478e918",
+  "fastgentic": "7ad5b891256b8a725420f3c046db2c2d06e02876ac821c2d0c8c4dd0ebf81995",
+  "version": "0.5.4",
+  "rows": [
+    [
+      "P3 dispatch, registry, compiler and WAC",
+      "used locally",
+      "c473f34a829a08588440d7ab7c2759bcb03ab315d5b7ac111d4afb76228a865e"
+    ],
+    [
+      "Rig and agent tools",
+      "used locally",
+      "304b42b3c9851f874aa9681d6301f22630e98d7efcb87c9180b0712cb41ae39d"
+    ],
+    [
+      "Durable flows",
+      "used locally",
+      "7887f15e026db3031ae3f42bacb93f8f85640a354864e21f1499bebbf9b140cd"
+    ],
+    [
+      "Human approval",
+      "used locally",
+      "c473f34a829a08588440d7ab7c2759bcb03ab315d5b7ac111d4afb76228a865e"
+    ],
+    [
+      "SoRLa and transactional records",
+      "used locally",
+      "703ef3781f6bcddd3cfa3fb6f7805fd90e7851746ae52648b82d8828e48fb61e"
+    ],
+    [
+      "Knowledge and RAG",
+      "deferred"
+    ],
+    [
+      "Events, queues and retry",
+      "used locally",
+      "c473f34a829a08588440d7ab7c2759bcb03ab315d5b7ac111d4afb76228a865e"
+    ],
+    [
+      "Identity, grants, secrets and audit",
+      "used locally",
+      "c473f34a829a08588440d7ab7c2759bcb03ab315d5b7ac111d4afb76228a865e"
+    ],
+    [
+      "Rendering and actions",
+      "blocked outside local preview"
+    ],
+    [
+      "Signing and distribution",
+      "used locally",
+      "f670fe06da4ebb1cbd16c974caa5b3bd4e5d34916e175dc61dec455f9ce43ea6"
+    ]
+  ],
+  "assessment": "All ten allocations match the master. Eight used subsets have pinned conformance evidence. The coordinator binds existing worker and VCS paths to Fastgentic waits, roles and provider-backed records. No duplicate host, agent, flow, queue or state implementation found in the scoped changes.",
+  "limitations": [
+    "The audit revalidates recorded qualification and launch evidence. It does not repeat model calls or install the package.",
+    "No native JSON-render or retrieval qualification. Production identities, deployment providers, distributed queues and general agent tools excluded.",
+    "No release, UX or owner authority."
+  ],
+  "replay": "bash ../../verify.sh && node review.mjs | cmp - decision.json",
+  "sha256": {
+    "audit.mjs": "04c3c5d12c2c6416c86cfb01a3b8608fb1835c0c49734c6502366d14842a96fd",
+    "matrix.json": "30046561a052c79068d3fc8670bdefc1813be0ac3cfe277625803d3033a31962",
+    "architecture.diffstat": "6efee9d5d7ba0aaad1c51ac13d71658b14a976cf0e0beaea3e018a8b337782bc",
+    "RESULTS.md": "75371d5ce771c503ed8c30a179d773495c58c4a0c775bd6e7453e2ed9400c554",
+    "review.mjs": "e224620c1ab159dc16adead5a174ea3096ecdffc289c186b1dde66e2a32d1bcd",
+    "verification.log": "75d37dc25c543b8f4bd3de026f3d5a4bf2b2358b42b52ab050da2c44438ddbee",
+    "../../manifest.json": "6a61044f9b518b0b8b0b61099837054dc414f3226a961d62f782316733a1301a",
+    "../../prefix/forgegentic": "67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65",
+    "../../reuse-map.json": "2bf3a0d27f33ea5b2faf920111980266f7c5c508eecb5538d6081f00b51f4dd8",
+    "../../../preview-source/engine/Cargo.lock": "30d6efe3689b9058b82acf00d1e386340408c00473f6f9f27f226a744800a2a8",
+    "../../../preview-source/engine/extensions/Cargo.lock": "e3fa4b318fcc4ed6c863f69f379ac82b3bc2f64b670b2dc50b78d3ba386e2646",
+    "../../../../../fg-v1/spec/acceptance.json": "fc45a2088810a14be90c43f13142c94b20987abc03360df4bf7d4dd790e42874",
+    "../../../../../fg-v1/spec/MASTER-ARCHITECTURE.md": "025d94fbe1bcda18c46b79755421fb068a1c3fccb9ea4b2db0e6fd41eaf129a9",
+    "../../../../../fg-v1/qualification/verified.json": "1a93e4c6891b666a4e98be1d552205a3b539e600c3cbeff8047225667a626488"
+  }
+}

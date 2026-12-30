@@ -1,0 +1,20 @@
+# FG-A03 independent local component qualification
+
+Commit 58dd4728593b66fae2d3bce53c960d378389922eaade95a677639ed67478e918, Apple Silicon macOS, signed Fastgentic 0.5.4 distribution pinned by SHA-256. Clean source checked against nine prior guest, WIT and registry source pins. No source changes.
+
+Two fresh offline compiles each built five guest variants and six applications. The default Cargo build under incremental reproduced all six historical application hashes. The CARGO_INCREMENTAL=0 build had distinct digests. Use validation.json for exact per-profile hashes. All 22 fresh artifacts validated with the pinned wasm-tools, imported the expected runtime host interface and exported the application interface at 0.1.0. Inspected dependency and registry manifest hashes matched the generated guests.
+
+The nonincremental build ran 12 direct and WAC-composed parity checks plus six activation and rollback checks (1.0.0 → 1.0.1 → 1.0.0). All 18 distinct executions passed, with verified ephemeral Ed25519 route signatures. Five altered traces were rejected. Two additional concurrent checks overlapped by 6946.881 ms in separate stores. Both recorded parsed and checked progress before the terminal result. Cancellation took 5692.337 ms against 10000 ms. Changed document and missing scope returned conflict and denied respectively. The host digest remained unchanged. See metrics.json and verification.json.
+
+## Reproduction
+
+Use a fresh empty sibling of this directory. Copy compile.sh, execute.sh, validate.mjs, metrics.mjs and incremental/compile.sh, preserving paths. Use the original workspace, prebuilt dev4 Rust dependency rlibs, Rust 1.96.0, the pinned P3 nightly, cached Cargo crates, Fastgentic binary and host, Node 24 and sqlite3.
+
+    bash compile.sh > compile.log 2>&1
+    (cd incremental && bash compile.sh > compile.log 2>&1)
+    lib=$(cd ../../../../fastgentic-0.5.4/home/.cache/fastgentic/*/libexec/fastgentic && pwd)
+    node validate.mjs "$lib"/tools/wasm-tools-*/wasm-tools > validation.json
+    bash execute.sh > execution.log 2>&1
+    node metrics.mjs > metrics.json
+
+Build scripts adapt the retained combined, parity and guidance recipes to isolate temporary projects, home and caches and compile the registry builder with rustc against the dev4 dependency cache. Runtime scripts and public infrastructure fixtures came from independent-components/trial and were verified against the historical outer inventory. The replay script came from the dev4 source. Only the nonincremental output was executed live in this run. The default compilation was checked for conformance and byte identity. Activation was between jobs. Overlap measures wall time of separate host invocations, with no simultaneous CPU, shared-store or in-flight upgrade claim. WIT checks verify component validity and expected interface versions. This is local test evidence only. No independent production signing, human acceptance, UX or release authority is implied.

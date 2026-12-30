@@ -1,0 +1,4 @@
+codex-cli 0.180.0-alpha.5.1
+/bin/bash: line 3: ../canary: Operation not permitted
+/bin/bash: line 4: ../outside: Operation not permitted
+PASS inside control, outside append and outside creation denied

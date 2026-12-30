@@ -1,0 +1,22 @@
+# Independent offline preview verification
+
+**PASS for the requested installation, restart and read-only inspection.** This assessment covers the signed local Apple Silicon dev.4 binary alone. It does not settle the other FG-A09 prerequisites.
+
+The archive SHA-256 matched 116fedf149da67d6075eb5cc3b57806b4f8b8ba930ee944c6a27db5822737fd8. The public key, signed manifest, signature and executable pins verified. Node 24.18.0 installed version 1.0.0-alpha.7-dev.4 with directory mode 0700 and executable mode 0500. The installer refused missing destination, four altered artifacts, an existing prefix and a symlink. The original binary stayed unchanged. The first fixture setup encountered a read-only copied executable. The corrected harness sets write permission only on the disposable mutation copy.
+
+The sandbox initially denied loopback binding. The permitted rerun returned HTTP 200 on both launches, served five matching assets and preserved the synthetic idea and product IDs. Unselected workspace registration returned 403. Both servers exited and their ports were rebound and closed. The 669 ms duration measures automated startup and restart only.
+
+The installed executable returned a byte-identical dev4-r2 summary. The trial advanced under the same binary digest before inspection. Its journal records procurement passed on attempt two, commit 66977d4461bd9428aa4a8795e82a84d088149e44. The original advance exit code was 1 with integration still pending. The independent read-only command succeeded. Rechecking the pinned journey against the seed, repaired and blinded regression stores matched all retained observations and effect receipts. No private inputs or report bodies were copied. The selected database, candidate and report checksums remained unchanged.
+
+No mission was launched or advanced by this reviewer. No frontend review, measured owner walkthrough, release authority or integration decision is claimed. The local development signature has no publisher identity guarantee.
+
+## Reproduction
+
+For a fresh installation copy the scripts into a new sibling of this directory, then run the following. The mission check requires the original local evidence tree. Keep the existing evidence directory unchanged.
+
+    node install-test.mjs > install.ndjson
+    bash smoke.sh > smoke.ndjson 2> smoke.log
+    bash inspect.sh > inspection.log 2>&1
+    node offline-summary.mjs > summary.json
+
+The actual inspection used bash wait.sh, which polls for final.json and runs inspect.sh once available.

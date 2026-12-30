@@ -1,0 +1,22 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+src=$(cd ../preview-source && pwd)
+app=$src/apps/prototype
+built=$PWD/../native/apps/prototype
+test "$(git -C "$src" rev-parse HEAD)" = 58dd4728593b66fae2d3bce53c960d378389922eaade95a677639ed67478e918
+test -z "$(git -C "$src" status --short)"
+for f in src public package.json package-lock.json tsconfig.json index.html; do diff -rq "$app/$f" "$built/$f"; done
+for f in "$app"/*.mjs "$app"/*.d.mts; do cmp "$f" "$built/${f##*/}"; done
+runtime=$PWD/runtime
+mkdir "$runtime" prefix
+cp -R "$built/dist" "$runtime/"
+for file in installed-studio managed-workspaces product-store github-store postgres-store; do cp "$app/$file.mjs" "$runtime/"; done
+for file in "$app"/studio-*.mjs; do case "$file" in *.test.mjs) continue;; esac; cp "$file" "$runtime/"; done
+sed -n 's/^version = "\(.*\)"$/\1/p' "$src/engine/Cargo.toml" > "$runtime/version.txt"
+tar -C "$runtime" -czf studio.tar.gz .
+export FORGEGENTIC_BUNDLE_RUNTIME="$PWD/studio.tar.gz" CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
+cargo build --locked --offline --manifest-path "$src/engine/Cargo.toml" --target-dir "$PWD/build"
+install -m 500 build/debug/forgegentic prefix/forgegentic
+shasum -a 256 studio.tar.gz prefix/forgegentic > local.sha256

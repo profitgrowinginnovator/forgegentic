@@ -1,0 +1,37 @@
+# FG-A08 independent review
+
+**PASS for local coordinator resilience and budget enforcement** on dev4 at 58dd4728. decision.json pins the full subject and executable. This supplement leaves the frozen package decision unchanged. UX, owner acceptance and release remain separate decisions.
+
+## Observations
+
+- All 17 selected tests passed in 140.96 seconds. The CLI and local Git checkouts were real. Deterministic workers and simulated remote operations made failures repeatable.
+- A separate SIGKILL during verification followed a nonce-bearing file append. The surviving supervisor excluded a competing coordinator. Two reopens left one append, one attempt and one dispatch/terminal/task sequence. The worker interruption regression separately exercised a fresh checkout on retry.
+- The draft PR double recorded one push and one create despite lost responses and delayed visibility. Reconciliation accepted the matching draft, rejected substitution and disappearance and preserved the stored receipt. See orchestration.rs lines 289–326 and 1387–1477. Live GitHub behavior remains untested.
+- Four attempts comprised the initial attempt and three repairs. Nine journal events ended in one failure with a reproducible diagnostic in results.log. Temporary diagnostic paths expire with the fixture. Replay the test to recreate them.
+- Solution plans require explicit parallelism. The routing trial used one worker. The CLI rejected three workers and five attempts, accepted limits of two workers and four attempts, then preserved an expired budget stop across deadline extension with zero dispatches. These bounds apply to solution plans. This check did not measure simultaneous throughput.
+- The separate routing trial reported 116,505 input tokens including 99,732 cached, and 1,347 output tokens. Monetary cost and active human time remain unknown. These counters do not measure the isolated regression run.
+
+## Protected operations
+
+The older storage proof flags unresolved effects for a different application digest. The routing trial reports receipted effects for each check. FG-A08 exercises simulated failure and safe recovery. The separate unknown outcomes provide no evidence of repetition in this case. Keep those operations blocked pending independent reconciliation before release. No protected operation was retried.
+
+## Verification and replay
+
+Run from this directory with the pinned checkout, local debug dependencies, binary and referenced evidence in place.
+
+```sh
+shasum -a 256 -c SHA256SUMS
+node assess.mjs | cmp - decision.json
+```
+
+For a fresh local run use a new sibling directory to preserve the evidence. Timings and temporary identifiers vary.
+
+```sh
+set -e
+trial=$(mktemp -d ../a08-replay.XXXXXXXX)
+cp test.sh recovery.mjs assess.mjs "$trial/"
+cd "$trial"
+bash -x test.sh > test.log 2>&1
+node recovery.mjs > recovery.ndjson
+node assess.mjs > decision.json
+```

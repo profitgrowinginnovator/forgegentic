@@ -1,0 +1,20 @@
+{
+  "actor": "reviewer",
+  "choice": "approve",
+  "execution": "gateway-4985a76cf4bcb1d9876eac9b02078467a797a1133e8e55cf22a8e4bc7d7aef8a",
+  "note": "Separate agent technical reviewer approves only the isolated dev4-r2 local two-attempt threshold trial. Blinded fixtures are regression cases. Shared account custody is limited. No integration, UX, owner, payments or release approval.",
+  "pins": {
+    "approval": "5e7502b5adf40541eae831c0a6f859740ae84f54ecda3ce1b75755c8004209a1",
+    "baseline": "f2c7afeb6325f425a3aaef3d4ce78f87fd6c8842",
+    "contract": "d395f0bc2b169d607cb0001032e0e6e9ce67f8f0bc36f413cb8aa8c20f46aab8",
+    "criteria": "cb005ef22d936e66c7067c68c0590296ed1c98634011403fde1af201132023d4",
+    "request_id": "f1979463dc7784175fb26d43bf22b840e42d0e7e40c9bf64f3124433ff0e0a39",
+    "review": "84daa29ee076bdedd957e8f49e2a32a86597c5436c6a846a3662b7fd45942f9b",
+    "subject": "f1979463dc7784175fb26d43bf22b840e42d0e7e40c9bf64f3124433ff0e0a39"
+  },
+  "release_authorized": false,
+  "reviewer_key_sha256": "d7d9628a6e127082c993deed54cdf4010de4090ef0a89a136e565a3b12debe36",
+  "revision": 2,
+  "schema": "forgegentic-plan-v1",
+  "subscription": "review"
+}

@@ -1,0 +1,99 @@
+{
+  "subject": "6a61044f9b518b0b8b0b61099837054dc414f3226a961d62f782316733a1301a",
+  "engine": "67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65",
+  "host": "c473f34a829a08588440d7ab7c2759bcb03ab315d5b7ac111d4afb76228a865e",
+  "profiles": 10,
+  "wit": [
+    "valid",
+    "wrong-abi",
+    "empty-world"
+  ],
+  "effects": [
+    [
+      "document",
+      0,
+      null,
+      null
+    ],
+    [
+      "changed",
+      0,
+      null,
+      null
+    ],
+    [
+      "no-scope",
+      0,
+      null,
+      null
+    ],
+    [
+      "denied-effects",
+      0,
+      false,
+      false
+    ],
+    [
+      "allowed-effects",
+      1,
+      true,
+      true
+    ]
+  ],
+  "stale": "forgegentic: reviewer host or deployment changed",
+  "probes": [
+    {
+      "test": "memory-control",
+      "execution": "resident-43771-1798294230176687000",
+      "payload": "34d5a4d4ec5d4b4db6e757d3180a5e0a8a995313404455e3e07b93e454eebdfc",
+      "status": "completed",
+      "failure": null,
+      "elapsed_ms": 9787
+    },
+    {
+      "test": "memory",
+      "execution": "resident-44105-1798294239442463000",
+      "payload": "34d5a4d4ec5d4b4db6e757d3180a5e0a8a995313404455e3e07b93e454eebdfc",
+      "status": "failed",
+      "failure": "exhausted",
+      "elapsed_ms": 9179,
+      "attempts": [
+        0,
+        0
+      ]
+    },
+    {
+      "test": "cpu-control",
+      "execution": "resident-46021-1798294275035782000",
+      "payload": "52c8a67d12cf45056566232e3cb9531ab6d88b377e9b6a620e142d7a757b0ead",
+      "status": "completed",
+      "failure": null,
+      "elapsed_ms": 13026
+    },
+    {
+      "test": "fuel",
+      "execution": "resident-46597-1798294287733510000",
+      "payload": "52c8a67d12cf45056566232e3cb9531ab6d88b377e9b6a620e142d7a757b0ead",
+      "status": "failed",
+      "failure": "exhausted",
+      "elapsed_ms": 9864,
+      "attempts": [
+        0,
+        0
+      ]
+    },
+    {
+      "test": "deadline",
+      "execution": "resident-48528-1798294327419215000",
+      "payload": "52c8a67d12cf45056566232e3cb9531ab6d88b377e9b6a620e142d7a757b0ead",
+      "status": "failed",
+      "failure": "timeout",
+      "elapsed_ms": 11262,
+      "attempts": [
+        0,
+        0
+      ]
+    }
+  ],
+  "release": false
+}

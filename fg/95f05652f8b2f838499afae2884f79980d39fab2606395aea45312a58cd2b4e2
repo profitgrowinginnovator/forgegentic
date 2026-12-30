@@ -1,0 +1,10 @@
+{
+  "runner": "Local clean macOS checkout with isolated Linux Docker suite",
+  "hosted": false,
+  "source": "58dd4728593b66fae2d3bce53c960d378389922eaade95a677639ed67478e918",
+  "workflow_sha256": "429a9c897383129e184bca79e4941f424c46229c17a46163b04e689f69eb27d0",
+  "verifier_sha256": "4b89874d23915b458d2d116ac55e18fb5446006c4fcc4515af77964a83a50f89",
+  "started": "2026-12-26T14:47:05Z",
+  "ended": "2026-12-26T14:48:30Z",
+  "status": "PASS"
+}

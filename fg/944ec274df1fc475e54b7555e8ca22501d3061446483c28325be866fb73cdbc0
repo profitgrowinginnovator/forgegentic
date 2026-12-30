@@ -1,0 +1,11 @@
+# Local dev.4 walkthrough
+
+Use the original checkout. The preview is a signed local debug build for Apple Silicon. The development signature proves integrity against a pinned key. It does not establish publisher identity. The commands below inspect the existing mission without replaying provider writes.
+
+1. From the repository root, run `cd .bootstrap/candidate7d3/qualification/dev4`. Run `bash verify.sh`. Expect both signature checks and the local qualification checks to pass.
+2. Run `prefix/forgegentic --version`. Expect `1.0.0-alpha.7-dev.4`. The independent reviewer verified the clean copy and measured startup, restart and disposable rollback in [the install record](independent/RESULTS.md). The automated run took 2.218 seconds. Owner walkthrough time remains unmeasured.
+3. Run `jq '{phase,status,attempt,decision,integrated}' independent/comparison.json`. Expect a completed two-attempt mission with a passing second attempt and no integration decision. The reviewer compared this build’s read-only status against the original bytes.
+4. Run `jq -r '.cases[] | [.id,.status] | @tsv' ../../../routing-mission-v2/run/task-0-attempt-{1,2}/boundary.json` in Bash or Zsh. The first run fails the 100,000-pence case and replay. All four pass after the worker’s one-character repair. Inspect [the patch](../../../routing-mission-v2/evidence/repair.patch), [the actual app](../../../routing-mission-v2/run/task-0-attempt-2/accepted-tree/) and [the unseen-case evidence](../../../routing-mission-v2/run/task-0-attempt-2/journey.json).
+5. Run `jq -c '{kind,attempts,mission,error}' limits.ndjson`. Changing the active deployment stops the reviewer before worker dispatch. The timeout and resource cases also stop. The control reaches the mandatory review finding. Inspect [the older unresolved effects](../reconciliation.json). Both automatic and SQL remain unknown at revision 8. No retry or manual receipt is authorized.
+
+The autonomous mission ran on the corrected parent engine. Dev.4 independently read the same mission and ran its own regression suite. A new end-to-end owner walkthrough on this binary has not occurred. No service needs to remain running.

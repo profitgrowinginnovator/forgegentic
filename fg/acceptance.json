@@ -1,0 +1,164 @@
+{
+  "schema": "gentics.acceptance.v1",
+  "package": "FG",
+  "predecessor": "Owner approves master architecture and bootstrap budget",
+  "gate": {
+    "required": "all mandatory cases independently evidenced PASS; full prior regression; candidate install; independent and owner approval on exact subject",
+    "unresolved": "BLOCKED",
+    "production_access": false
+  },
+  "cases": [
+    {
+      "id": "FG-A01",
+      "title": "Reality and reuse audit",
+      "mandatory": true,
+      "requirements": [
+        "FG-01"
+      ],
+      "procedure": "Run baseline checks and a documented qualification test per reused capability. Resolve actual toolchain and registry; compare primary data contracts and pin.",
+      "expected": "Reuse map covers every shared capability in master (used, deferred/not needed or blocked with reason); 100% of used capabilities have exact revision/artifact digest and passing conformance evidence; no duplicated host/agent/flow/queue/state implementation created.",
+      "required_evidence": [
+        "reuse-map.json",
+        "dependency lock",
+        "baseline report",
+        "qualification logs",
+        "architecture diff"
+      ]
+    },
+    {
+      "id": "FG-A02",
+      "title": "Durable orchestrator and existing parity",
+      "mandatory": true,
+      "requirements": [
+        "FG-01",
+        "FG-02"
+      ],
+      "procedure": "Execute a development mission with actual Fastgentic flow, agent, human task and stored mission record. Stop process while awaiting approval, restart, approve as separate user; repeat same event; run existing Forgegentic regression suite.",
+      "expected": "One mission and one completion per idempotency key; state and pinned inputs survive restart; 0 unauthorized state transitions; current supported old mission path still passes; no hand-managed external Codex sessions in the normal path.",
+      "required_evidence": [
+        "flow definition and WASM digest",
+        "execution/event receipts",
+        "restart transcript",
+        "prior regression log"
+      ]
+    },
+    {
+      "id": "FG-A03",
+      "title": "P3 and composition conformance",
+      "mandatory": true,
+      "requirements": [
+        "FG-03",
+        "FG-04"
+      ],
+      "procedure": "Compile three real signed components (async reviewer with host-backed read, deterministic checker, evidence collector); invoke independently, then WAC-compose compatible subset and invoke with identical input; stream progress, test nested dispatch and cancel blocked work; install new component version.",
+      "expected": "All WIT/schema conformance tests pass; independent/composed canonical findings equal for same pinned input; >=2 concurrent async checks with timestamp overlap; >=2 progress events before completion; cancellation finishes within 10s of host cancellation for test operation; unchanged host SHA-256; new version can activate and rollback without host rebuild.",
+      "required_evidence": [
+        "WAC/registry locks",
+        "component and host signatures/digests",
+        "test traces",
+        "cancellation log",
+        "rollback record"
+      ]
+    },
+    {
+      "id": "FG-A04",
+      "title": "Access and approvals",
+      "mandatory": true,
+      "requirements": [
+        "FG-02"
+      ],
+      "procedure": "Attempt to approve contract as builder/requester, substitute attachment same name different digest, replay old approval after contract changes, write beyond project sandbox and resume with revoked scope.",
+      "expected": "All >=5 negative cases denied or reapproval required; no protected state changed; actual independent human can approve exact digest; all denial reasons auditable.",
+      "required_evidence": [
+        "permissions test",
+        "input manifests",
+        "before/after digests",
+        "approval receipts"
+      ]
+    },
+    {
+      "id": "FG-A05",
+      "title": "Extension security and failures",
+      "mandatory": true,
+      "requirements": [
+        "FG-03",
+        "FG-04"
+      ],
+      "procedure": "Load corrupt/unsigned, wrong signer, revoked, incompatible WIT and undeclared-dependency components; deny unexpected filesystem/egress, enforce memory/deadline, make mandatory validator time out or unavailable; compare original payload and report.",
+      "expected": "Every invalid artifact rejected before instantiation, forbidden effects zero; mandatory timeout/unavailable prevents progression; safe supported extension succeeds; stale in-flight revision cannot silently rebind; resource-limit failure recorded.",
+      "required_evidence": [
+        "component admission cases",
+        "isolated runner logs",
+        "grant/effect journal",
+        "gate decision"
+      ]
+    },
+    {
+      "id": "FG-A06",
+      "title": "Actual autonomous implementation",
+      "mandatory": true,
+      "requirements": [
+        "FG-05",
+        "FG-06"
+      ],
+      "procedure": "Submit Procurement Review business idea, accept Solution Contract, allow coordinator to build actual app in isolated repo. Independent harness intentionally detects seeded real integration failure, coordinator creates repair mission and retries. Verify after fix using unseen inputs.",
+      "expected": "Recorded initial FAIL for seeded failure, >=1 automatic repair mission, corrected PASS; boundaries 99999/100000/100001 correct; self-approval/stale/duplicate denied or idempotent; no direct human engineering steps, max 3 repair attempts per root cause; criteria digest unchanged throughout.",
+      "required_evidence": [
+        "mission timeline",
+        "test oracle digest",
+        "candidate diffs",
+        "before/after test logs",
+        "generated app definition/release"
+      ]
+    },
+    {
+      "id": "FG-A07",
+      "title": "External lifecycle verifier",
+      "mandatory": true,
+      "requirements": [
+        "FG-05"
+      ],
+      "procedure": "Register signed plan reviewer, block missing required design control, record recommendation and revise plan under approval; invoke mandatory solution validator on candidate and deliberately remove one expected result.",
+      "expected": "Planning feedback appears before build and refers to exact plan digest; approved correction clears intended issue; missing result is BLOCKED not PASS; every required gate has result for exact assessed revision.",
+      "required_evidence": [
+        "plan versions",
+        "verifier output and decision log",
+        "missing-result case"
+      ]
+    },
+    {
+      "id": "FG-A08",
+      "title": "Coordinator resilience and budget",
+      "mandatory": true,
+      "requirements": [
+        "FG-05",
+        "FG-06"
+      ],
+      "procedure": "Interrupt during build or verification, restart from journal; simulate flaky/infrastructure failure with bounded retry, unresolved failure after configured limit, and budget exhaustion.",
+      "expected": "Recovery does not repeat completed irreversible effects; duplicate PR/task receipt is reconciled; at <=3 failed repair attempts the system escalates once with exact repro; budget stop; one coordinator, <=2 concurrent implementers by default; no silent success.",
+      "required_evidence": [
+        "journal and trace",
+        "attempt counters",
+        "blocked decision brief",
+        "active human minutes and costs/unknowns"
+      ]
+    },
+    {
+      "id": "FG-A09",
+      "title": "Independent review candidate",
+      "mandatory": true,
+      "requirements": [
+        "FG-06"
+      ],
+      "procedure": "Create signed installable macOS ARM development candidate from exact clean revision; independent runner installs in clean prefix, launches Studio, performs proving mission and restarts; publish immutable evidence and walkthrough.",
+      "expected": "Install/launch/recovery pass on primary platform; five acceptance levels evidenced; all mandatory FG-A01..09 cases pass, no unresolved P0; target human walkthrough <=30 minutes measured or explicit finding; no production promotion.",
+      "required_evidence": [
+        "release artifact hashes",
+        "clean install log",
+        "browser/API walkthrough",
+        "acceptance report",
+        "CI job and separate review receipt"
+      ]
+    }
+  ]
+}

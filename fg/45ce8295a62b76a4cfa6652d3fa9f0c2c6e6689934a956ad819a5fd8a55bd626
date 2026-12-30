@@ -1,0 +1,232 @@
+{
+  "id": "FG-A08",
+  "requirements": [
+    "FG-05",
+    "FG-06"
+  ],
+  "expected": "Recovery does not repeat completed irreversible effects; duplicate PR/task receipt is reconciled; at <=3 failed repair attempts the system escalates once with exact repro; budget stop; one coordinator, <=2 concurrent implementers by default; no silent success.",
+  "subject_sha256": "6a61044f9b518b0b8b0b61099837054dc414f3226a961d62f782316733a1301a",
+  "binary": "67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65",
+  "status": "PASS",
+  "scope": "Local coordinator resilience and budget only",
+  "runner": "Independent review agent /root/fresh_review",
+  "environment": "macOS arm64, rustc 1.96.0, Node 24, file-only Git, local fixtures",
+  "attempt": 1,
+  "started_utc": "2026-12-26T14:10:17Z",
+  "ended_utc": "2026-12-26T14:12:38Z",
+  "elapsed_ms": 141000,
+  "commands": [
+    "bash -x test.sh > test.log 2>&1",
+    "node recovery.mjs > recovery.ndjson",
+    "node assess.mjs"
+  ],
+  "observed": "17 targeted regressions passed. Separate verification crash produced one receipt across two reopens. One competitor denied. One initial attempt plus three failed repairs produced one terminal escalation. Budget stop persisted. Ambiguous draft receipt reconciled once with local doubles.",
+  "tests": [
+    "cancellation_stops_active_workers_and_prevents_retries_or_descendants",
+    "draft_reconciles_ambiguous_push_and_create_without_duplicate_effects",
+    "draft_solution_stays_local_even_after_acceptance",
+    "empty_candidate_reports_development_block_without_retrying_verification",
+    "exhausted_solution_preserves_one_terminal_diagnostic_on_restart",
+    "immutable_integration_dispatches_from_the_published_commit_and_recovers",
+    "interrupted_review_cannot_dispatch_twice_or_admit_a_worker",
+    "legacy_effect_receipts_prevent_repair_and_integration",
+    "queued_legacy_repair_rechecks_effect_before_dispatch",
+    "scheduler_crash_resumes_under_lock_and_retries_in_a_clean_worktree",
+    "solution_budget_stop_survives_reopen_without_worker",
+    "solution_rejects_changed_inputs_and_excess_repairs_before_dispatch",
+    "solution_repairs_explicit_failure_and_preserves_both_reports",
+    "solution_stops_identical_failed_repair_despite_new_attempt_number",
+    "timeout_stops_the_worker_process_group",
+    "unresolved_effect_stops_repairs_across_restart",
+    "usage_reports_observed_time_and_keeps_untrusted_output_private"
+  ],
+  "exhausted": [
+    {
+      "attempt": 1,
+      "identity": "dispatch/0/1",
+      "kind": "dispatch",
+      "outcome": null
+    },
+    {
+      "attempt": 1,
+      "identity": "terminal/0/1",
+      "kind": "terminal",
+      "outcome": "acceptance_failed"
+    },
+    {
+      "attempt": 2,
+      "identity": "dispatch/0/2",
+      "kind": "dispatch",
+      "outcome": null
+    },
+    {
+      "attempt": 2,
+      "identity": "terminal/0/2",
+      "kind": "terminal",
+      "outcome": "acceptance_failed"
+    },
+    {
+      "attempt": 3,
+      "identity": "dispatch/0/3",
+      "kind": "dispatch",
+      "outcome": null
+    },
+    {
+      "attempt": 3,
+      "identity": "terminal/0/3",
+      "kind": "terminal",
+      "outcome": "acceptance_failed"
+    },
+    {
+      "attempt": 4,
+      "identity": "dispatch/0/4",
+      "kind": "dispatch",
+      "outcome": null
+    },
+    {
+      "attempt": 4,
+      "identity": "terminal/0/4",
+      "kind": "terminal",
+      "outcome": "acceptance_failed"
+    },
+    {
+      "attempt": 4,
+      "identity": "failed/0",
+      "kind": "task",
+      "outcome": "failed"
+    }
+  ],
+  "diagnostic": {
+    "acceptance": [
+      "/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/candidate7d3/qualification/dev4/supplement/a08/trial.S2IMrB5F/.tmpJ8h4CO/accept",
+      "repair"
+    ],
+    "attempt": 4,
+    "baseline": "961bb074cbced80ba188164b734692b7d48fae9b",
+    "candidate": {
+      "base": "961bb074cbced80ba188164b734692b7d48fae9b",
+      "commit": "1813a55646a82bf4688bf97fbfcc38e60d7ccc6b",
+      "files": [
+        "result"
+      ],
+      "tree": "6e04ec93ca2cd1fee0fe479b58a71812d0effe54"
+    },
+    "category": "verification",
+    "failed_checks": [
+      "TC-01"
+    ],
+    "log_sha256": {
+      "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout": "eb415516243db9ae0a17f8f3445569d6f9d109b755ce9d6ed572f41c34f961cb"
+    },
+    "next_action": "stop",
+    "outcome": "acceptance_failed",
+    "reason": "acceptance_failed: attempt limit exhausted (4/4)",
+    "scope": [
+      "result"
+    ],
+    "task": "a",
+    "verifier_sha256": "2ec063e69b84b94de50c7197a24b4bebcd610f985088e7177ff37a40d1ada840"
+  },
+  "blocked_brief": "TC-01 failed four distinct attempts. Stop at the configured ceiling. See terminal diagnostic and exact fixture in orchestration.rs. Do not retry unknown effects.",
+  "supervision": {
+    "active_human_minutes": null,
+    "actual_cost": null,
+    "reason": "No subscription billing or human activity meter. Independent run used deterministic worker doubles. Prior routing trial counters provided separately.",
+    "routing_trial_reported_tokens": {
+      "input_tokens": 116505,
+      "cached_input_tokens": 99732,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1347,
+      "reasoning_output_tokens": 0
+    }
+  },
+  "limitations": [
+    "No external GitHub call. Git and gh doubles exercised the installed draft coordinator.",
+    "Solution plans explicitly supply concurrency. Probe caps are specific to solution plans.",
+    "Prior unknown effects from a different application remain quarantined and unreviewed for release. No protected records were replayed."
+  ],
+  "artifacts": [
+    {
+      "uri": "test.sh",
+      "bytes": 2692,
+      "sha256": "ea933d0c00035160fbab811de88a8205ab5bb963d7945bfe254cc251c063f9a0"
+    },
+    {
+      "uri": "test.log",
+      "bytes": 7762,
+      "sha256": "7dba0b8c4564fe311dab7139ac2e332342c572c5d60aaac3237b144d3605ce07"
+    },
+    {
+      "uri": "orchestration.rs",
+      "bytes": 60876,
+      "sha256": "6d97a1eaaf564a6f176ef0f33bcd2c046c770510a832616aa4785adfd98a7eba"
+    },
+    {
+      "uri": "results.log",
+      "bytes": 4262,
+      "sha256": "d3af6cc1f506978378e18692aa9e995852968eee3ce37d8a055caf0a1085244f"
+    },
+    {
+      "uri": "recovery.mjs",
+      "bytes": 5811,
+      "sha256": "73088854fbd992858927e7032306b7031419c62b544e92a5240027f783d5f305"
+    },
+    {
+      "uri": "recovery.ndjson",
+      "bytes": 2531,
+      "sha256": "9290f78084e8635ced268fbde4258a4bf2f47b6991fc33b17c7381a137c79d22"
+    },
+    {
+      "uri": "started.txt",
+      "bytes": 21,
+      "sha256": "7fd7d973bf74cc7a0d2bea946e5a00d72730ac4d209ec651e23983c696786541"
+    },
+    {
+      "uri": "ended.txt",
+      "bytes": 21,
+      "sha256": "5aa4d6887611572eb90807a23120aa0c3b354d07d6faf3aba4cfaa8909522af6"
+    },
+    {
+      "uri": "assess.mjs",
+      "bytes": 6166,
+      "sha256": "90407ae57b99c9c75aaabb57e50c08c0fe6ca208e91309abc50ddc2e15c9f4e8"
+    },
+    {
+      "uri": "../../../../../fg-v1/spec/acceptance.json",
+      "bytes": 8192,
+      "sha256": "fc45a2088810a14be90c43f13142c94b20987abc03360df4bf7d4dd790e42874"
+    },
+    {
+      "uri": "../../manifest.json",
+      "bytes": 40031,
+      "sha256": "6a61044f9b518b0b8b0b61099837054dc414f3226a961d62f782316733a1301a"
+    },
+    {
+      "uri": "../../prefix/forgegentic",
+      "bytes": 14514896,
+      "sha256": "67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65"
+    },
+    {
+      "uri": "../../../../packet/storage-proof.json",
+      "bytes": 455,
+      "sha256": "8a5846a9cfb5f448db31d2ed215a3c9aa37daa35bb563fa243e364c6e77c04e2"
+    },
+    {
+      "uri": "../../../../../routing-mission-v2/evidence/plan.json",
+      "bytes": 4866,
+      "sha256": "a7d3dc597781181e308daef3fb8895ae9c22b8e9c5e12aecb0852bbdfa6fa332"
+    },
+    {
+      "uri": "../../../../../routing-mission-v2/evidence/worker-usage.json",
+      "bytes": 331,
+      "sha256": "aa5f151333b2b937e07bf19ded0e580e166d3c82d618c35ad8009a1b8e5d9316"
+    },
+    {
+      "uri": "../../../../../routing-mission-v2/run/task-0-attempt-2/journey.json",
+      "bytes": 3065,
+      "sha256": "df3bb52b6b0a72891509bcc1d3e2da37062bbca42b3f2ca0ad4febfc90d6eb7b"
+    }
+  ],
+  "release": false
+}

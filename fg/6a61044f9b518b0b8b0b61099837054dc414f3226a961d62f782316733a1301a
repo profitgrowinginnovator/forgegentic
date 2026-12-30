@@ -1,0 +1,1087 @@
+{
+  "scope": "Local dev.4 review only",
+  "plan_subject": "176a75218078b3af015887d281b3f9b155eabd5754f54b05e80e8c3c3b70a626",
+  "verifier": "63a8c3821b660ef279f9598f48c825f4f70c690c0487df0df4f5cc1788b8366d",
+  "independent_oracle": "85ef7eb36654faff51f7b0c1fbbe06017b2480702114cdc8818f71dee93d6aa8",
+  "files": [
+    {
+      "uri": "../../../fg-v1/SOLUTION-CONTRACT.md",
+      "bytes": 2975,
+      "sha256": "d395f0bc2b169d607cb0001032e0e6e9ce67f8f0bc36f413cb8aa8c20f46aab8"
+    },
+    {
+      "uri": "../../../fg-v1/evidence/fastgentic-054.json",
+      "bytes": 3830,
+      "sha256": "c17b6a6214f8a568e2070682b07b34549db14b02b3e3d3f99682fa2b15a7539b"
+    },
+    {
+      "uri": "../../../fg-v1/inputs/Codex-Bootstrap-Forgegentic.md",
+      "bytes": 10240,
+      "sha256": "78d4be80d498c4e9f9516995385038f6882a403d9abb54297ca5ec3be9b4c825"
+    },
+    {
+      "uri": "../../../fg-v1/inputs/Forgegentic-Autonomous-Solution-Delivery.zip",
+      "bytes": 28198,
+      "sha256": "6e35086cb364812e276fbc13d4ca321de5a1ae7d8ab93b1005bd6473d1f3abda"
+    },
+    {
+      "uri": "../../../fg-v1/inputs/Gentics-Master-Architecture.md",
+      "bytes": 23539,
+      "sha256": "025d94fbe1bcda18c46b79755421fb068a1c3fccb9ea4b2db0e6fd41eaf129a9"
+    },
+    {
+      "uri": "../../../fg-v1/reuse-map.json",
+      "bytes": 16113,
+      "sha256": "bd98b25a6019e429b5210a1f2f2e03ff0269d897368e8822205e8fcba85f9407"
+    },
+    {
+      "uri": "../../../fg-v1/spec/acceptance.json",
+      "bytes": 8192,
+      "sha256": "fc45a2088810a14be90c43f13142c94b20987abc03360df4bf7d4dd790e42874"
+    },
+    {
+      "uri": "../../../fg-v1/spec/attachment-manifest.json",
+      "bytes": 1830,
+      "sha256": "0abd34568d2e394f651b6fe714ca144ae7badc3ce4c2e8301908496b9cfbc167"
+    },
+    {
+      "uri": "../../../fg-v1/spec/evidence.schema.json",
+      "bytes": 6526,
+      "sha256": "03f952f523b4d44a22cbadcb8139db421cfc088ca0c84567ae27bef5b019e9b8"
+    },
+    {
+      "uri": "../../../independent-oracle/SHA256SUMS",
+      "bytes": 1035,
+      "sha256": "85ef7eb36654faff51f7b0c1fbbe06017b2480702114cdc8818f71dee93d6aa8"
+    },
+    {
+      "uri": "../../../independent-oracle/runner-v2/SHA256SUMS",
+      "bytes": 297,
+      "sha256": "5c5abaadb60708324c95ca8c4e40151393a6578819da8dc28fe6bdd99c168ac2"
+    },
+    {
+      "uri": "../../../routing-mission-v2/CHECKSUMS",
+      "bytes": 2251,
+      "sha256": "b7ce7bd72eb6a4c60474663cc9fdd4c490edf4b4338918d1b4ae5bde38587a93"
+    },
+    {
+      "uri": "../../../routing-mission-v2/README.md",
+      "bytes": 4885,
+      "sha256": "f6c55679d96f799280601a4a99054db8772a7bab6eedc7f81a33e1ed5e614dd2"
+    },
+    {
+      "uri": "../../../routing-mission-v2/audit.sh",
+      "bytes": 1820,
+      "sha256": "cba767d58c4c8edff694c560a3fb5ea91e545e3a990f06c90ec473b65ea4907b"
+    },
+    {
+      "uri": "../../../routing-mission-v2/evidence/plan.json",
+      "bytes": 4866,
+      "sha256": "a7d3dc597781181e308daef3fb8895ae9c22b8e9c5e12aecb0852bbdfa6fa332"
+    },
+    {
+      "uri": "../../../routing-mission-v2/evidence/repair.patch",
+      "bytes": 389,
+      "sha256": "c3b24777b6d3cae69c04d9614b9e328da3e5fc58c8e481248f0b71b0d45226f9"
+    },
+    {
+      "uri": "../../../routing-mission-v2/evidence/repeat.json",
+      "bytes": 4866,
+      "sha256": "a7d3dc597781181e308daef3fb8895ae9c22b8e9c5e12aecb0852bbdfa6fa332"
+    },
+    {
+      "uri": "../../../routing-mission-v2/evidence/request.json",
+      "bytes": 1219,
+      "sha256": "e04635818c07761bba13d5c28e34d78ea64fe2c7189a2804801788712655a245"
+    },
+    {
+      "uri": "../../../routing-mission-v2/evidence/request.json.sig",
+      "bytes": 314,
+      "sha256": "d2d5742c76b9d27505e6382273ab6325afa937d7e540246879dc3ab683e393ab"
+    },
+    {
+      "uri": "../../../routing-mission-v2/evidence/worker-usage.json",
+      "bytes": 331,
+      "sha256": "aa5f151333b2b937e07bf19ded0e580e166d3c82d618c35ad8009a1b8e5d9316"
+    },
+    {
+      "uri": "../../../routing-mission-v2/original/plan-review/decision.json",
+      "bytes": 1780,
+      "sha256": "704f04009946fc95c29c008bad1f50eb40f4c96f34f129e5e7ec63e4712e0030"
+    },
+    {
+      "uri": "../../../routing-mission-v2/rebuild/result.json",
+      "bytes": 1727,
+      "sha256": "93878c23cd623e5ef0260afe736087085bf62f5549ed3ef09f142ee2e3685927"
+    },
+    {
+      "uri": "../../../routing-mission-v2/run/mission/completed.json",
+      "bytes": 1048,
+      "sha256": "df92df8cfa678ecc42ccef5856d893157428da62cc98a3719a57bf064920e41d"
+    },
+    {
+      "uri": "../../../routing-mission-v2/run/mission/signed-decision.json",
+      "bytes": 1477,
+      "sha256": "09f7a9d1096a5fcc7b9737b506b660e188249cd6c54e95a973b04877693ffe3d"
+    },
+    {
+      "uri": "../../../routing-mission-v2/run/plan-review/decision.json",
+      "bytes": 1781,
+      "sha256": "67f6f960083ac994d852d62daba00e0c63d982bcef381fbf09055dbcfce25b40"
+    },
+    {
+      "uri": "../../../routing-mission-v2/run/task-0-attempt-1/boundary.json",
+      "bytes": 1852,
+      "sha256": "96aaf7e504d61e37df81dda75cb7ebcd969597bfc266214e991bf2e44f054c73"
+    },
+    {
+      "uri": "../../../routing-mission-v2/run/task-0-attempt-2/boundary.json",
+      "bytes": 2159,
+      "sha256": "2cc1b7a6cfa69e322201c049f0da5c7a4bc59e4f9dfb92b21c2878f8e35f76e5"
+    },
+    {
+      "uri": "../../../routing-mission-v2/run/task-0-attempt-2/journey.json",
+      "bytes": 3065,
+      "sha256": "df3bb52b6b0a72891509bcc1d3e2da37062bbca42b3f2ca0ad4febfc90d6eb7b"
+    },
+    {
+      "uri": "../../../routing-mission-v2/verify.mjs",
+      "bytes": 3969,
+      "sha256": "63a8c3821b660ef279f9598f48c825f4f70c690c0487df0df4f5cc1788b8366d"
+    },
+    {
+      "uri": "../fixed-smoke.log",
+      "bytes": 4404,
+      "sha256": "68b063ed5fb5993ad6bea8de55d188db30496bab31c3d810c753084a45f6537b"
+    },
+    {
+      "uri": "../functional.log",
+      "bytes": 6469,
+      "sha256": "f31af035a0d235021d2cff267de08ce7807a64343ced72c9d7edef2e7bf71344"
+    },
+    {
+      "uri": "../preview-source/engine/Cargo.lock",
+      "bytes": 19048,
+      "sha256": "30d6efe3689b9058b82acf00d1e386340408c00473f6f9f27f226a744800a2a8"
+    },
+    {
+      "uri": "../preview-source/forgegentic.verify.Dockerfile",
+      "bytes": 1377,
+      "sha256": "7e233ebda316d59dd6fcc302163c04a5f1e1a200577e4980b853d8ab9e1dee64"
+    },
+    {
+      "uri": "../preview.patch",
+      "bytes": 2816,
+      "sha256": "da6838a61fc32a4472ebe7d08dbf233457ff45b75ff4add754f69ac228830c13"
+    },
+    {
+      "uri": "../qualify.mjs",
+      "bytes": 5340,
+      "sha256": "cd8fdaf2c78d82228f6d2efac9fcd6928f1eec7346cffbefd55d3a306b124445"
+    },
+    {
+      "uri": "../reconciliation.json",
+      "bytes": 455,
+      "sha256": "8a5846a9cfb5f448db31d2ed215a3c9aa37daa35bb563fa243e364c6e77c04e2"
+    },
+    {
+      "uri": "../technical-review.md",
+      "bytes": 3934,
+      "sha256": "b2cda144304cea2bccc466edcaf7e431e6a570dc4a1f44c250084b5bf81856f7"
+    },
+    {
+      "uri": "../validate.sh",
+      "bytes": 2022,
+      "sha256": "b8031b3ef8239e02affe7fea31c6cab62bebba3f37ab7f57f6d119ec2cf8089a"
+    },
+    {
+      "uri": "../verification.patch",
+      "bytes": 2111,
+      "sha256": "4422e458f14b52bc010cf27dee68782dd5ee40446567ee49499553c5c2f4b62f"
+    },
+    {
+      "uri": "WALKTHROUGH.md",
+      "bytes": 2171,
+      "sha256": "944ec274df1fc475e54b7555e8ca22501d3061446483c28325be866fb73cdbc0"
+    },
+    {
+      "uri": "admission-review.md",
+      "bytes": 2834,
+      "sha256": "2ae0a640758121723962d1571be039b18be69474dd4f7f54752642b755dddc58"
+    },
+    {
+      "uri": "build.log",
+      "bytes": 2554,
+      "sha256": "36dd5101fa80227f543a90ffcffa0049dd4dcdb77b7b7a30f59085882596bf36"
+    },
+    {
+      "uri": "check.mjs",
+      "bytes": 4036,
+      "sha256": "d65fbfbb7129c55c4b9b8a9ed75283176d59cb842f6e28451e35ece5c2eefd9e"
+    },
+    {
+      "uri": "checkpoint.mjs",
+      "bytes": 10032,
+      "sha256": "8248f3a20fd9e1ee2fcab036538fd48bdf84c15f669decf4e8e87b3036606289"
+    },
+    {
+      "uri": "components/RESULTS.md",
+      "bytes": 2971,
+      "sha256": "fcfcfb8ee4f3646fe9d175659b1787ad7891ca28ce0a0b89200042a75787fb4d"
+    },
+    {
+      "uri": "components/SHA256SUMS",
+      "bytes": 9648,
+      "sha256": "ecbe2e3396a2a9e28f180f853f590a25ab8a150fe4dba15966c6bef60277ce8e"
+    },
+    {
+      "uri": "components/metrics.json",
+      "bytes": 332,
+      "sha256": "86bb5a62c67d9ec73b569c5e2fac20280e3ea27d4d10069e8444f5661fd5f39e"
+    },
+    {
+      "uri": "components/validation.json",
+      "bytes": 2247,
+      "sha256": "e6a3f37a1b90027f75395bb62b5e075a51aa70fa9aa31edaad07b720238150f0"
+    },
+    {
+      "uri": "components/verification.json",
+      "bytes": 509,
+      "sha256": "4c1a5ee0bc6ccee53a97c99999413f82cfa4236d51062e2f060cbddd3053098d"
+    },
+    {
+      "uri": "container.log",
+      "bytes": 34252,
+      "sha256": "826eb10a884c04db70ab5f1b3147c22532c1540c2a40d3bb4a8c5a571d5eaffd"
+    },
+    {
+      "uri": "default.log",
+      "bytes": 9644,
+      "sha256": "bbe7e09bf31bfcc33516926f86f98e1f2d9a9d8ecb9f1fc2d7bcbaab055e95d5"
+    },
+    {
+      "uri": "development.pub",
+      "bytes": 113,
+      "sha256": "19b62a9b49e87b18af3df887c3d1167794a1da3e9dcbfa701e5300a92e237354"
+    },
+    {
+      "uri": "incompatible.mjs",
+      "bytes": 2987,
+      "sha256": "bcbcd0aac99988c4f69ffa0aafe9a6fc0338f1ba5f380fc0a7b66cacb8928c60"
+    },
+    {
+      "uri": "independent/RESULTS.md",
+      "bytes": 1355,
+      "sha256": "ee2c80c5980c0f4dba0832df26a7b40b8919c3a1375424e3b58477ddcbc49758"
+    },
+    {
+      "uri": "independent/clean.log",
+      "bytes": 3256,
+      "sha256": "02264a157da3e63f7876495066c085fdc1e0370fe384bb7d4ff605c20e55abd5"
+    },
+    {
+      "uri": "independent/comparison.json",
+      "bytes": 484,
+      "sha256": "fb1fadd7190a4e9c5eb350e225ef4516b5b0e0c6df9b3b3e93c86bd126689bf4"
+    },
+    {
+      "uri": "independent/evidence.sha256",
+      "bytes": 1016,
+      "sha256": "460993ed6af2c1f1a534156ce5cf42f78b3d4e54117f5d65c36e5dc3f74ecbc7"
+    },
+    {
+      "uri": "install.sh",
+      "bytes": 1259,
+      "sha256": "d61c42c04f9f6ca1c9495748975522c27b5584db2029ad7fcfb9d6df0462388a"
+    },
+    {
+      "uri": "installed-denials-1.ndjson",
+      "bytes": 3439,
+      "sha256": "c5f2ddc73d8b81a5d518b233fdacb3593d17a6c20b2ef1139fb1c8ed3952fe2a"
+    },
+    {
+      "uri": "installed-denials-2.ndjson",
+      "bytes": 3439,
+      "sha256": "ae83991629d61fa849e1c76c970ea31b709e75d57bec264bbf820cda350ab679"
+    },
+    {
+      "uri": "installed-profiles-1.ndjson",
+      "bytes": 1644,
+      "sha256": "1b01452cdcae82ac24d690b2ea9d0d887b12483726e68adcc7e55124c8c54920"
+    },
+    {
+      "uri": "installed-profiles-2.ndjson",
+      "bytes": 1644,
+      "sha256": "1b01452cdcae82ac24d690b2ea9d0d887b12483726e68adcc7e55124c8c54920"
+    },
+    {
+      "uri": "installed.sh",
+      "bytes": 742,
+      "sha256": "144700d33cf653d6f72ef3b6438c37221d618aa6d5da5b4fc3dd0ae998ac3877"
+    },
+    {
+      "uri": "isolation.ndjson",
+      "bytes": 12262,
+      "sha256": "acb27163e082760842124ed1878df07a80a32fa731585081f0175f637cedf5f5"
+    },
+    {
+      "uri": "isolation.sh",
+      "bytes": 641,
+      "sha256": "1e13d881a1b95e8b994af160f6ac4a3109ca92c8de4cc0c043eaaad22550b308"
+    },
+    {
+      "uri": "limit-run/deadline/run/plan-review/step-0.stderr",
+      "bytes": 32,
+      "sha256": "1faea31ed776e474cd0c2854043bc76c7fc234ab1a36ab8eff97c05e3c862b89"
+    },
+    {
+      "uri": "limit-run/fuel/run/plan-review/step-0.stderr",
+      "bytes": 37,
+      "sha256": "371157ee68456fd3c70827948535b7c86a06fa67e9a38f41b491830b7dbe945a"
+    },
+    {
+      "uri": "limit-run/memory/run/plan-review/step-0.stderr",
+      "bytes": 31,
+      "sha256": "e10acb7e4b0823adbcd98ad2524cc3b5a5eb712928deadba5baa1560ea84206e"
+    },
+    {
+      "uri": "limits.mjs",
+      "bytes": 3107,
+      "sha256": "77c89c579ede7e81160c8e3c44f2872287b36bc4b0932453d5d0b3a1788329f3"
+    },
+    {
+      "uri": "limits.ndjson",
+      "bytes": 935,
+      "sha256": "7f274f56e6aaf74184af971121d92f2328e3f24aa9558b09fdb402b91081464d"
+    },
+    {
+      "uri": "live.log",
+      "bytes": 4328,
+      "sha256": "ebfc1ebc9e2eb3eb7d928773df7f401c56d11e27ce6e7f94281f9f3e1bbe2b67"
+    },
+    {
+      "uri": "live.sh",
+      "bytes": 1123,
+      "sha256": "669e2e456e5dbfbe24ad0c5709e17082e6e3e0ad55e17451423ee15612e17e6d"
+    },
+    {
+      "uri": "prefix/forgegentic",
+      "bytes": 14514896,
+      "sha256": "67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65"
+    },
+    {
+      "uri": "provenance.json",
+      "bytes": 1013,
+      "sha256": "ad9f7ad0398a789646a2d1c24c342b3ebe503cd497d0db91b2a7995943783165"
+    },
+    {
+      "uri": "provenance.mjs",
+      "bytes": 1700,
+      "sha256": "ad40600211b3899cdedd54efc58370fc16d92748a9069707f76e9c7442f3d02e"
+    },
+    {
+      "uri": "provenance.sig",
+      "bytes": 64,
+      "sha256": "c3c1ce7ef0a000bb7e2843986756ca189a7ec33d2e7fb8c8825126fc255d5a4a"
+    },
+    {
+      "uri": "reuse-map.json",
+      "bytes": 11097,
+      "sha256": "2bf3a0d27f33ea5b2faf920111980266f7c5c508eecb5538d6081f00b51f4dd8"
+    },
+    {
+      "uri": "reuse.mjs",
+      "bytes": 3491,
+      "sha256": "55df446ee74385199815044e12f364449a99474ecec8e4a6b9471336d592ee05"
+    },
+    {
+      "uri": "studio.tar.gz",
+      "bytes": 1153921,
+      "sha256": "ef0d8ccfa91a84348abc2737ae0646a4516ec648e0b3fb1ea937172c4a5275a8"
+    },
+    {
+      "uri": "suite.sh",
+      "bytes": 362,
+      "sha256": "0a96792397c45cd2f09399b0f826aecd4cf6a8bc519d111ea16374a52bfc4cac"
+    },
+    {
+      "uri": "upgrade.mjs",
+      "bytes": 5160,
+      "sha256": "b9e08d0383c7e58e43a2ca8786c8889cbadd7216ef5b5f741b7447f674d80a32"
+    },
+    {
+      "uri": "upgrade.ndjson",
+      "bytes": 467,
+      "sha256": "2728cbb94c2d8dc59d74f4f68a64040747001821804fbc56b871d3a6f729779e"
+    },
+    {
+      "uri": "validation.log",
+      "bytes": 964,
+      "sha256": "75d37dc25c543b8f4bd3de026f3d5a4bf2b2358b42b52ab050da2c44438ddbee"
+    },
+    {
+      "uri": "verify.sh",
+      "bytes": 235,
+      "sha256": "6d651d2e825332f42bfb35242d8de79b057dca57775b5dc677e56b97d9d4fe43"
+    },
+    {
+      "uri": "wit-run/empty-world/run/plan-review/step-0.stderr",
+      "bytes": 16,
+      "sha256": "36e8103bccc4cc0f80ae1bb88daabc7f84c64c256cddbd9de5452124a56bfaa5"
+    },
+    {
+      "uri": "wit.ndjson",
+      "bytes": 970,
+      "sha256": "ee6ae9f5788ceeab62d4f5002b0f55114189afd5e41ce75f2cbd88015104c8d0"
+    }
+  ],
+  "evidence": {
+    "package": "FG",
+    "contract_sha256": "d395f0bc2b169d607cb0001032e0e6e9ce67f8f0bc36f413cb8aa8c20f46aab8",
+    "acceptance_sha256": "fc45a2088810a14be90c43f13142c94b20987abc03360df4bf7d4dd790e42874",
+    "candidate": [
+      {
+        "repository": "Forgegentic",
+        "revision": "58dd4728593b66fae2d3bce53c960d378389922eaade95a677639ed67478e918",
+        "tree": "65446db2aec31b4a2cb7a1ab2ff47c2fad589e97402afa24148793a3e0d89e96",
+        "artifacts": [
+          {
+            "uri": "prefix/forgegentic",
+            "bytes": 14514896,
+            "sha256": "67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65"
+          },
+          {
+            "uri": "studio.tar.gz",
+            "bytes": 1153921,
+            "sha256": "ef0d8ccfa91a84348abc2737ae0646a4516ec648e0b3fb1ea937172c4a5275a8"
+          },
+          {
+            "uri": "../preview-source/engine/Cargo.lock",
+            "bytes": 19048,
+            "sha256": "30d6efe3689b9058b82acf00d1e386340408c00473f6f9f27f226a744800a2a8"
+          },
+          {
+            "uri": "../preview-source/forgegentic.verify.Dockerfile",
+            "bytes": 1377,
+            "sha256": "7e233ebda316d59dd6fcc302163c04a5f1e1a200577e4980b853d8ab9e1dee64"
+          },
+          {
+            "uri": "../preview.patch",
+            "bytes": 2816,
+            "sha256": "da6838a61fc32a4472ebe7d08dbf233457ff45b75ff4add754f69ac228830c13"
+          },
+          {
+            "uri": "install.sh",
+            "bytes": 1259,
+            "sha256": "d61c42c04f9f6ca1c9495748975522c27b5584db2029ad7fcfb9d6df0462388a"
+          },
+          {
+            "uri": "build.log",
+            "bytes": 2554,
+            "sha256": "36dd5101fa80227f543a90ffcffa0049dd4dcdb77b7b7a30f59085882596bf36"
+          }
+        ]
+      },
+      {
+        "repository": "Fastgentic",
+        "revision": "7ad5b891256b8a725420f3c046db2c2d06e02876ac821c2d0c8c4dd0ebf81995",
+        "artifacts": [
+          {
+            "uri": "reuse-map.json",
+            "bytes": 11097,
+            "sha256": "2bf3a0d27f33ea5b2faf920111980266f7c5c508eecb5538d6081f00b51f4dd8"
+          },
+          {
+            "uri": "../../../fg-v1/evidence/fastgentic-054.json",
+            "bytes": 3830,
+            "sha256": "c17b6a6214f8a568e2070682b07b34549db14b02b3e3d3f99682fa2b15a7539b"
+          }
+        ]
+      }
+    ],
+    "environment": {
+      "runner": "Local coordinator evidence audit",
+      "os": "macOS 26.1",
+      "arch": "arm64",
+      "toolchain": "Node v24.18.0",
+      "started_utc": "2026-12-26T14:06:35.358Z",
+      "scope": "Times measure local audit only. Original run times are in test logs."
+    },
+    "cases": [
+      {
+        "id": "FG-A01",
+        "requirements": [
+          "FG-01"
+        ],
+        "expected": "Reuse map covers every shared capability in master (used, deferred/not needed or blocked with reason); 100% of used capabilities have exact revision/artifact digest and passing conformance evidence; no duplicated host/agent/flow/queue/state implementation created.",
+        "status": "BLOCKED",
+        "observed": "Eight local dependencies have pinned artifacts and execution evidence. Two areas are explicitly outside the local proof.",
+        "limitations": [
+          "Complete master-wide coverage, including rendering conformance, remains unproven."
+        ],
+        "artifacts": [
+          {
+            "uri": "reuse-map.json",
+            "bytes": 11097,
+            "sha256": "2bf3a0d27f33ea5b2faf920111980266f7c5c508eecb5538d6081f00b51f4dd8"
+          },
+          {
+            "uri": "reuse.mjs",
+            "bytes": 3491,
+            "sha256": "55df446ee74385199815044e12f364449a99474ecec8e4a6b9471336d592ee05"
+          },
+          {
+            "uri": "../preview.patch",
+            "bytes": 2816,
+            "sha256": "da6838a61fc32a4472ebe7d08dbf233457ff45b75ff4add754f69ac228830c13"
+          },
+          {
+            "uri": "../preview-source/engine/Cargo.lock",
+            "bytes": 19048,
+            "sha256": "30d6efe3689b9058b82acf00d1e386340408c00473f6f9f27f226a744800a2a8"
+          },
+          {
+            "uri": "../../../fg-v1/reuse-map.json",
+            "bytes": 16113,
+            "sha256": "bd98b25a6019e429b5210a1f2f2e03ff0269d897368e8822205e8fcba85f9407"
+          }
+        ],
+        "commands": [
+          "bash verify.sh"
+        ],
+        "runner": "Local coordinator evidence audit",
+        "attempt": 1,
+        "started_utc": "2026-12-26T14:06:38.075Z",
+        "ended_utc": "2026-12-26T14:06:38.075Z",
+        "elapsed_ms": 0
+      },
+      {
+        "id": "FG-A02",
+        "requirements": [
+          "FG-01",
+          "FG-02"
+        ],
+        "expected": "One mission and one completion per idempotency key; state and pinned inputs survive restart; 0 unauthorized state transitions; current supported old mission path still passes; no hand-managed external Codex sessions in the normal path.",
+        "status": "PASS",
+        "observed": "The signed review survived restart, one completed mission was retained, and the new CLI independently returned the exact prior status.",
+        "limitations": [
+          "Local execution only. The two attempts ran on the corrected parent."
+        ],
+        "artifacts": [
+          {
+            "uri": "independent/comparison.json",
+            "bytes": 484,
+            "sha256": "fb1fadd7190a4e9c5eb350e225ef4516b5b0e0c6df9b3b3e93c86bd126689bf4"
+          },
+          {
+            "uri": "live.log",
+            "bytes": 4328,
+            "sha256": "ebfc1ebc9e2eb3eb7d928773df7f401c56d11e27ce6e7f94281f9f3e1bbe2b67"
+          },
+          {
+            "uri": "default.log",
+            "bytes": 9644,
+            "sha256": "bbe7e09bf31bfcc33516926f86f98e1f2d9a9d8ecb9f1fc2d7bcbaab055e95d5"
+          },
+          {
+            "uri": "../../../routing-mission-v2/run/mission/signed-decision.json",
+            "bytes": 1477,
+            "sha256": "09f7a9d1096a5fcc7b9737b506b660e188249cd6c54e95a973b04877693ffe3d"
+          },
+          {
+            "uri": "../../../routing-mission-v2/run/mission/completed.json",
+            "bytes": 1048,
+            "sha256": "df92df8cfa678ecc42ccef5856d893157428da62cc98a3719a57bf064920e41d"
+          }
+        ],
+        "commands": [
+          "bash verify.sh"
+        ],
+        "runner": "Local coordinator evidence audit",
+        "attempt": 1,
+        "started_utc": "2026-12-26T14:06:38.075Z",
+        "ended_utc": "2026-12-26T14:06:38.076Z",
+        "elapsed_ms": 1
+      },
+      {
+        "id": "FG-A03",
+        "requirements": [
+          "FG-03",
+          "FG-04"
+        ],
+        "expected": "All WIT/schema conformance tests pass; independent/composed canonical findings equal for same pinned input; >=2 concurrent async checks with timestamp overlap; >=2 progress events before completion; cancellation finishes within 10s of host cancellation for test operation; unchanged host SHA-256; new version can activate and rollback without host rebuild.",
+        "status": "PASS",
+        "observed": "22 WASMs validated. 18 signed executions, two overlapping operations, progress, bounded cancellation and rollback passed.",
+        "limitations": [
+          "Separate execution stores. Default builds reproduced historical hashes. Nonincremental artifacts have their own digests."
+        ],
+        "artifacts": [
+          {
+            "uri": "components/RESULTS.md",
+            "bytes": 2971,
+            "sha256": "fcfcfb8ee4f3646fe9d175659b1787ad7891ca28ce0a0b89200042a75787fb4d"
+          },
+          {
+            "uri": "components/SHA256SUMS",
+            "bytes": 9648,
+            "sha256": "ecbe2e3396a2a9e28f180f853f590a25ab8a150fe4dba15966c6bef60277ce8e"
+          },
+          {
+            "uri": "components/validation.json",
+            "bytes": 2247,
+            "sha256": "e6a3f37a1b90027f75395bb62b5e075a51aa70fa9aa31edaad07b720238150f0"
+          },
+          {
+            "uri": "components/metrics.json",
+            "bytes": 332,
+            "sha256": "86bb5a62c67d9ec73b569c5e2fac20280e3ea27d4d10069e8444f5661fd5f39e"
+          },
+          {
+            "uri": "components/verification.json",
+            "bytes": 509,
+            "sha256": "4c1a5ee0bc6ccee53a97c99999413f82cfa4236d51062e2f060cbddd3053098d"
+          }
+        ],
+        "commands": [
+          "bash verify.sh"
+        ],
+        "runner": "Local coordinator evidence audit",
+        "attempt": 1,
+        "started_utc": "2026-12-26T14:06:38.076Z",
+        "ended_utc": "2026-12-26T14:06:38.076Z",
+        "elapsed_ms": 0
+      },
+      {
+        "id": "FG-A04",
+        "requirements": [
+          "FG-02"
+        ],
+        "expected": "All >=5 negative cases denied or reapproval required; no protected state changed; actual independent human can approve exact digest; all denial reasons auditable.",
+        "status": "BLOCKED",
+        "observed": "Both rounds denied nine scenarios each with no worker attempts or branch changes. A separate agent signed the technical decision.",
+        "limitations": [
+          "Agent delegation is satisfied. Separate OS custody and the original human authentication criterion remain unproven."
+        ],
+        "artifacts": [
+          {
+            "uri": "installed-denials-1.ndjson",
+            "bytes": 3439,
+            "sha256": "c5f2ddc73d8b81a5d518b233fdacb3593d17a6c20b2ef1139fb1c8ed3952fe2a"
+          },
+          {
+            "uri": "installed-denials-2.ndjson",
+            "bytes": 3439,
+            "sha256": "ae83991629d61fa849e1c76c970ea31b709e75d57bec264bbf820cda350ab679"
+          },
+          {
+            "uri": "admission-review.md",
+            "bytes": 2834,
+            "sha256": "2ae0a640758121723962d1571be039b18be69474dd4f7f54752642b755dddc58"
+          },
+          {
+            "uri": "../../../routing-mission-v2/evidence/request.json",
+            "bytes": 1219,
+            "sha256": "e04635818c07761bba13d5c28e34d78ea64fe2c7189a2804801788712655a245"
+          },
+          {
+            "uri": "../../../routing-mission-v2/evidence/request.json.sig",
+            "bytes": 314,
+            "sha256": "d2d5742c76b9d27505e6382273ab6325afa937d7e540246879dc3ab683e393ab"
+          }
+        ],
+        "commands": [
+          "bash verify.sh"
+        ],
+        "runner": "Local coordinator evidence audit",
+        "attempt": 1,
+        "started_utc": "2026-12-26T14:06:38.076Z",
+        "ended_utc": "2026-12-26T14:06:38.077Z",
+        "elapsed_ms": 1
+      },
+      {
+        "id": "FG-A05",
+        "requirements": [
+          "FG-03",
+          "FG-04"
+        ],
+        "expected": "Every invalid artifact rejected before instantiation, forbidden effects zero; mandatory timeout/unavailable prevents progression; safe supported extension succeeds; stale in-flight revision cannot silently rebind; resource-limit failure recorded.",
+        "status": "BLOCKED",
+        "observed": "Negative admission profiles, incompatible ABI and empty WIT world stopped. A timeout, reduced resources and changed deployment each blocked worker dispatch. Denied isolation probes had no outside read, write or connection.",
+        "limitations": [
+          "The memory probe reported unavailable resources. Fuel reported incompatible activation. Specific exhaustion traps were not established. Isolation used separate pinned probes."
+        ],
+        "artifacts": [
+          {
+            "uri": "installed-profiles-1.ndjson",
+            "bytes": 1644,
+            "sha256": "1b01452cdcae82ac24d690b2ea9d0d887b12483726e68adcc7e55124c8c54920"
+          },
+          {
+            "uri": "installed-profiles-2.ndjson",
+            "bytes": 1644,
+            "sha256": "1b01452cdcae82ac24d690b2ea9d0d887b12483726e68adcc7e55124c8c54920"
+          },
+          {
+            "uri": "limits.mjs",
+            "bytes": 3107,
+            "sha256": "77c89c579ede7e81160c8e3c44f2872287b36bc4b0932453d5d0b3a1788329f3"
+          },
+          {
+            "uri": "limits.ndjson",
+            "bytes": 935,
+            "sha256": "7f274f56e6aaf74184af971121d92f2328e3f24aa9558b09fdb402b91081464d"
+          },
+          {
+            "uri": "wit.ndjson",
+            "bytes": 970,
+            "sha256": "ee6ae9f5788ceeab62d4f5002b0f55114189afd5e41ce75f2cbd88015104c8d0"
+          },
+          {
+            "uri": "incompatible.mjs",
+            "bytes": 2987,
+            "sha256": "bcbcd0aac99988c4f69ffa0aafe9a6fc0338f1ba5f380fc0a7b66cacb8928c60"
+          },
+          {
+            "uri": "isolation.ndjson",
+            "bytes": 12262,
+            "sha256": "acb27163e082760842124ed1878df07a80a32fa731585081f0175f637cedf5f5"
+          },
+          {
+            "uri": "isolation.sh",
+            "bytes": 641,
+            "sha256": "1e13d881a1b95e8b994af160f6ac4a3109ca92c8de4cc0c043eaaad22550b308"
+          },
+          {
+            "uri": "limit-run/memory/run/plan-review/step-0.stderr",
+            "bytes": 31,
+            "sha256": "e10acb7e4b0823adbcd98ad2524cc3b5a5eb712928deadba5baa1560ea84206e"
+          },
+          {
+            "uri": "limit-run/fuel/run/plan-review/step-0.stderr",
+            "bytes": 37,
+            "sha256": "371157ee68456fd3c70827948535b7c86a06fa67e9a38f41b491830b7dbe945a"
+          },
+          {
+            "uri": "limit-run/deadline/run/plan-review/step-0.stderr",
+            "bytes": 32,
+            "sha256": "1faea31ed776e474cd0c2854043bc76c7fc234ab1a36ab8eff97c05e3c862b89"
+          },
+          {
+            "uri": "wit-run/empty-world/run/plan-review/step-0.stderr",
+            "bytes": 16,
+            "sha256": "36e8103bccc4cc0f80ae1bb88daabc7f84c64c256cddbd9de5452124a56bfaa5"
+          }
+        ],
+        "commands": [
+          "bash verify.sh"
+        ],
+        "runner": "Local coordinator evidence audit",
+        "attempt": 1,
+        "started_utc": "2026-12-26T14:06:38.077Z",
+        "ended_utc": "2026-12-26T14:06:38.080Z",
+        "elapsed_ms": 3
+      },
+      {
+        "id": "FG-A06",
+        "requirements": [
+          "FG-05",
+          "FG-06"
+        ],
+        "expected": "Recorded initial FAIL for seeded failure, >=1 automatic repair mission, corrected PASS; boundaries 99999/100000/100001 correct; self-approval/stale/duplicate denied or idempotent; no direct human engineering steps, max 3 repair attempts per root cause; criteria digest unchanged throughout.",
+        "status": "PASS",
+        "observed": "One autonomous repair corrected the seeded comparison. All boundaries, review replay and independent held-out cases passed with complete receipts. Independent rebuilds matched both application commits.",
+        "limitations": [
+          "The mission is historical to this preview. Agent roles shared an OS account."
+        ],
+        "artifacts": [
+          {
+            "uri": "../../../routing-mission-v2/README.md",
+            "bytes": 4885,
+            "sha256": "f6c55679d96f799280601a4a99054db8772a7bab6eedc7f81a33e1ed5e614dd2"
+          },
+          {
+            "uri": "../../../routing-mission-v2/CHECKSUMS",
+            "bytes": 2251,
+            "sha256": "b7ce7bd72eb6a4c60474663cc9fdd4c490edf4b4338918d1b4ae5bde38587a93"
+          },
+          {
+            "uri": "../../../routing-mission-v2/evidence/repair.patch",
+            "bytes": 389,
+            "sha256": "c3b24777b6d3cae69c04d9614b9e328da3e5fc58c8e481248f0b71b0d45226f9"
+          },
+          {
+            "uri": "../../../routing-mission-v2/rebuild/result.json",
+            "bytes": 1727,
+            "sha256": "93878c23cd623e5ef0260afe736087085bf62f5549ed3ef09f142ee2e3685927"
+          },
+          {
+            "uri": "../../../routing-mission-v2/run/task-0-attempt-2/journey.json",
+            "bytes": 3065,
+            "sha256": "df3bb52b6b0a72891509bcc1d3e2da37062bbca42b3f2ca0ad4febfc90d6eb7b"
+          },
+          {
+            "uri": "../../../routing-mission-v2/run/task-0-attempt-1/boundary.json",
+            "bytes": 1852,
+            "sha256": "96aaf7e504d61e37df81dda75cb7ebcd969597bfc266214e991bf2e44f054c73"
+          },
+          {
+            "uri": "../../../routing-mission-v2/run/task-0-attempt-2/boundary.json",
+            "bytes": 2159,
+            "sha256": "2cc1b7a6cfa69e322201c049f0da5c7a4bc59e4f9dfb92b21c2878f8e35f76e5"
+          }
+        ],
+        "commands": [
+          "bash verify.sh"
+        ],
+        "runner": "Local coordinator evidence audit",
+        "attempt": 1,
+        "started_utc": "2026-12-26T14:06:38.080Z",
+        "ended_utc": "2026-12-26T14:06:38.084Z",
+        "elapsed_ms": 4
+      },
+      {
+        "id": "FG-A07",
+        "requirements": [
+          "FG-05"
+        ],
+        "expected": "Planning feedback appears before build and refers to exact plan digest; approved correction clears intended issue; missing result is BLOCKED not PASS; every required gate has result for exact assessed revision.",
+        "status": "BLOCKED",
+        "observed": "Rejected plan, byte-identical revisions, separate approval, missing-result rejection and four passing container checks.",
+        "limitations": [
+          "The corrected build replayed the earlier decision. No fresh complete mission on this build."
+        ],
+        "artifacts": [
+          {
+            "uri": "../../../routing-mission-v2/original/plan-review/decision.json",
+            "bytes": 1780,
+            "sha256": "704f04009946fc95c29c008bad1f50eb40f4c96f34f129e5e7ec63e4712e0030"
+          },
+          {
+            "uri": "../../../routing-mission-v2/run/plan-review/decision.json",
+            "bytes": 1781,
+            "sha256": "67f6f960083ac994d852d62daba00e0c63d982bcef381fbf09055dbcfce25b40"
+          },
+          {
+            "uri": "../../../routing-mission-v2/evidence/plan.json",
+            "bytes": 4866,
+            "sha256": "a7d3dc597781181e308daef3fb8895ae9c22b8e9c5e12aecb0852bbdfa6fa332"
+          },
+          {
+            "uri": "../../../routing-mission-v2/evidence/repeat.json",
+            "bytes": 4866,
+            "sha256": "a7d3dc597781181e308daef3fb8895ae9c22b8e9c5e12aecb0852bbdfa6fa332"
+          },
+          {
+            "uri": "container.log",
+            "bytes": 34252,
+            "sha256": "826eb10a884c04db70ab5f1b3147c22532c1540c2a40d3bb4a8c5a571d5eaffd"
+          },
+          {
+            "uri": "independent/comparison.json",
+            "bytes": 484,
+            "sha256": "fb1fadd7190a4e9c5eb350e225ef4516b5b0e0c6df9b3b3e93c86bd126689bf4"
+          }
+        ],
+        "commands": [
+          "bash verify.sh"
+        ],
+        "runner": "Local coordinator evidence audit",
+        "attempt": 1,
+        "started_utc": "2026-12-26T14:06:38.084Z",
+        "ended_utc": "2026-12-26T14:06:38.084Z",
+        "elapsed_ms": 0
+      },
+      {
+        "id": "FG-A08",
+        "requirements": [
+          "FG-05",
+          "FG-06"
+        ],
+        "expected": "Recovery does not repeat completed irreversible effects; duplicate PR/task receipt is reconciled; at <=3 failed repair attempts the system escalates once with exact repro; budget stop; one coordinator, <=2 concurrent implementers by default; no silent success.",
+        "status": "BLOCKED",
+        "observed": "One worker and one repair were used. Bounded retries, exhaustion, crash recovery and duplicate reconciliation passed locally. Legacy unknown effects still block retries.",
+        "limitations": [
+          "Two historical operations have no receipts. PR effects were simulated. Cost and human time were not metered."
+        ],
+        "artifacts": [
+          {
+            "uri": "default.log",
+            "bytes": 9644,
+            "sha256": "bbe7e09bf31bfcc33516926f86f98e1f2d9a9d8ecb9f1fc2d7bcbaab055e95d5"
+          },
+          {
+            "uri": "upgrade.ndjson",
+            "bytes": 467,
+            "sha256": "2728cbb94c2d8dc59d74f4f68a64040747001821804fbc56b871d3a6f729779e"
+          },
+          {
+            "uri": "../reconciliation.json",
+            "bytes": 455,
+            "sha256": "8a5846a9cfb5f448db31d2ed215a3c9aa37daa35bb563fa243e364c6e77c04e2"
+          },
+          {
+            "uri": "../../../routing-mission-v2/evidence/worker-usage.json",
+            "bytes": 331,
+            "sha256": "aa5f151333b2b937e07bf19ded0e580e166d3c82d618c35ad8009a1b8e5d9316"
+          }
+        ],
+        "commands": [
+          "bash verify.sh"
+        ],
+        "runner": "Local coordinator evidence audit",
+        "attempt": 1,
+        "started_utc": "2026-12-26T14:06:38.084Z",
+        "ended_utc": "2026-12-26T14:06:38.084Z",
+        "elapsed_ms": 0
+      },
+      {
+        "id": "FG-A09",
+        "requirements": [
+          "FG-06"
+        ],
+        "expected": "Install/launch/recovery pass on primary platform; five acceptance levels evidenced; all mandatory FG-A01..09 cases pass, no unresolved P0; target human walkthrough <=30 minutes measured or explicit finding; no production promotion.",
+        "status": "BLOCKED",
+        "observed": "Signed development build verified. Clean install, persistence, rollback and all four Docker checks passed.",
+        "limitations": [
+          "No hosted CI receipt, final owner walkthrough or owner acceptance. No production authority."
+        ],
+        "artifacts": [
+          {
+            "uri": "WALKTHROUGH.md",
+            "bytes": 2171,
+            "sha256": "944ec274df1fc475e54b7555e8ca22501d3061446483c28325be866fb73cdbc0"
+          },
+          {
+            "uri": "independent/RESULTS.md",
+            "bytes": 1355,
+            "sha256": "ee2c80c5980c0f4dba0832df26a7b40b8919c3a1375424e3b58477ddcbc49758"
+          },
+          {
+            "uri": "independent/evidence.sha256",
+            "bytes": 1016,
+            "sha256": "460993ed6af2c1f1a534156ce5cf42f78b3d4e54117f5d65c36e5dc3f74ecbc7"
+          },
+          {
+            "uri": "independent/clean.log",
+            "bytes": 3256,
+            "sha256": "02264a157da3e63f7876495066c085fdc1e0370fe384bb7d4ff605c20e55abd5"
+          },
+          {
+            "uri": "container.log",
+            "bytes": 34252,
+            "sha256": "826eb10a884c04db70ab5f1b3147c22532c1540c2a40d3bb4a8c5a571d5eaffd"
+          },
+          {
+            "uri": "provenance.json",
+            "bytes": 1013,
+            "sha256": "ad9f7ad0398a789646a2d1c24c342b3ebe503cd497d0db91b2a7995943783165"
+          },
+          {
+            "uri": "provenance.sig",
+            "bytes": 64,
+            "sha256": "c3c1ce7ef0a000bb7e2843986756ca189a7ec33d2e7fb8c8825126fc255d5a4a"
+          },
+          {
+            "uri": "development.pub",
+            "bytes": 113,
+            "sha256": "19b62a9b49e87b18af3df887c3d1167794a1da3e9dcbfa701e5300a92e237354"
+          }
+        ],
+        "commands": [
+          "bash verify.sh"
+        ],
+        "runner": "Local coordinator evidence audit",
+        "attempt": 1,
+        "started_utc": "2026-12-26T14:06:38.084Z",
+        "ended_utc": "2026-12-26T14:06:38.085Z",
+        "elapsed_ms": 1
+      }
+    ],
+    "regression": {
+      "status": "BLOCKED",
+      "artifacts": [
+        {
+          "uri": "default.log",
+          "bytes": 9644,
+          "sha256": "bbe7e09bf31bfcc33516926f86f98e1f2d9a9d8ecb9f1fc2d7bcbaab055e95d5"
+        },
+        {
+          "uri": "live.log",
+          "bytes": 4328,
+          "sha256": "ebfc1ebc9e2eb3eb7d928773df7f401c56d11e27ce6e7f94281f9f3e1bbe2b67"
+        },
+        {
+          "uri": "container.log",
+          "bytes": 34252,
+          "sha256": "826eb10a884c04db70ab5f1b3147c22532c1540c2a40d3bb4a8c5a571d5eaffd"
+        },
+        {
+          "uri": "../functional.log",
+          "bytes": 6469,
+          "sha256": "f31af035a0d235021d2cff267de08ce7807a64343ced72c9d7edef2e7bf71344"
+        },
+        {
+          "uri": "../fixed-smoke.log",
+          "bytes": 4404,
+          "sha256": "68b063ed5fb5993ad6bea8de55d188db30496bab31c3d810c753084a45f6537b"
+        }
+      ]
+    },
+    "operations": {
+      "candidate_install": "PASS",
+      "walkthrough_minutes": null,
+      "artifacts": [
+        {
+          "uri": "WALKTHROUGH.md",
+          "bytes": 2171,
+          "sha256": "944ec274df1fc475e54b7555e8ca22501d3061446483c28325be866fb73cdbc0"
+        },
+        {
+          "uri": "independent/RESULTS.md",
+          "bytes": 1355,
+          "sha256": "ee2c80c5980c0f4dba0832df26a7b40b8919c3a1375424e3b58477ddcbc49758"
+        },
+        {
+          "uri": "independent/evidence.sha256",
+          "bytes": 1016,
+          "sha256": "460993ed6af2c1f1a534156ce5cf42f78b3d4e54117f5d65c36e5dc3f74ecbc7"
+        },
+        {
+          "uri": "independent/clean.log",
+          "bytes": 3256,
+          "sha256": "02264a157da3e63f7876495066c085fdc1e0370fe384bb7d4ff605c20e55abd5"
+        },
+        {
+          "uri": "container.log",
+          "bytes": 34252,
+          "sha256": "826eb10a884c04db70ab5f1b3147c22532c1540c2a40d3bb4a8c5a571d5eaffd"
+        },
+        {
+          "uri": "provenance.json",
+          "bytes": 1013,
+          "sha256": "ad9f7ad0398a789646a2d1c24c342b3ebe503cd497d0db91b2a7995943783165"
+        },
+        {
+          "uri": "provenance.sig",
+          "bytes": 64,
+          "sha256": "c3c1ce7ef0a000bb7e2843986756ca189a7ec33d2e7fb8c8825126fc255d5a4a"
+        },
+        {
+          "uri": "development.pub",
+          "bytes": 113,
+          "sha256": "19b62a9b49e87b18af3df887c3d1167794a1da3e9dcbfa701e5300a92e237354"
+        }
+      ]
+    },
+    "supervision": {
+      "human_interventions": 0,
+      "human_active_minutes": null,
+      "elapsed_minutes": 0.04596666666666667,
+      "model_cost": null,
+      "currency": null,
+      "unknowns": [
+        "No interventions in this audit. Subscription cost and overall human minutes are unknown."
+      ]
+    }
+  }
+}

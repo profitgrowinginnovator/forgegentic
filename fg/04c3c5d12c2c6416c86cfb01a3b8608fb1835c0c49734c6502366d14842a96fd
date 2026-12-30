@@ -1,0 +1,54 @@
+import {fileURLToPath} from 'node:url'
+process.chdir(fileURLToPath(new URL('.',import.meta.url)))
+import {readFileSync as read} from 'node:fs'
+import {createHash} from 'node:crypto'
+import {execFileSync} from 'node:child_process'
+import assert from 'node:assert/strict'
+const F='../../../../../fg-v1/',P='../../../preview-source/',B='../../../../../'
+const git=(...args)=>execFileSync('git',['-C',P,...args],{encoding:'utf8'}).trim()
+const sha=b=>createHash('sha256').update(b).digest('hex'),pin=f=>sha(read(f)),json=f=>JSON.parse(read(f))
+const base='66abec19239be96768c9d5c6e4c189a5b7666bd1738e0cd08b572df398bbb68a',head=git('rev-parse','HEAD')
+assert.equal(head,json('../../provenance.json').source)
+git('merge-base','--is-ancestor',base,head)
+assert.equal(git('status','--porcelain'),'')
+const dist=json('../../reuse-map.json'),legacy=json(F+'reuse-map.json')
+const proof=JSON.parse(execFileSync(process.execPath,[F+'qualification/check.mjs']))
+assert.deepEqual(proof,json(F+'qualification/verified.json'))
+assert.deepEqual(proof.direct_components,dist.artifacts)
+assert.equal(dist.fastgentic,proof.revision)
+const text=read(F+'spec/MASTER-ARCHITECTURE.md','utf8')
+const shared=text.split('### Reuse-first allocation')[1].split('Reuse component or API')[0].split('\n').filter(s=>s.startsWith('| ')).slice(1).map(s=>s.split('|').slice(1,4).map(v=>v.trim()))
+assert.equal(shared.length,10)
+const groups=['P3 host','Agentic workers','Deterministic flows','Human work queues','SoRLa','Knowledge/RAG','Events','Identity','JSON-render','Signed distributions']
+const contracts=['fastgentic:runtime/application@0.1.0','Rig adapter → local Ollama policy advice','fastgentic.flow@1','human_choice and signed forgegentic-plan-v1 decision','fastgentic.sor@1','No retrieval input','local.execution-store@1','planner and reviewer scope grants','Existing Studio adapters only','0.5.4 signed Apple Silicon CLI']
+const command='cd .bootstrap/candidate7d3/qualification/dev4 && bash verify.sh && node supplement/a01/audit.mjs'
+const groupsUsed=dist.capabilities.map((c,i)=>{
+ const [master,product]=shared[i]
+ assert(master.startsWith(groups[i]))
+ assert.equal(c.area,legacy.capabilities[i].area)
+ if(c.artifact){
+  assert.equal(c.revision,proof.revision)
+  assert.equal(c.artifact_sha256,proof.direct_components[c.artifact])
+  assert(proof.areas.includes(c.area))
+  for(const r of c.observations)assert.equal(pin('../../'+r.uri),r.sha256)
+ }
+ return {...c,master,product,owner:'Fastgentic upstream',contract:contracts[i],status:c.artifact?'used locally':i===5?'deferred':'blocked outside local preview',qualification:c.artifact?{command,reference:legacy.capabilities[i].local_check,verified:pin(F+'qualification/verified.json')}:null}
+})
+const api={}
+for(const group of ['app','reviewer']){
+ const root=B+'routing-mission-v2/'+group+'/'
+ for(const [key,r] of Object.entries(json(root+'deployment.json').routes)){
+  const manifest=JSON.parse(json(root+r.release).manifest)
+  assert.equal(manifest.sha256,pin(root+r.component))
+  assert.equal(manifest.abi,contracts[0])
+  assert.equal(manifest.capability,key)
+  api[group+'/'+key]={contract:manifest.contract,abi:manifest.abi,digest:manifest.sha256}
+ }
+}
+const kinds=Object.values(json(B+'review-alpha3/profile/application-template.json').capabilities).map(c=>c.kind)
+assert.equal(kinds.filter(k=>k===contracts[2]).length,3)
+assert.equal(kinds.filter(k=>k===contracts[4]).length,4)
+assert(!/\bpath\s*=/.test(read(P+'engine/Cargo.toml','utf8').split('[dependencies]')[1].split('\n[')[0]))
+const baseline=git('diff','--name-status',base,head,'--','engine','apps/prototype','deploy','contracts')
+assert.equal(baseline,read('architecture.diffstat','utf8').trim())
+console.log(JSON.stringify({base,head,version:proof.version,shared:groupsUsed,contracts:api,lock:pin(P+'engine/Cargo.lock'),master:pin(F+'spec/MASTER-ARCHITECTURE.md'),changedPaths:pin('architecture.diffstat')},null,2))

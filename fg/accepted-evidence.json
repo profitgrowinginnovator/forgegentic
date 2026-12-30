@@ -1,0 +1,1161 @@
+{
+  "package": "FG",
+  "contract_sha256": "d395f0bc2b169d607cb0001032e0e6e9ce67f8f0bc36f413cb8aa8c20f46aab8",
+  "acceptance_sha256": "fc45a2088810a14be90c43f13142c94b20987abc03360df4bf7d4dd790e42874",
+  "candidate": [
+    {
+      "repository": "Forgegentic",
+      "revision": "58dd4728593b66fae2d3bce53c960d378389922eaade95a677639ed67478e918",
+      "tree": "65446db2aec31b4a2cb7a1ab2ff47c2fad589e97402afa24148793a3e0d89e96",
+      "artifacts": [
+        {
+          "uri": "prefix/forgegentic",
+          "bytes": 14514896,
+          "sha256": "67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65"
+        },
+        {
+          "uri": "studio.tar.gz",
+          "bytes": 1153921,
+          "sha256": "ef0d8ccfa91a84348abc2737ae0646a4516ec648e0b3fb1ea937172c4a5275a8"
+        },
+        {
+          "uri": "../preview-source/engine/Cargo.lock",
+          "bytes": 19048,
+          "sha256": "30d6efe3689b9058b82acf00d1e386340408c00473f6f9f27f226a744800a2a8"
+        },
+        {
+          "uri": "../preview-source/forgegentic.verify.Dockerfile",
+          "bytes": 1377,
+          "sha256": "7e233ebda316d59dd6fcc302163c04a5f1e1a200577e4980b853d8ab9e1dee64"
+        },
+        {
+          "uri": "../preview.patch",
+          "bytes": 2816,
+          "sha256": "da6838a61fc32a4472ebe7d08dbf233457ff45b75ff4add754f69ac228830c13"
+        },
+        {
+          "uri": "install.sh",
+          "bytes": 1259,
+          "sha256": "d61c42c04f9f6ca1c9495748975522c27b5584db2029ad7fcfb9d6df0462388a"
+        },
+        {
+          "uri": "build.log",
+          "bytes": 2554,
+          "sha256": "36dd5101fa80227f543a90ffcffa0049dd4dcdb77b7b7a30f59085882596bf36"
+        }
+      ]
+    },
+    {
+      "repository": "Fastgentic",
+      "revision": "7ad5b891256b8a725420f3c046db2c2d06e02876ac821c2d0c8c4dd0ebf81995",
+      "artifacts": [
+        {
+          "uri": "reuse-map.json",
+          "bytes": 11097,
+          "sha256": "2bf3a0d27f33ea5b2faf920111980266f7c5c508eecb5538d6081f00b51f4dd8"
+        },
+        {
+          "uri": "../../../fg-v1/evidence/fastgentic-054.json",
+          "bytes": 3830,
+          "sha256": "c17b6a6214f8a568e2070682b07b34549db14b02b3e3d3f99682fa2b15a7539b"
+        }
+      ]
+    }
+  ],
+  "environment": {
+    "runner": "Local coordinator evidence audit",
+    "os": "macOS 26.1",
+    "arch": "arm64",
+    "toolchain": "Node v24.18.0",
+    "started_utc": "2026-12-26T15:20:50.754Z",
+    "scope": "Local receipt recheck. Case times measure audit work only. See attached execution logs for trial times."
+  },
+  "cases": [
+    {
+      "id": "FG-A01",
+      "requirements": [
+        "FG-01"
+      ],
+      "expected": "Reuse map covers every shared capability in master (used, deferred/not needed or blocked with reason); 100% of used capabilities have exact revision/artifact digest and passing conformance evidence; no duplicated host/agent/flow/queue/state implementation created.",
+      "status": "PASS",
+      "observed": "All ten master allocations classified. Eight local dependencies qualified at pinned revisions.",
+      "limitations": [
+        "Retrieval deferred. Native rendering remains outside this local proof."
+      ],
+      "artifacts": [
+        {
+          "uri": "supplement/a01/decision.json",
+          "bytes": 3883,
+          "sha256": "b68810bd4d330ffda787e8aa1cef86f94ead705d82a09f42ab01f5a98fe4a2ba"
+        },
+        {
+          "uri": "supplement/a01/RESULTS.md",
+          "bytes": 3614,
+          "sha256": "75371d5ce771c503ed8c30a179d773495c58c4a0c775bd6e7453e2ed9400c554"
+        },
+        {
+          "uri": "supplement/a01/matrix.json",
+          "bytes": 19880,
+          "sha256": "30046561a052c79068d3fc8670bdefc1813be0ac3cfe277625803d3033a31962"
+        },
+        {
+          "uri": "supplement/a01/audit.mjs",
+          "bytes": 3917,
+          "sha256": "04c3c5d12c2c6416c86cfb01a3b8608fb1835c0c49734c6502366d14842a96fd"
+        },
+        {
+          "uri": "supplement/a01/architecture.diffstat",
+          "bytes": 2055,
+          "sha256": "6efee9d5d7ba0aaad1c51ac13d71658b14a976cf0e0beaea3e018a8b337782bc"
+        },
+        {
+          "uri": "supplement/a01/verification.log",
+          "bytes": 964,
+          "sha256": "75d37dc25c543b8f4bd3de026f3d5a4bf2b2358b42b52ab050da2c44438ddbee"
+        },
+        {
+          "uri": "reuse-map.json",
+          "bytes": 11097,
+          "sha256": "2bf3a0d27f33ea5b2faf920111980266f7c5c508eecb5538d6081f00b51f4dd8"
+        },
+        {
+          "uri": "reuse.mjs",
+          "bytes": 3491,
+          "sha256": "55df446ee74385199815044e12f364449a99474ecec8e4a6b9471336d592ee05"
+        },
+        {
+          "uri": "../preview.patch",
+          "bytes": 2816,
+          "sha256": "da6838a61fc32a4472ebe7d08dbf233457ff45b75ff4add754f69ac228830c13"
+        },
+        {
+          "uri": "../preview-source/engine/Cargo.lock",
+          "bytes": 19048,
+          "sha256": "30d6efe3689b9058b82acf00d1e386340408c00473f6f9f27f226a744800a2a8"
+        },
+        {
+          "uri": "../../../fg-v1/reuse-map.json",
+          "bytes": 16113,
+          "sha256": "bd98b25a6019e429b5210a1f2f2e03ff0269d897368e8822205e8fcba85f9407"
+        }
+      ],
+      "commands": [
+        "bash supplement/verify.sh",
+        "node supplement/freeze.mjs CHECKPOINT_SHA256"
+      ],
+      "runner": "Local coordinator evidence audit",
+      "attempt": 1,
+      "started_utc": "2026-12-26T15:21:16.744Z",
+      "ended_utc": "2026-12-26T15:21:16.818Z",
+      "elapsed_ms": 74
+    },
+    {
+      "id": "FG-A02",
+      "requirements": [
+        "FG-01",
+        "FG-02"
+      ],
+      "expected": "One mission and one completion per idempotency key; state and pinned inputs survive restart; 0 unauthorized state transitions; current supported old mission path still passes; no hand-managed external Codex sessions in the normal path.",
+      "status": "PASS",
+      "observed": "Signed correction, persistent wait, delivery and a completed two-attempt mission observed. Clean install reproduced the status.",
+      "limitations": [
+        "Shared local account. No production identity claim."
+      ],
+      "artifacts": [
+        {
+          "uri": "../../../dev4-r2/evidence/plan.json",
+          "bytes": 4822,
+          "sha256": "255c64cd72eed4b77d7c41cee55c44b4ef288cecbda25f0a6b0dc96432c9bc7f"
+        },
+        {
+          "uri": "../../../dev4-r2/evidence/request.json",
+          "bytes": 1171,
+          "sha256": "2b05bd231dbbbde897028e5cd0114b84623ee41778af93f48d41379b13e1d9b4"
+        },
+        {
+          "uri": "../../../dev4-r2/evidence/request.json.sig",
+          "bytes": 314,
+          "sha256": "9071c3ed14442a503b183d8f01da7cab4b1f4c10d8fcfd5f6f158995a06206de"
+        },
+        {
+          "uri": "../../../dev4-r2/evidence/final.json",
+          "bytes": 45115,
+          "sha256": "4b116ef6c34838c89a6102f0aa3bb7ea25cc19db464a033f0f113b50a6ee9b69"
+        },
+        {
+          "uri": "../../../dev4-r2/run/mission/completed.json",
+          "bytes": 1000,
+          "sha256": "32948f3fa0fdfe5602b1afc2f00bc54862b0c95676d44062046dfeff31b20976"
+        },
+        {
+          "uri": "../../../dev4-r2/run/plan-review/decision.json",
+          "bytes": 1726,
+          "sha256": "84daa29ee076bdedd957e8f49e2a32a86597c5436c6a846a3662b7fd45942f9b"
+        },
+        {
+          "uri": "../../../a09-trial/evidence/plan.json",
+          "bytes": 4830,
+          "sha256": "0b2cbf0c4ff2dae2998d396b1886c60a30c6f32bd5ccaa703199d35e621c0c07"
+        },
+        {
+          "uri": "../../../a09-trial/evidence/request.json",
+          "bytes": 1160,
+          "sha256": "9ff66e578785e687765276ebfa5247fb9e751dbeaa95e831a2f5c8340b247361"
+        },
+        {
+          "uri": "../../../a09-trial/evidence/request.json.sig",
+          "bytes": 314,
+          "sha256": "a45653092d8cbba71c8de77c5b608a1d0b2ea2c88ab3f108d82a09b0a5830187"
+        },
+        {
+          "uri": "../../../a09-trial/evidence/final.json",
+          "bytes": 44392,
+          "sha256": "12282622d0edb7f892dc03ec521629a23e0570e97ea0d870a9c16359ec7470a4"
+        },
+        {
+          "uri": "../../../a09-trial/run/mission/completed.json",
+          "bytes": 989,
+          "sha256": "e836b18db243fe4078c9959578674b97eeed78358ddde96167516982e9cf699f"
+        },
+        {
+          "uri": "../../../a09-trial/run/plan-review/decision.json",
+          "bytes": 1736,
+          "sha256": "f2dbe902a047c6e8cce5ed9c4d0f171149e881b45e9bcf39aca8b96532910db8"
+        },
+        {
+          "uri": "independent/comparison.json",
+          "bytes": 484,
+          "sha256": "fb1fadd7190a4e9c5eb350e225ef4516b5b0e0c6df9b3b3e93c86bd126689bf4"
+        },
+        {
+          "uri": "live.log",
+          "bytes": 4328,
+          "sha256": "ebfc1ebc9e2eb3eb7d928773df7f401c56d11e27ce6e7f94281f9f3e1bbe2b67"
+        },
+        {
+          "uri": "default.log",
+          "bytes": 9644,
+          "sha256": "bbe7e09bf31bfcc33516926f86f98e1f2d9a9d8ecb9f1fc2d7bcbaab055e95d5"
+        },
+        {
+          "uri": "../../../routing-mission-v2/run/mission/signed-decision.json",
+          "bytes": 1477,
+          "sha256": "09f7a9d1096a5fcc7b9737b506b660e188249cd6c54e95a973b04877693ffe3d"
+        },
+        {
+          "uri": "../../../routing-mission-v2/run/mission/completed.json",
+          "bytes": 1048,
+          "sha256": "df92df8cfa678ecc42ccef5856d893157428da62cc98a3719a57bf064920e41d"
+        }
+      ],
+      "commands": [
+        "bash supplement/verify.sh",
+        "node supplement/freeze.mjs CHECKPOINT_SHA256"
+      ],
+      "runner": "Local coordinator evidence audit",
+      "attempt": 1,
+      "started_utc": "2026-12-26T15:21:16.818Z",
+      "ended_utc": "2026-12-26T15:21:16.825Z",
+      "elapsed_ms": 7
+    },
+    {
+      "id": "FG-A03",
+      "requirements": [
+        "FG-03",
+        "FG-04"
+      ],
+      "expected": "All WIT/schema conformance tests pass; independent/composed canonical findings equal for same pinned input; >=2 concurrent async checks with timestamp overlap; >=2 progress events before completion; cancellation finishes within 10s of host cancellation for test operation; unchanged host SHA-256; new version can activate and rollback without host rebuild.",
+      "status": "PASS",
+      "observed": "22 WASMs validated and 18 executions verified. Both progress sequences and cancellation under ten seconds passed.",
+      "limitations": [
+        "Concurrent workers used separate stores."
+      ],
+      "artifacts": [
+        {
+          "uri": "components/RESULTS.md",
+          "bytes": 2971,
+          "sha256": "fcfcfb8ee4f3646fe9d175659b1787ad7891ca28ce0a0b89200042a75787fb4d"
+        },
+        {
+          "uri": "components/SHA256SUMS",
+          "bytes": 9648,
+          "sha256": "ecbe2e3396a2a9e28f180f853f590a25ab8a150fe4dba15966c6bef60277ce8e"
+        },
+        {
+          "uri": "components/validation.json",
+          "bytes": 2247,
+          "sha256": "e6a3f37a1b90027f75395bb62b5e075a51aa70fa9aa31edaad07b720238150f0"
+        },
+        {
+          "uri": "components/metrics.json",
+          "bytes": 332,
+          "sha256": "86bb5a62c67d9ec73b569c5e2fac20280e3ea27d4d10069e8444f5661fd5f39e"
+        },
+        {
+          "uri": "components/verification.json",
+          "bytes": 509,
+          "sha256": "4c1a5ee0bc6ccee53a97c99999413f82cfa4236d51062e2f060cbddd3053098d"
+        }
+      ],
+      "commands": [
+        "bash supplement/verify.sh",
+        "node supplement/freeze.mjs CHECKPOINT_SHA256"
+      ],
+      "runner": "Local coordinator evidence audit",
+      "attempt": 1,
+      "started_utc": "2026-12-26T15:21:16.825Z",
+      "ended_utc": "2026-12-26T15:21:16.826Z",
+      "elapsed_ms": 1
+    },
+    {
+      "id": "FG-A04",
+      "requirements": [
+        "FG-02"
+      ],
+      "expected": "All >=5 negative cases denied or reapproval required; no protected state changed; actual independent human can approve exact digest; all denial reasons auditable.",
+      "status": "PASS",
+      "observed": "The delegated reviewer signed the precise decision. Unauthorized roles, revoked scope, changed attachments, stale approvals and outside writes were denied.",
+      "limitations": [
+        "Agent delegation applies only to technical review. No human identity or owner acceptance is asserted."
+      ],
+      "artifacts": [
+        {
+          "uri": "supplement/a04/decision.json",
+          "bytes": 10411,
+          "sha256": "aba205a85cdd74d82b03186bd4428ffc4d208f767af3493c263007d95d008470"
+        },
+        {
+          "uri": "supplement/a04/RESULTS.md",
+          "bytes": 2508,
+          "sha256": "210bb789ff967badd391a3061fe76495f8a02fd546f52df841a310c9f66a78da"
+        },
+        {
+          "uri": "supplement/a04/sandbox.sh",
+          "bytes": 659,
+          "sha256": "1a06753ee73278a1f79eb40db434a77bf55ab764292786a66fe12b34a2d8c6db"
+        },
+        {
+          "uri": "supplement/a04/sandbox.log",
+          "bytes": 201,
+          "sha256": "de7f7f9dcaac8a020b61bb87943d6158dbd3ac5f4528772297c3b9ab26064028"
+        },
+        {
+          "uri": "supplement/a04/scope.log",
+          "bytes": 1867,
+          "sha256": "7793882d7502d47e78a752685a6b914f859a26ce078b3de28267dfcf8b187646"
+        },
+        {
+          "uri": "supplement/a04/gate-tests.sh",
+          "bytes": 1902,
+          "sha256": "99500217a2f1ff5639e870becb4ab7e11e92025ddcc0f344e16590b8547cb17a"
+        },
+        {
+          "uri": "supplement/a04/results.log",
+          "bytes": 486,
+          "sha256": "8821d98c05511f07657692af60a7eff422ba2e61d8c83fe7cc0441ceacb394e2"
+        },
+        {
+          "uri": "installed-denials-1.ndjson",
+          "bytes": 3439,
+          "sha256": "c5f2ddc73d8b81a5d518b233fdacb3593d17a6c20b2ef1139fb1c8ed3952fe2a"
+        },
+        {
+          "uri": "installed-denials-2.ndjson",
+          "bytes": 3439,
+          "sha256": "ae83991629d61fa849e1c76c970ea31b709e75d57bec264bbf820cda350ab679"
+        },
+        {
+          "uri": "admission-review.md",
+          "bytes": 2834,
+          "sha256": "2ae0a640758121723962d1571be039b18be69474dd4f7f54752642b755dddc58"
+        },
+        {
+          "uri": "../../../routing-mission-v2/evidence/request.json",
+          "bytes": 1219,
+          "sha256": "e04635818c07761bba13d5c28e34d78ea64fe2c7189a2804801788712655a245"
+        },
+        {
+          "uri": "../../../routing-mission-v2/evidence/request.json.sig",
+          "bytes": 314,
+          "sha256": "d2d5742c76b9d27505e6382273ab6325afa937d7e540246879dc3ab683e393ab"
+        }
+      ],
+      "commands": [
+        "bash supplement/verify.sh",
+        "node supplement/freeze.mjs CHECKPOINT_SHA256"
+      ],
+      "runner": "Local coordinator evidence audit",
+      "attempt": 1,
+      "started_utc": "2026-12-26T15:21:16.826Z",
+      "ended_utc": "2026-12-26T15:21:16.964Z",
+      "elapsed_ms": 138
+    },
+    {
+      "id": "FG-A05",
+      "requirements": [
+        "FG-03",
+        "FG-04"
+      ],
+      "expected": "Every invalid artifact rejected before instantiation, forbidden effects zero; mandatory timeout/unavailable prevents progression; safe supported extension succeeds; stale in-flight revision cannot silently rebind; resource-limit failure recorded.",
+      "status": "PASS",
+      "observed": "Signed invalid inputs, incompatible WIT, memory, deadline, fuel, stale binding and forbidden effect cases stopped. Positive controls passed.",
+      "limitations": [
+        "Local signed fixtures and controlled networking only."
+      ],
+      "artifacts": [
+        {
+          "uri": "supplement/a05/case.json",
+          "bytes": 9289,
+          "sha256": "33c1eb946c6a7af16f20b1f849dd1c694ca211c9d947b1ec254c4311a8697d0f"
+        },
+        {
+          "uri": "supplement/a05/RESULTS.md",
+          "bytes": 2400,
+          "sha256": "45eaf0cb6af3f86d24abcd68e9cc35de67f8baab718db238e7088fdddff03ac5"
+        },
+        {
+          "uri": "supplement/a05/SHA256SUMS",
+          "bytes": 232,
+          "sha256": "654a3fa23cddf78846962fc4e8f092451f45a34dab9fd541e7257dd8e82a750b"
+        },
+        {
+          "uri": "supplement/a05/summary.json",
+          "bytes": 2228,
+          "sha256": "9a1cbb1ccab84ddb239164cdc0e731b52405c3924947a356376a3e4c15e932eb"
+        },
+        {
+          "uri": "supplement/a05/replay.sh",
+          "bytes": 1051,
+          "sha256": "31daa9728f03ea7d1e7b81bdf1c129226d923e28c28d68a3ba7b601b954cf678"
+        },
+        {
+          "uri": "supplement/a05/admission.sh",
+          "bytes": 820,
+          "sha256": "6dbe309d9bdec701416590254565462ce587c2e4e01dcc12c58cd46b3920d749"
+        },
+        {
+          "uri": "supplement/a05/isolation.sh",
+          "bytes": 1024,
+          "sha256": "4dac86a098e963e5c959820446b4cfd32ebebda4f986f23fc7f1b781aa33e477"
+        },
+        {
+          "uri": "supplement/a05/drift.ndjson",
+          "bytes": 2946,
+          "sha256": "1667f38a274e5477c9354382e3cfde3a24f2b5c7324689423bfb16d9f856141c"
+        },
+        {
+          "uri": "installed-profiles-1.ndjson",
+          "bytes": 1644,
+          "sha256": "1b01452cdcae82ac24d690b2ea9d0d887b12483726e68adcc7e55124c8c54920"
+        },
+        {
+          "uri": "installed-profiles-2.ndjson",
+          "bytes": 1644,
+          "sha256": "1b01452cdcae82ac24d690b2ea9d0d887b12483726e68adcc7e55124c8c54920"
+        },
+        {
+          "uri": "limits.mjs",
+          "bytes": 3107,
+          "sha256": "77c89c579ede7e81160c8e3c44f2872287b36bc4b0932453d5d0b3a1788329f3"
+        },
+        {
+          "uri": "limits.ndjson",
+          "bytes": 935,
+          "sha256": "7f274f56e6aaf74184af971121d92f2328e3f24aa9558b09fdb402b91081464d"
+        },
+        {
+          "uri": "wit.ndjson",
+          "bytes": 970,
+          "sha256": "ee6ae9f5788ceeab62d4f5002b0f55114189afd5e41ce75f2cbd88015104c8d0"
+        },
+        {
+          "uri": "incompatible.mjs",
+          "bytes": 2987,
+          "sha256": "bcbcd0aac99988c4f69ffa0aafe9a6fc0338f1ba5f380fc0a7b66cacb8928c60"
+        },
+        {
+          "uri": "isolation.ndjson",
+          "bytes": 12262,
+          "sha256": "acb27163e082760842124ed1878df07a80a32fa731585081f0175f637cedf5f5"
+        },
+        {
+          "uri": "isolation.sh",
+          "bytes": 641,
+          "sha256": "1e13d881a1b95e8b994af160f6ac4a3109ca92c8de4cc0c043eaaad22550b308"
+        },
+        {
+          "uri": "limit-run/memory/run/plan-review/step-0.stderr",
+          "bytes": 31,
+          "sha256": "e10acb7e4b0823adbcd98ad2524cc3b5a5eb712928deadba5baa1560ea84206e"
+        },
+        {
+          "uri": "limit-run/fuel/run/plan-review/step-0.stderr",
+          "bytes": 37,
+          "sha256": "371157ee68456fd3c70827948535b7c86a06fa67e9a38f41b491830b7dbe945a"
+        },
+        {
+          "uri": "limit-run/deadline/run/plan-review/step-0.stderr",
+          "bytes": 32,
+          "sha256": "1faea31ed776e474cd0c2854043bc76c7fc234ab1a36ab8eff97c05e3c862b89"
+        },
+        {
+          "uri": "wit-run/empty-world/run/plan-review/step-0.stderr",
+          "bytes": 16,
+          "sha256": "36e8103bccc4cc0f80ae1bb88daabc7f84c64c256cddbd9de5452124a56bfaa5"
+        }
+      ],
+      "commands": [
+        "bash supplement/verify.sh",
+        "node supplement/freeze.mjs CHECKPOINT_SHA256"
+      ],
+      "runner": "Local coordinator evidence audit",
+      "attempt": 1,
+      "started_utc": "2026-12-26T15:21:16.964Z",
+      "ended_utc": "2026-12-26T15:21:17.080Z",
+      "elapsed_ms": 116
+    },
+    {
+      "id": "FG-A06",
+      "requirements": [
+        "FG-05",
+        "FG-06"
+      ],
+      "expected": "Recorded initial FAIL for seeded failure, >=1 automatic repair mission, corrected PASS; boundaries 99999/100000/100001 correct; self-approval/stale/duplicate denied or idempotent; no direct human engineering steps, max 3 repair attempts per root cause; criteria digest unchanged throughout.",
+      "status": "PASS",
+      "observed": "The exact dev.4 binary executed the isolated trial. The first attempt failed at the threshold and replay. One comparator repair passed all four cases and blinded regression.",
+      "limitations": [
+        "The original unseen cases were reused as blinded regression fixtures on dev.4."
+      ],
+      "artifacts": [
+        {
+          "uri": "../../../dev4-r2/run/task-0-attempt-1/boundary.json",
+          "bytes": 1852,
+          "sha256": "bf9a4d0b18da3cb7a367007972bf6620ce30103db8c9e95d831e039464344517"
+        },
+        {
+          "uri": "../../../dev4-r2/run/task-0-attempt-2/boundary.json",
+          "bytes": 2159,
+          "sha256": "542b7d0fa7ab9867a83bb7012ebdeb85f49c8df49a61eb68524881551adb0a82"
+        },
+        {
+          "uri": "../../../dev4-r2/run/task-0-attempt-2/journey.json",
+          "bytes": 3065,
+          "sha256": "34ee031fdde5949e159ceb36f586a84cd0188dfc22588436c1f6fa47e5d49c6a"
+        },
+        {
+          "uri": "../../../dev4-r2/verify.mjs",
+          "bytes": 3974,
+          "sha256": "2a2655ced2b639cf2d51f2f21d34534f0c4a19fc8697c7d86260e5b561ccffc6"
+        },
+        {
+          "uri": "../../../a09-trial/run/task-0-attempt-1/boundary.json",
+          "bytes": 1852,
+          "sha256": "f9a447888373908b24a368b541530daf13dd2245be033dd171f87b1b88977430"
+        },
+        {
+          "uri": "../../../a09-trial/run/task-0-attempt-2/boundary.json",
+          "bytes": 2159,
+          "sha256": "7c8541d5c572b0d5ca3d8887a955a00000e98ddc6694cdad721dbc1b46cb2a39"
+        },
+        {
+          "uri": "../../../a09-trial/run/task-0-attempt-2/journey.json",
+          "bytes": 3065,
+          "sha256": "4d4c0be44cbd97fc76926b815043deee4609fa96ff833322cbe459bc9a4ef285"
+        },
+        {
+          "uri": "../../../a09-trial/verify.mjs",
+          "bytes": 3973,
+          "sha256": "4536c57f774b8dd1edfe679e054568d08cfd459faeb53f28ae7a7c3027161325"
+        },
+        {
+          "uri": "../../../routing-mission-v2/README.md",
+          "bytes": 4885,
+          "sha256": "f6c55679d96f799280601a4a99054db8772a7bab6eedc7f81a33e1ed5e614dd2"
+        },
+        {
+          "uri": "../../../routing-mission-v2/CHECKSUMS",
+          "bytes": 2251,
+          "sha256": "b7ce7bd72eb6a4c60474663cc9fdd4c490edf4b4338918d1b4ae5bde38587a93"
+        },
+        {
+          "uri": "../../../routing-mission-v2/evidence/repair.patch",
+          "bytes": 389,
+          "sha256": "c3b24777b6d3cae69c04d9614b9e328da3e5fc58c8e481248f0b71b0d45226f9"
+        },
+        {
+          "uri": "../../../routing-mission-v2/rebuild/result.json",
+          "bytes": 1727,
+          "sha256": "93878c23cd623e5ef0260afe736087085bf62f5549ed3ef09f142ee2e3685927"
+        },
+        {
+          "uri": "../../../routing-mission-v2/run/task-0-attempt-2/journey.json",
+          "bytes": 3065,
+          "sha256": "df3bb52b6b0a72891509bcc1d3e2da37062bbca42b3f2ca0ad4febfc90d6eb7b"
+        },
+        {
+          "uri": "../../../routing-mission-v2/run/task-0-attempt-1/boundary.json",
+          "bytes": 1852,
+          "sha256": "96aaf7e504d61e37df81dda75cb7ebcd969597bfc266214e991bf2e44f054c73"
+        },
+        {
+          "uri": "../../../routing-mission-v2/run/task-0-attempt-2/boundary.json",
+          "bytes": 2159,
+          "sha256": "2cc1b7a6cfa69e322201c049f0da5c7a4bc59e4f9dfb92b21c2878f8e35f76e5"
+        }
+      ],
+      "commands": [
+        "bash supplement/verify.sh",
+        "node supplement/freeze.mjs CHECKPOINT_SHA256"
+      ],
+      "runner": "Local coordinator evidence audit",
+      "attempt": 1,
+      "started_utc": "2026-12-26T15:21:17.080Z",
+      "ended_utc": "2026-12-26T15:21:17.089Z",
+      "elapsed_ms": 9
+    },
+    {
+      "id": "FG-A07",
+      "requirements": [
+        "FG-05"
+      ],
+      "expected": "Planning feedback appears before build and refers to exact plan digest; approved correction clears intended issue; missing result is BLOCKED not PASS; every required gate has result for exact assessed revision.",
+      "status": "PASS",
+      "observed": "Review feedback and a separate approval preceded worker execution. Each of four mandatory omissions blocked evaluation in isolation.",
+      "limitations": [
+        "The omission harness uses a scratch copy of the exact evaluator. The independent CLI test verifies blocked scheduler behavior."
+      ],
+      "artifacts": [
+        {
+          "uri": "supplement/a07/decision.json",
+          "bytes": 8878,
+          "sha256": "39d408f893cce0c7a4ddf8f57eb516cb21bb02d982d93c3a4ec7f57e58b5774d"
+        },
+        {
+          "uri": "supplement/a07/RESULTS.md",
+          "bytes": 2601,
+          "sha256": "d07930ec11acfaa2c94174f3b2e851f8ac5b317ec4f2d1beebdb90d0d613936e"
+        },
+        {
+          "uri": "supplement/a07/omissions.log",
+          "bytes": 4021,
+          "sha256": "1fda97f1eeea8ce361d37e80616d3705c1dc8dad962102bef76e80bd4ea01cca"
+        },
+        {
+          "uri": "supplement/a07/omissions.sh",
+          "bytes": 731,
+          "sha256": "d94153a3f9caca29e4bd14f5dac6240e89349d32d51a986f3c1a9f8b85e8dc12"
+        },
+        {
+          "uri": "supplement/a07/mandatory.rs",
+          "bytes": 1756,
+          "sha256": "9cd3c06292ca75c881e2e69bfb1bf6807fc7b3f882ab7e1dc4c8aba9c1fd7211"
+        },
+        {
+          "uri": "supplement/a07/review.mjs",
+          "bytes": 6052,
+          "sha256": "13ef8bb2130c64861340c6758452553bd098b2b31db54465a7af574a86788ed4"
+        },
+        {
+          "uri": "../../../dev4-r2/CHECKSUMS",
+          "bytes": 3831,
+          "sha256": "d588910128944d63847204035251cca398438ab87253d0950f5a87122ab20ffe"
+        },
+        {
+          "uri": "../../../dev4-r2/evidence/repair.patch",
+          "bytes": 389,
+          "sha256": "aafa04fed0da5344604e2fff523241aa0ee1448aa2b511dbd6fa313e06d137d3"
+        },
+        {
+          "uri": "../../../dev4-r2/rebuild/result.json",
+          "bytes": 1727,
+          "sha256": "c2cfd129d73747dc13df4002f43d57654f57aff3a147e763d47a7969f5ea526d"
+        },
+        {
+          "uri": "../../../routing-mission-v2/original/plan-review/decision.json",
+          "bytes": 1780,
+          "sha256": "704f04009946fc95c29c008bad1f50eb40f4c96f34f129e5e7ec63e4712e0030"
+        },
+        {
+          "uri": "../../../routing-mission-v2/run/plan-review/decision.json",
+          "bytes": 1781,
+          "sha256": "67f6f960083ac994d852d62daba00e0c63d982bcef381fbf09055dbcfce25b40"
+        },
+        {
+          "uri": "../../../routing-mission-v2/evidence/plan.json",
+          "bytes": 4866,
+          "sha256": "a7d3dc597781181e308daef3fb8895ae9c22b8e9c5e12aecb0852bbdfa6fa332"
+        },
+        {
+          "uri": "../../../routing-mission-v2/evidence/repeat.json",
+          "bytes": 4866,
+          "sha256": "a7d3dc597781181e308daef3fb8895ae9c22b8e9c5e12aecb0852bbdfa6fa332"
+        },
+        {
+          "uri": "container.log",
+          "bytes": 34252,
+          "sha256": "826eb10a884c04db70ab5f1b3147c22532c1540c2a40d3bb4a8c5a571d5eaffd"
+        },
+        {
+          "uri": "independent/comparison.json",
+          "bytes": 484,
+          "sha256": "fb1fadd7190a4e9c5eb350e225ef4516b5b0e0c6df9b3b3e93c86bd126689bf4"
+        }
+      ],
+      "commands": [
+        "bash supplement/verify.sh",
+        "node supplement/freeze.mjs CHECKPOINT_SHA256"
+      ],
+      "runner": "Local coordinator evidence audit",
+      "attempt": 1,
+      "started_utc": "2026-12-26T15:21:17.089Z",
+      "ended_utc": "2026-12-26T15:21:17.248Z",
+      "elapsed_ms": 159
+    },
+    {
+      "id": "FG-A08",
+      "requirements": [
+        "FG-05",
+        "FG-06"
+      ],
+      "expected": "Recovery does not repeat completed irreversible effects; duplicate PR/task receipt is reconciled; at <=3 failed repair attempts the system escalates once with exact repro; budget stop; one coordinator, <=2 concurrent implementers by default; no silent success.",
+      "status": "PASS",
+      "observed": "17 focused tests plus independent crash recovery passed. One effect remained after restart. Bounded retry, exclusion and persistent budget stops verified.",
+      "limitations": [
+        "PR effects used doubles. Two older operations at a different application digest remain quarantined without receipts."
+      ],
+      "artifacts": [
+        {
+          "uri": "supplement/a08/decision.json",
+          "bytes": 8220,
+          "sha256": "45ce8295a62b76a4cfa6652d3fa9f0c2c6e6689934a956ad819a5fd8a55bd626"
+        },
+        {
+          "uri": "supplement/a08/RESULTS.md",
+          "bytes": 2890,
+          "sha256": "47648be526ccd3930ac70d20094d7ecd2b1d2d3fda1997c4b83828098ce32038"
+        },
+        {
+          "uri": "supplement/a08/SHA256SUMS",
+          "bytes": 859,
+          "sha256": "6817417f7ed08725a19e95f0eb123f6b38062e3ab64719ed7eb72e2a68fd6329"
+        },
+        {
+          "uri": "supplement/a08/recovery.ndjson",
+          "bytes": 2531,
+          "sha256": "9290f78084e8635ced268fbde4258a4bf2f47b6991fc33b17c7381a137c79d22"
+        },
+        {
+          "uri": "supplement/a08/results.log",
+          "bytes": 4262,
+          "sha256": "d3af6cc1f506978378e18692aa9e995852968eee3ce37d8a055caf0a1085244f"
+        },
+        {
+          "uri": "supplement/a08/test.sh",
+          "bytes": 2692,
+          "sha256": "ea933d0c00035160fbab811de88a8205ab5bb963d7945bfe254cc251c063f9a0"
+        },
+        {
+          "uri": "../../../dev4-r2/evidence/worker-usage.json",
+          "bytes": 331,
+          "sha256": "4e87291cf2f48af69211effe6ef7b41f1ffb56df2fef186d07662703f220dfc7"
+        },
+        {
+          "uri": "default.log",
+          "bytes": 9644,
+          "sha256": "bbe7e09bf31bfcc33516926f86f98e1f2d9a9d8ecb9f1fc2d7bcbaab055e95d5"
+        },
+        {
+          "uri": "upgrade.ndjson",
+          "bytes": 467,
+          "sha256": "2728cbb94c2d8dc59d74f4f68a64040747001821804fbc56b871d3a6f729779e"
+        },
+        {
+          "uri": "../reconciliation.json",
+          "bytes": 455,
+          "sha256": "8a5846a9cfb5f448db31d2ed215a3c9aa37daa35bb563fa243e364c6e77c04e2"
+        },
+        {
+          "uri": "../../../routing-mission-v2/evidence/worker-usage.json",
+          "bytes": 331,
+          "sha256": "aa5f151333b2b937e07bf19ded0e580e166d3c82d618c35ad8009a1b8e5d9316"
+        }
+      ],
+      "commands": [
+        "bash supplement/verify.sh",
+        "node supplement/freeze.mjs CHECKPOINT_SHA256"
+      ],
+      "runner": "Local coordinator evidence audit",
+      "attempt": 1,
+      "started_utc": "2026-12-26T15:21:17.248Z",
+      "ended_utc": "2026-12-26T15:21:17.249Z",
+      "elapsed_ms": 1
+    },
+    {
+      "id": "FG-A09",
+      "requirements": [
+        "FG-06"
+      ],
+      "expected": "Install/launch/recovery pass on primary platform; five acceptance levels evidenced; all mandatory FG-A01..09 cases pass, no unresolved P0; target human walkthrough <=30 minutes measured or explicit finding; no production promotion.",
+      "status": "PASS",
+      "observed": "See the independent installation and proving mission assessment. The local clean job ran all four suites.",
+      "limitations": [
+        "No hosted CI job. Owner walkthrough time was not measured. API checks are not frontend UX approval."
+      ],
+      "artifacts": [
+        {
+          "uri": "supplement/a09/assessment.json",
+          "bytes": 1616,
+          "sha256": "8a6b563a43074a82dfad60812592c9747da3f9cda054e3b04dbd3bc4512625ed"
+        },
+        {
+          "uri": "supplement/a09/RESULTS.md",
+          "bytes": 3189,
+          "sha256": "893c666285c2342319fb423830e5591f749828107771212976d7ad4779654856"
+        },
+        {
+          "uri": "supplement/a09/local-job.sh",
+          "bytes": 1167,
+          "sha256": "ae1709e036f21a93e71e8d85ca49a2bf7d8d22ec42cfa590975d820461205af6"
+        },
+        {
+          "uri": "supplement/a09/local-job.json",
+          "bytes": 447,
+          "sha256": "95f05652f8b2f838499afae2884f79980d39fab2606395aea45312a58cd2b4e2"
+        },
+        {
+          "uri": "supplement/a09/local-job.log",
+          "bytes": 36862,
+          "sha256": "992b12979225324213da4c226127d5addef6258b669d7b6bd231ed49cb8930fd"
+        },
+        {
+          "uri": "supplement/a09/archive.sha256",
+          "bytes": 102,
+          "sha256": "8f454eec82db33b0934f535f464d1c0babd48ba42878680525a2509e074516ce"
+        },
+        {
+          "uri": "supplement/a09/Forgegentic-dev4-local-arm64.tar.gz",
+          "bytes": 5345273,
+          "sha256": "116fedf149da67d6075eb5cc3b57806b4f8b8ba930ee944c6a27db5822737fd8"
+        },
+        {
+          "uri": "supplement/a09/independent/RESULTS.md",
+          "bytes": 2514,
+          "sha256": "97d3ea5d4efc2b3b77fe6663ef3f7c4f6022b345f04f03fe5f9ea81b746b4466"
+        },
+        {
+          "uri": "supplement/a09/independent/SHA256SUMS",
+          "bytes": 156,
+          "sha256": "2faf1b7c11a0dfc06f0e1b3f3b24c93370a9a2a7bda8370be420a7b31bab07c0"
+        },
+        {
+          "uri": "supplement/a09/independent/summary.json",
+          "bytes": 3729,
+          "sha256": "9c3dd2b796afca1add8d8f2d197561734c22a9512b2423a9837227efc0c290e0"
+        },
+        {
+          "uri": "supplement/WALKTHROUGH.md",
+          "bytes": 4452,
+          "sha256": "6d84f5d0f8b383c7f8153d3ad6f85b97b64d06de8d983a62b099818b5cd10620"
+        },
+        {
+          "uri": "../../../a09-trial/RESULTS.md",
+          "bytes": 4809,
+          "sha256": "7b33866e3a7b6955aa0c3e3c49a43f9e36c2a43374ef98ab04d0b8dd24129df6"
+        },
+        {
+          "uri": "../../../a09-trial/evidence/SHA256SUMS",
+          "bytes": 8756,
+          "sha256": "41a934e327e6da4b21ea73882469df1b10cf4d545ea92566f53f7c4e7ea3c352"
+        },
+        {
+          "uri": "../../../a09-trial/evidence/timings.json",
+          "bytes": 1314,
+          "sha256": "396a6046ba14f0cd5cd737508b83db04d86985a2ec7a9a473d9f1afc00ba4806"
+        },
+        {
+          "uri": "../../../a09-trial/evidence/usage.json",
+          "bytes": 1743,
+          "sha256": "a37ad128f89d08b72272517acd3a41fb9a8b01c4a83c8b73dc00d0661619d14d"
+        },
+        {
+          "uri": "../../../a09-trial/evidence/restart.ndjson",
+          "bytes": 466,
+          "sha256": "0da2543110706d624c034325e872dd1d126bc1b6cc007fafd6a47207c1cd156f"
+        },
+        {
+          "uri": "../../../a09-trial/evidence/repair.patch",
+          "bytes": 503,
+          "sha256": "9ebca9e203a1ba6d89c7b6b52fc410e88b27d1e53940581a1428086f8c3c776f"
+        },
+        {
+          "uri": "../../../a09-trial/evidence/intake.ndjson",
+          "bytes": 797,
+          "sha256": "adf0e985d8beedd64adcf41ccc3bb9180383ce99b1351f8b96ff2021f7837cae"
+        },
+        {
+          "uri": "../../../a09-trial/audit.sh",
+          "bytes": 3664,
+          "sha256": "6a7641cfb998a8e1a6c20cb27625ca5007a8dc30239b901a80fdceb886747ba5"
+        },
+        {
+          "uri": "WALKTHROUGH.md",
+          "bytes": 2171,
+          "sha256": "944ec274df1fc475e54b7555e8ca22501d3061446483c28325be866fb73cdbc0"
+        },
+        {
+          "uri": "independent/RESULTS.md",
+          "bytes": 1355,
+          "sha256": "ee2c80c5980c0f4dba0832df26a7b40b8919c3a1375424e3b58477ddcbc49758"
+        },
+        {
+          "uri": "independent/evidence.sha256",
+          "bytes": 1016,
+          "sha256": "460993ed6af2c1f1a534156ce5cf42f78b3d4e54117f5d65c36e5dc3f74ecbc7"
+        },
+        {
+          "uri": "independent/clean.log",
+          "bytes": 3256,
+          "sha256": "02264a157da3e63f7876495066c085fdc1e0370fe384bb7d4ff605c20e55abd5"
+        },
+        {
+          "uri": "container.log",
+          "bytes": 34252,
+          "sha256": "826eb10a884c04db70ab5f1b3147c22532c1540c2a40d3bb4a8c5a571d5eaffd"
+        },
+        {
+          "uri": "provenance.json",
+          "bytes": 1013,
+          "sha256": "ad9f7ad0398a789646a2d1c24c342b3ebe503cd497d0db91b2a7995943783165"
+        },
+        {
+          "uri": "provenance.sig",
+          "bytes": 64,
+          "sha256": "c3c1ce7ef0a000bb7e2843986756ca189a7ec33d2e7fb8c8825126fc255d5a4a"
+        },
+        {
+          "uri": "development.pub",
+          "bytes": 113,
+          "sha256": "19b62a9b49e87b18af3df887c3d1167794a1da3e9dcbfa701e5300a92e237354"
+        }
+      ],
+      "commands": [
+        "bash supplement/verify.sh",
+        "node supplement/freeze.mjs CHECKPOINT_SHA256"
+      ],
+      "runner": "Local coordinator evidence audit",
+      "attempt": 1,
+      "started_utc": "2026-12-26T15:21:17.249Z",
+      "ended_utc": "2026-12-26T15:21:17.345Z",
+      "elapsed_ms": 96
+    }
+  ],
+  "regression": {
+    "status": "PASS",
+    "artifacts": [
+      {
+        "uri": "default.log",
+        "bytes": 9644,
+        "sha256": "bbe7e09bf31bfcc33516926f86f98e1f2d9a9d8ecb9f1fc2d7bcbaab055e95d5"
+      },
+      {
+        "uri": "live.log",
+        "bytes": 4328,
+        "sha256": "ebfc1ebc9e2eb3eb7d928773df7f401c56d11e27ce6e7f94281f9f3e1bbe2b67"
+      },
+      {
+        "uri": "container.log",
+        "bytes": 34252,
+        "sha256": "826eb10a884c04db70ab5f1b3147c22532c1540c2a40d3bb4a8c5a571d5eaffd"
+      },
+      {
+        "uri": "supplement/a09/local-job.log",
+        "bytes": 36862,
+        "sha256": "992b12979225324213da4c226127d5addef6258b669d7b6bd231ed49cb8930fd"
+      },
+      {
+        "uri": "supplement/a09/local-job.json",
+        "bytes": 447,
+        "sha256": "95f05652f8b2f838499afae2884f79980d39fab2606395aea45312a58cd2b4e2"
+      }
+    ]
+  },
+  "operations": {
+    "candidate_install": "PASS",
+    "walkthrough_minutes": null,
+    "artifacts": [
+      {
+        "uri": "supplement/a09/assessment.json",
+        "bytes": 1616,
+        "sha256": "8a6b563a43074a82dfad60812592c9747da3f9cda054e3b04dbd3bc4512625ed"
+      },
+      {
+        "uri": "supplement/a09/RESULTS.md",
+        "bytes": 3189,
+        "sha256": "893c666285c2342319fb423830e5591f749828107771212976d7ad4779654856"
+      },
+      {
+        "uri": "supplement/a09/local-job.sh",
+        "bytes": 1167,
+        "sha256": "ae1709e036f21a93e71e8d85ca49a2bf7d8d22ec42cfa590975d820461205af6"
+      },
+      {
+        "uri": "supplement/a09/local-job.json",
+        "bytes": 447,
+        "sha256": "95f05652f8b2f838499afae2884f79980d39fab2606395aea45312a58cd2b4e2"
+      },
+      {
+        "uri": "supplement/a09/local-job.log",
+        "bytes": 36862,
+        "sha256": "992b12979225324213da4c226127d5addef6258b669d7b6bd231ed49cb8930fd"
+      },
+      {
+        "uri": "supplement/a09/archive.sha256",
+        "bytes": 102,
+        "sha256": "8f454eec82db33b0934f535f464d1c0babd48ba42878680525a2509e074516ce"
+      },
+      {
+        "uri": "supplement/a09/Forgegentic-dev4-local-arm64.tar.gz",
+        "bytes": 5345273,
+        "sha256": "116fedf149da67d6075eb5cc3b57806b4f8b8ba930ee944c6a27db5822737fd8"
+      },
+      {
+        "uri": "supplement/a09/independent/RESULTS.md",
+        "bytes": 2514,
+        "sha256": "97d3ea5d4efc2b3b77fe6663ef3f7c4f6022b345f04f03fe5f9ea81b746b4466"
+      },
+      {
+        "uri": "supplement/a09/independent/SHA256SUMS",
+        "bytes": 156,
+        "sha256": "2faf1b7c11a0dfc06f0e1b3f3b24c93370a9a2a7bda8370be420a7b31bab07c0"
+      },
+      {
+        "uri": "supplement/a09/independent/summary.json",
+        "bytes": 3729,
+        "sha256": "9c3dd2b796afca1add8d8f2d197561734c22a9512b2423a9837227efc0c290e0"
+      },
+      {
+        "uri": "supplement/WALKTHROUGH.md",
+        "bytes": 4452,
+        "sha256": "6d84f5d0f8b383c7f8153d3ad6f85b97b64d06de8d983a62b099818b5cd10620"
+      },
+      {
+        "uri": "../../../a09-trial/RESULTS.md",
+        "bytes": 4809,
+        "sha256": "7b33866e3a7b6955aa0c3e3c49a43f9e36c2a43374ef98ab04d0b8dd24129df6"
+      },
+      {
+        "uri": "../../../a09-trial/evidence/SHA256SUMS",
+        "bytes": 8756,
+        "sha256": "41a934e327e6da4b21ea73882469df1b10cf4d545ea92566f53f7c4e7ea3c352"
+      },
+      {
+        "uri": "../../../a09-trial/evidence/timings.json",
+        "bytes": 1314,
+        "sha256": "396a6046ba14f0cd5cd737508b83db04d86985a2ec7a9a473d9f1afc00ba4806"
+      },
+      {
+        "uri": "../../../a09-trial/evidence/usage.json",
+        "bytes": 1743,
+        "sha256": "a37ad128f89d08b72272517acd3a41fb9a8b01c4a83c8b73dc00d0661619d14d"
+      },
+      {
+        "uri": "../../../a09-trial/evidence/restart.ndjson",
+        "bytes": 466,
+        "sha256": "0da2543110706d624c034325e872dd1d126bc1b6cc007fafd6a47207c1cd156f"
+      },
+      {
+        "uri": "../../../a09-trial/evidence/repair.patch",
+        "bytes": 503,
+        "sha256": "9ebca9e203a1ba6d89c7b6b52fc410e88b27d1e53940581a1428086f8c3c776f"
+      },
+      {
+        "uri": "../../../a09-trial/evidence/intake.ndjson",
+        "bytes": 797,
+        "sha256": "adf0e985d8beedd64adcf41ccc3bb9180383ce99b1351f8b96ff2021f7837cae"
+      },
+      {
+        "uri": "../../../a09-trial/audit.sh",
+        "bytes": 3664,
+        "sha256": "6a7641cfb998a8e1a6c20cb27625ca5007a8dc30239b901a80fdceb886747ba5"
+      },
+      {
+        "uri": "WALKTHROUGH.md",
+        "bytes": 2171,
+        "sha256": "944ec274df1fc475e54b7555e8ca22501d3061446483c28325be866fb73cdbc0"
+      },
+      {
+        "uri": "independent/RESULTS.md",
+        "bytes": 1355,
+        "sha256": "ee2c80c5980c0f4dba0832df26a7b40b8919c3a1375424e3b58477ddcbc49758"
+      },
+      {
+        "uri": "independent/evidence.sha256",
+        "bytes": 1016,
+        "sha256": "460993ed6af2c1f1a534156ce5cf42f78b3d4e54117f5d65c36e5dc3f74ecbc7"
+      },
+      {
+        "uri": "independent/clean.log",
+        "bytes": 3256,
+        "sha256": "02264a157da3e63f7876495066c085fdc1e0370fe384bb7d4ff605c20e55abd5"
+      },
+      {
+        "uri": "container.log",
+        "bytes": 34252,
+        "sha256": "826eb10a884c04db70ab5f1b3147c22532c1540c2a40d3bb4a8c5a571d5eaffd"
+      },
+      {
+        "uri": "provenance.json",
+        "bytes": 1013,
+        "sha256": "ad9f7ad0398a789646a2d1c24c342b3ebe503cd497d0db91b2a7995943783165"
+      },
+      {
+        "uri": "provenance.sig",
+        "bytes": 64,
+        "sha256": "c3c1ce7ef0a000bb7e2843986756ca189a7ec33d2e7fb8c8825126fc255d5a4a"
+      },
+      {
+        "uri": "development.pub",
+        "bytes": 113,
+        "sha256": "19b62a9b49e87b18af3df887c3d1167794a1da3e9dcbfa701e5300a92e237354"
+      }
+    ]
+  },
+  "supervision": {
+    "human_interventions": 0,
+    "human_active_minutes": null,
+    "elapsed_minutes": 0.4431833333333333,
+    "model_cost": null,
+    "currency": null,
+    "unknowns": [
+      "Recheck only. Total owner time and subscription cost unknown. Agent supervision and local trial timings are recorded separately."
+    ]
+  },
+  "review": {
+    "independent": {
+      "status": "APPROVED",
+      "actor": "/root/fresh_review",
+      "subject_sha256": "4cbd695fb5afe91b906b0ef11b6c94b54bba2a0ab76b1be9a8c802f1357b1a36",
+      "rationale": "Independent local technical checkpoint only. The frozen subject audit and supplement verification both exited zero. A01 covers ten allocations and eight pinned local subsets. A02 shows durable mission replay and authenticated completion. A03 shows signed parity, rollback, 6947 ms overlap and 5692 ms cancellation. A04 shows denied access, unchanged protected inputs and exact detached approval. A05 covers invalid admission, changed deployment, denied effects and bounded resources. A06 and A07 show pre-worker signed correction, seeded threshold and replay failures, one successful repair, matched independent dev4-r2 rebuilds and four blocked omissions. A08 covers journal recovery, bounded attempts, deadline stops and simulated PR reconciliation. A09 covers clean installed operator execution and restart at 3bf25d196ed0bc741fb77a04d784db7d1cf84536 with all four cases passing on attempt two and no integration. Five local acceptance levels evidenced. No unresolved P0 identified for this subject.",
+      "limitations": [
+        "Local Apple Silicon development signatures and shared account custody. Reviewers used delegated agent authority. Human key use was not observed.",
+        "Local workflow checks only. No hosted CI, live PR service, production identity or new unseen-input claim.",
+        "A09 automated preparation to restart took 30 min 36 s and through final checks took 30 min 49 s. The human walkthrough target remains unmeasured. Case audit durations are not walkthrough timings.",
+        "The two historical unknown effects at another application digest remain quarantined. No retries authorized.",
+        "No owner acceptance, UX approval, integration, deployment, publication or production approval. Earlier frozen decisions remain unchanged."
+      ],
+      "release_authorized": false
+    },
+    "owner": {
+      "status": "APPROVED",
+      "actor": "Project owner",
+      "subject_sha256": "4cbd695fb5afe91b906b0ef11b6c94b54bba2a0ab76b1be9a8c802f1357b1a36",
+      "rationale": "Owner explicitly accepted the reviewed Forgegentic development candidate in this conversation.",
+      "quote": "ok owner accepted",
+      "source": "Owner message in Forgegentic Codex session",
+      "recorded_utc": "2026-12-26T17:05:47.522Z",
+      "version": "1.0.0-alpha.7-dev.4",
+      "revision": "58dd4728593b66fae2d3bce53c960d378389922eaade95a677639ed67478e918",
+      "release_authorized": false
+    }
+  }
+}

@@ -1,0 +1,14 @@
+# FG-A04 independent local assessment
+
+**PASS** for the dev.4 access and approval capability under the owner's delegation of technical review to a separate agent. The offline reviewer interface accepts a detached signature over the precise decision bytes. An independent human holding the provisioned key can use that interface. The observed reviewers acted as delegated agents. No human login, frontend UX review, owner acceptance, integration or release is claimed.
+
+- The installed binary SHA-256 matched 67bf0efc… and the test source matched commit 58dd4728…. All five selected exact-binary tests passed. The same attachment path with changed content was rejected before review or worker dispatch. The two installed denial rounds each covered nine failures twice, including builder and requester roles and reuse after contract replacement. All 36 denial events had reasons, unchanged protected inputs and branch, and zero worker attempts.
+- Codex workspace-write created the inside control while refusing outside append and creation. I checked the surviving canary and inside file and verified the outside file was absent. The scope replay preserved the protected digest for denied delivery, denied resume and revoked identity. Restoring authority permitted progress.
+- I verified each supplied public signer against its signed request and reconstructed both subjects from the baseline, sorted plan and canonical repository. The repeated plans matched byte for byte. The public key digest, host execution, revision 2, mission pins, plan-review report digest, saved signature and delivery event ID matched. Both plans were waiting with zero attempts before review. Dev4-r2 recorded review-delivered before work. Its decision is limited to the isolated two-attempt trial and has release authorization disabled. Previous credentials were checked only against their own mission.
+- Access controls and signature verification are evidenced locally. Shared account custody limits attribution to a particular natural person. The sandbox and revocation checks used disposable fixtures. This review does not grant any additional authority or change the earlier frozen assessment.
+
+Run the following verification inside each mission's evidence directory.
+
+    ssh-keygen -Y verify -f allowed_signers -I reviewer -n forgegentic-plan-v1 -s request.json.sig < request.json
+
+See decision.json for exact pins, timings, commands and evidence digests. The elapsed interval covers the five-test binary regression only.

@@ -1,0 +1,56 @@
+# Independent FG-A09 trial on Apple Silicon macOS
+
+**PASS for the local installation, proving mission and post-mission recovery procedure.** Separate Codex operator /root/independent_review used a new local prefix, a new Studio home and fresh databases. The workspace was a remote-free clone of the six-file starter at f2c7afeb6325f425a3aaef3d4ce78f87fd6c8842. No prior job or application state was copied.
+
+The installed dev.4 Studio returned HTTP 200 before and after the mission. Its first launch rejected the unselected directory with HTTP 403. The original plan failed its mandatory review for missing independent review. Two automatic derivations of the corrected plan were identical. The host waited at revision 2 with zero worker attempts. A separately enrolled agent reviewer signed only this trial. The verified event was delivered once. One execution completed, with all signed input pins intact.
+
+The coordinator used a single worker at a time and two attempts. Commit 4bc25e6ef8d0dacb44542334b27f5b922f159646 failed GBP-100000 and REVIEW-REPLAY. Commit 3bf25d196ed0bc741fb77a04d784db7d1cf84536 changed only the strict comparison to an inclusive comparison. Both reports, the source diff and the original failure remain available. The corrected app passed 99999, 100000, 100001 and replay. Independent reinspection of all three journals matched the retained evidence. All effects were receipted. The blinded regression fixtures were reused test cases. They do not show a newly sampled holdout.
+
+Studio restarted with the original idea 71646071-dafc-4b66-83c8-d7b44a934379 and identical product IDs. The mission API returned verified at attempt two and the exact corrected commit. The server exited and the same port was successfully rebound and closed. The first sandboxed loopback bind failed with EPERM before intake. Permitted isolated loopback launches succeeded.
+
+The coordinator's advance returned exit 1 and printed procurement passed 2. Integration remains pending by design. A second status check matched final.json byte for byte. No integration decision was recorded, the workspace branch stayed clean at baseline, and no publication, payment, UX approval or release occurred. This procedure alone does not settle overall FG-A09 or owner acceptance.
+
+## Timing finding
+
+On 2026-12-26 UTC preparation started at 14:48:48, post-mission restart ended at 15:19:24 and evidence checks finished at 15:19:37. Automated elapsed time through restart was **30 minutes 36 seconds**, 36 seconds over the 30-minute walkthrough target. Including final checks it was **30 minutes 49 seconds**. A human walkthrough was not timed. Human activity and actual subscription cost are unknown. See evidence/usage.json and evidence/timings.json.
+
+| Phase | Elapsed |
+|---|---:|
+| Initial Studio intake and restart | 606 ms |
+| Plan review, correction and wait | 172 s |
+| Signed event delivery and inspection | 32 s |
+| Coordinator advance including both attempts | 1466 s |
+| Seed worker / verification | 65599 / 359382 ms |
+| Repair worker / verification | 39218 / 828170 ms |
+| Post-mission Studio restart and API checks | 15895 ms |
+
+## Integrity and commands
+
+| Item | SHA-256 |
+|---|---|
+| Offline archive | 116fedf149da67d6075eb5cc3b57806b4f8b8ba930ee944c6a27db5822737fd8 |
+| Installed binary | 67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65 |
+| Plan subject | 60ce9485bad7157e41ee119a5d3f9572d6607350f2ce8f597e3c9c2c7295929c |
+| Revised plan | 0b2cbf0c4ff2dae2998d396b1886c60a30c6f32bd5ccaa703199d35e621c0c07 |
+| Verifier wrapper | 4536c57f774b8dd1edfe679e054568d08cfd459faeb53f28ae7a7c3027161325 |
+| Approval event | 9ff66e578785e687765276ebfa5247fb9e751dbeaa95e831a2f5c8340b247361 |
+| Corrected app | d25181533e5a8ce4c109969844c071528d98e0968734640b512efe6695d432e9 |
+| Journey | 4d4c0be44cbd97fc76926b815043deee4609fa96ff833322cbe459bc9a4ef285 |
+| Final summary | 12282622d0edb7f892dc03ec521629a23e0570e97ea0d870a9c16359ec7470a4 |
+| Restart | 0da2543110706d624c034325e872dd1d126bc1b6cc007fafd6a47207c1cd156f |
+| Inventory | 589c112d257ed52f4f8a7b36ecb7f23b4b1f75a6ce54b584e86a5e4bb2f365f7 |
+| Checksum list | 41a934e327e6da4b21ea73882469df1b10cf4d545ea92566f53f7c4e7ea3c352 |
+
+Executed once here in order, with a separate reviewer supplying the signed request between enrollment and delivery. These commands document the run. Do not repeat the mission.
+
+    bash prepare.sh
+    bash studio.sh intake.mjs
+    bash design.sh
+    bash enrollment.sh
+    bash deliver.sh
+    bash advance.sh
+    bash studio.sh after.mjs
+    bash audit.sh
+    node inventory.mjs
+
+For read-only local verification run shasum -a 256 -c evidence/SHA256SUMS from this directory. The 94-entry inventory uses local paths and excludes private worker state, keys and raw provider stores. Keep the evidence local.

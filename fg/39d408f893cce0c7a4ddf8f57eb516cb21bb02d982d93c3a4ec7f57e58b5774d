@@ -1,0 +1,134 @@
+{
+  "id": "FG-A07",
+  "status": "PASS",
+  "subject_sha256": "6a61044f9b518b0b8b0b61099837054dc414f3226a961d62f782316733a1301a",
+  "scope": "Independent technical review of dev4-r2 only",
+  "timing": [
+    [
+      "original/plan-review/decision.json",
+      "2026-12-26T14:14:44.268Z"
+    ],
+    [
+      "run/plan-review/decision.json",
+      "2026-12-26T14:16:12.745Z"
+    ],
+    [
+      "evidence/request.json.sig",
+      "2026-12-26T14:20:04.399Z"
+    ],
+    [
+      "run/mission/completed.json",
+      "2026-12-26T14:23:40.397Z"
+    ],
+    [
+      "run/task-0-attempt-1/task.json",
+      "2026-12-26T14:23:43.989Z"
+    ],
+    [
+      "run/task-0-attempt-1/acceptance.stdout",
+      "2026-12-26T14:31:08.985Z"
+    ],
+    [
+      "run/task-0-attempt-2/task.json",
+      "2026-12-26T14:31:20.650Z"
+    ],
+    [
+      "run/task-0-attempt-2/acceptance.stdout",
+      "2026-12-26T14:44:05.791Z"
+    ]
+  ],
+  "misses": [
+    {
+      "blocked": true,
+      "commit": "66977d4461bd9428aa4a8795e82a84d088149e44",
+      "criteria": "cb005ef22d936e66c7067c68c0590296ed1c98634011403fde1af201132023d4",
+      "reason": "missing mandatory cases: {\"GBP-99999\"}",
+      "removed": "GBP-99999"
+    },
+    {
+      "blocked": true,
+      "commit": "66977d4461bd9428aa4a8795e82a84d088149e44",
+      "criteria": "cb005ef22d936e66c7067c68c0590296ed1c98634011403fde1af201132023d4",
+      "reason": "missing mandatory cases: {\"GBP-100000\"}",
+      "removed": "GBP-100000"
+    },
+    {
+      "blocked": true,
+      "commit": "66977d4461bd9428aa4a8795e82a84d088149e44",
+      "criteria": "cb005ef22d936e66c7067c68c0590296ed1c98634011403fde1af201132023d4",
+      "reason": "missing mandatory cases: {\"GBP-100001\"}",
+      "removed": "GBP-100001"
+    },
+    {
+      "blocked": true,
+      "commit": "66977d4461bd9428aa4a8795e82a84d088149e44",
+      "criteria": "cb005ef22d936e66c7067c68c0590296ed1c98634011403fde1af201132023d4",
+      "reason": "missing mandatory cases: {\"REVIEW-REPLAY\"}",
+      "removed": "REVIEW-REPLAY"
+    }
+  ],
+  "evidence": {
+    "evidence/request.json": "2b05bd231dbbbde897028e5cd0114b84623ee41778af93f48d41379b13e1d9b4",
+    "evidence/final.json": "4b116ef6c34838c89a6102f0aa3bb7ea25cc19db464a033f0f113b50a6ee9b69",
+    "evidence/plan.json": "255c64cd72eed4b77d7c41cee55c44b4ef288cecbda25f0a6b0dc96432c9bc7f",
+    "/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/fg-v1/SOLUTION-CONTRACT.md": "d395f0bc2b169d607cb0001032e0e6e9ce67f8f0bc36f413cb8aa8c20f46aab8",
+    "/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/fg-v1/contract-decision.json": "5e7502b5adf40541eae831c0a6f859740ae84f54ecda3ce1b75755c8004209a1",
+    "/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/native-mission/criteria.json": "cb005ef22d936e66c7067c68c0590296ed1c98634011403fde1af201132023d4",
+    "verify.mjs": "2a2655ced2b639cf2d51f2f21d34534f0c4a19fc8697c7d86260e5b561ccffc6",
+    "/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/fastgentic-0.5.4/home/.cache/fastgentic/9ef5ccaaba0ef00a847b1fbda8d7c36126de8699455fbd19ee5f363cf33f2e03/libexec/fastgentic/fastgentic-host": "c473f34a829a08588440d7ab7c2759bcb03ab315d5b7ac111d4afb76228a865e",
+    "reviewer/deployment.json": "4a3edecebc6858a880bc92aa3aeabb9292146f974289da9409497c7ea736f1d9",
+    "reviewer/infrastructure.release.json": "12d907791d626f2954c5039a6aa732d683b086462855d2b77f63f0102b1273f6",
+    "reviewer/infrastructure.wasm": "e2559235dce55fc6624b4e28dfd844ac6bb4ad938abbd322c025b6be63b2b403",
+    "reviewer/checker.release.json": "e3bb01cd26e2517471750d38c15c2723c3605209d0422b803ebd4c7319dfb8cc",
+    "reviewer/application.wasm": "a354339d1c7c528c13692ac8ef9f1c365c5ba84cb9dee22ac451e1ad5cb8647d",
+    "reviewer/reviewer.release.json": "0507f92f8f0a4d52acddd8f2244001d26c3a4bbaec409996fc799eb46873e34c",
+    "/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/fg-054-source/target/debug/examples/forgegentic_sdlc": "10b52e2f9f7070ca5ef0fe5df0691ebf356f89804b655ea92a13278244b0866f",
+    "app/deployment.json": "eefaece04784725aa36a9c0bcbf3b3569fd99d0e785a46d4a32a4d799e2c8146",
+    "app/infrastructure.release.json": "6671f9e218ddc54051aec5c3b85baa7c8e2fdce87bfcd08c6d10f901acd206bc",
+    "app/infrastructure.wasm": "ca3b783e43867cbb2769655f22b8108512e346c3abe9cdc40a9251812bfc3771",
+    "app/application.release.json": "3654df63f04dba75550cde7c7abe18e2523b12bb9f8a16520fc66b320f19e968",
+    "app/application.wasm": "a9736f9dc69586d53cc0de6706db867e81c6f39a68996bc5b378894c16c6cae2",
+    "evidence/original.json": "2c3b6639eaa654aec67c15ae0dd93064a723ff75af0ff97a2575c79a3e991837",
+    "original/plan-review/decision.json": "9a876d4a95de820b92c287b275934c8945c650b9b8e4699c62112ebcc18c8851",
+    "original/plan-review/controls.json": "8d48cab331a4c1a88ae60cfdbdd85a8a7dc7752ca605a588e05ac16ca0203e92",
+    "original/plan-review/reviewer.stdout": "f031ef0ebebf1dafd5e1828e8dfdffdcd6a1048639511163783cdcaebec0019a",
+    "original/plan-review/step-0.stdout": "e8859032e70aeff7723bc7eed8491aabd0270a74df0407e3fe54f0e16a75d67c",
+    "original/plan-review/step-1.stdout": "1f631b84a776286e2df73408130003f0c1cff89767655f75e49126c117fc38f4",
+    "original/plan-review/step-2.stdout": "f031ef0ebebf1dafd5e1828e8dfdffdcd6a1048639511163783cdcaebec0019a",
+    "/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/dev4-r2/reviewer/application.wasm": "a354339d1c7c528c13692ac8ef9f1c365c5ba84cb9dee22ac451e1ad5cb8647d",
+    "/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/dev4-r2/reviewer/checker.release.json": "e3bb01cd26e2517471750d38c15c2723c3605209d0422b803ebd4c7319dfb8cc",
+    "/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/dev4-r2/reviewer/infrastructure.release.json": "12d907791d626f2954c5039a6aa732d683b086462855d2b77f63f0102b1273f6",
+    "/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/dev4-r2/reviewer/infrastructure.wasm": "e2559235dce55fc6624b4e28dfd844ac6bb4ad938abbd322c025b6be63b2b403",
+    "/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/dev4-r2/reviewer/reviewer.release.json": "0507f92f8f0a4d52acddd8f2244001d26c3a4bbaec409996fc799eb46873e34c",
+    "run/plan-review/decision.json": "84daa29ee076bdedd957e8f49e2a32a86597c5436c6a846a3662b7fd45942f9b",
+    "run/plan-review/controls.json": "ae7a826af7ed19dd6f3e00d372b4ec9d509fecc761ad1069935655e47a654308",
+    "run/plan-review/reviewer.stdout": "4126047967d6847749aa40cf3cb7a57b9d0cdfe323fb4cae44b72faf045f1495",
+    "run/plan-review/step-0.stdout": "bd03e3dcf12c63636b82b0916be3dd35ceb685aff52cdeb114e21dc7ea1b732b",
+    "run/plan-review/step-1.stdout": "5f8e55cc1b9594f86b852132f772a82e06dca8ef41faecfee90a826595336dba",
+    "run/plan-review/step-2.stdout": "4126047967d6847749aa40cf3cb7a57b9d0cdfe323fb4cae44b72faf045f1495",
+    "run/mission/signed-decision.json": "d86bd4be25f8319c3003fce64467c2fcd28eace33eca55bd9fd8bddaf7305a23",
+    "evidence/request.json.sig": "9071c3ed14442a503b183d8f01da7cab4b1f4c10d8fcfd5f6f158995a06206de",
+    "evidence/allowed_signers": "90aef72d0ab47c0040f13a069983735c24e6c54d032f5b16ac81216687bc82b2",
+    "run/mission/input.json": "f666accd0a8a1c21815c878a7961e6799d4004ed67022a5348e24ff6b278c106",
+    "run/mission/completed.json": "32948f3fa0fdfe5602b1afc2f00bc54862b0c95676d44062046dfeff31b20976",
+    "evidence/repeat.json": "255c64cd72eed4b77d7c41cee55c44b4ef288cecbda25f0a6b0dc96432c9bc7f",
+    "evidence/delivered.json": "e9a42331362fc824dd9853fe8ac413341e18bd5af9b29b5fc676a2b4a73c0698",
+    "evidence/advance.exit": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+    "run/task-0-attempt-2/journey.json": "34ee031fdde5949e159ceb36f586a84cd0188dfc22588436c1f6fa47e5d49c6a",
+    "rebuild/result.json": "c2cfd129d73747dc13df4002f43d57654f57aff3a147e763d47a7969f5ea526d",
+    "rebuild/verify.mjs": "5612d88bdef7b31f3b206e01e2ab2f6a191603bc838740b668b37ec68f1ed77e",
+    "run/task-0-attempt-1/acceptance.stdout": "bf9a4d0b18da3cb7a367007972bf6620ce30103db8c9e95d831e039464344517",
+    "run/task-0-attempt-2/acceptance.stdout": "542b7d0fa7ab9867a83bb7012ebdeb85f49c8df49a61eb68524881551adb0a82",
+    "supplement/omissions.log": "1fda97f1eeea8ce361d37e80616d3705c1dc8dad962102bef76e80bd4ea01cca",
+    "supplement/omissions.sh": "d94153a3f9caca29e4bd14f5dac6240e89349d32d51a986f3c1a9f8b85e8dc12",
+    "supplement/mandatory.rs": "9cd3c06292ca75c881e2e69bfb1bf6807fc7b3f882ab7e1dc4c8aba9c1fd7211",
+    "supplement/../../../preview-source/engine/src/orchestrator/solution.rs": "dbbaa0f4e7a988699d984abdeb3132e673b3b09974967c8c49f81054b0ed18d2",
+    "supplement/../../manifest.json": "6a61044f9b518b0b8b0b61099837054dc414f3226a961d62f782316733a1301a"
+  },
+  "limits": [
+    "Local development trust and shared account custody",
+    "Timing uses file modification times and execution receipts",
+    "Fresh regression receipt checked without reopening private holdout inputs or rerunning providers",
+    "No UX, integration, owner or release approval"
+  ]
+}

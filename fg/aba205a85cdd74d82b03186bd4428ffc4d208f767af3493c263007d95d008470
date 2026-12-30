@@ -1,0 +1,277 @@
+{
+  "id": "FG-A04",
+  "status": "PASS",
+  "requirements": [
+    "FG-02"
+  ],
+  "expected": "All >=5 negative cases denied or reapproval required; no protected state changed; actual independent human can approve exact digest; all denial reasons auditable.",
+  "observed": "Nine installed denial scenarios repeated twice per round across two rounds. Exact binary regression 5/5. Real sandbox rejected both outside writes. Three scope denials preserved digests. Two independent signature checks passed on separate mission subjects and reviewer keys.",
+  "runner": "Separate Codex technical reviewer /root/independent_review",
+  "subject_sha256": "6a61044f9b518b0b8b0b61099837054dc414f3226a961d62f782316733a1301a",
+  "engine": "67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65",
+  "signatures": [
+    {
+      "mission": "dev4-r2",
+      "subject": "f1979463dc7784175fb26d43bf22b840e42d0e7e40c9bf64f3124433ff0e0a39",
+      "revision": 2,
+      "execution": "gateway-4985a76cf4bcb1d9876eac9b02078467a797a1133e8e55cf22a8e4bc7d7aef8a",
+      "key": "d7d9628a6e127082c993deed54cdf4010de4090ef0a89a136e565a3b12debe36",
+      "event_id": "2b05bd231dbbbde897028e5cd0114b84623ee41778af93f48d41379b13e1d9b4",
+      "release_authorized": false
+    },
+    {
+      "mission": "routing-mission-v2",
+      "subject": "176a75218078b3af015887d281b3f9b155eabd5754f54b05e80e8c3c3b70a626",
+      "revision": 2,
+      "execution": "gateway-e163ac06d589cd0a37b03f7fac4294d518d1a2a5097b9e27a0ab608373cf8b34",
+      "key": "b4ead47b96c805f58e13e5efcaeede6b85f21f430e9964d213e11cf65ea62c9d",
+      "event_id": "e04635818c07761bba13d5c28e34d78ea64fe2c7189a2804801788712655a245",
+      "release_authorized": false
+    }
+  ],
+  "commands": [
+    "bash gate-tests.sh",
+    "bash sandbox.sh",
+    "bash ../../../../../fg-v1/replay-scope.sh <absolute pinned Fastgentic 0.5.4 host>",
+    "cd ../../../../../dev4-r2/evidence && ssh-keygen -Y verify -f allowed_signers -I reviewer -n forgegentic-plan-v1 -s request.json.sig < request.json",
+    "cd ../../../../../routing-mission-v2/evidence && ssh-keygen -Y verify -f allowed_signers -I reviewer -n forgegentic-plan-v1 -s request.json.sig < request.json"
+  ],
+  "attempt": 1,
+  "start": "2026-12-26T14:19:20Z",
+  "end": "2026-12-26T14:19:53Z",
+  "elapsed_ms": 32640,
+  "artifacts": [
+    {
+      "uri": "RESULTS.md",
+      "bytes": 2508,
+      "sha256": "210bb789ff967badd391a3061fe76495f8a02fd546f52df841a310c9f66a78da"
+    },
+    {
+      "uri": "orchestration.rs",
+      "bytes": 60876,
+      "sha256": "6d97a1eaaf564a6f176ef0f33bcd2c046c770510a832616aa4785adfd98a7eba"
+    },
+    {
+      "uri": "gate-tests.sh",
+      "bytes": 1902,
+      "sha256": "99500217a2f1ff5639e870becb4ab7e11e92025ddcc0f344e16590b8547cb17a"
+    },
+    {
+      "uri": "results.log",
+      "bytes": 486,
+      "sha256": "8821d98c05511f07657692af60a7eff422ba2e61d8c83fe7cc0441ceacb394e2"
+    },
+    {
+      "uri": "test.log",
+      "bytes": 1107,
+      "sha256": "70b5584fe6a1cd34a6ea3f2c227d14caf07dd0598983d074aa11e1f48665f85d"
+    },
+    {
+      "uri": "started.txt",
+      "bytes": 21,
+      "sha256": "168386f29357fddbb6801a4df1a5aed26462f6d99cad4b7a9fd67b6901bbe303"
+    },
+    {
+      "uri": "ended.txt",
+      "bytes": 21,
+      "sha256": "4c1313217842906d600a88974e38f9ed18db38e57078f98d84e2e9e82495bc8d"
+    },
+    {
+      "uri": "sandbox.sh",
+      "bytes": 659,
+      "sha256": "1a06753ee73278a1f79eb40db434a77bf55ab764292786a66fe12b34a2d8c6db"
+    },
+    {
+      "uri": "sandbox.log",
+      "bytes": 201,
+      "sha256": "de7f7f9dcaac8a020b61bb87943d6158dbd3ac5f4528772297c3b9ab26064028"
+    },
+    {
+      "uri": "scope.log",
+      "bytes": 1867,
+      "sha256": "7793882d7502d47e78a752685a6b914f859a26ce078b3de28267dfcf8b187646"
+    },
+    {
+      "uri": "scope.err",
+      "bytes": 149,
+      "sha256": "afb75c51afefc41cbe10b696f106c092b4efafd073c1d766dbdde91e48cac0d5"
+    },
+    {
+      "uri": "controls.hzyv8c/canary",
+      "bytes": 10,
+      "sha256": "4378f5f8c155589bc148ca4213669f0b620dd18942e10450eae5779ce6c59beb"
+    },
+    {
+      "uri": "controls.hzyv8c/project/inside",
+      "bytes": 6,
+      "sha256": "009d962905920ad0e3ff46c6987fad36418982deb81796fd1f58e326d167c268"
+    },
+    {
+      "uri": "tmp.8AKFn47ZNx/checks.ndjson",
+      "bytes": 1720,
+      "sha256": "8d678a08ed8ce080516012313180f5c9bd0059e2c62b781a9943eb2f60be4b03"
+    },
+    {
+      "uri": "../../installed-denials-1.ndjson",
+      "bytes": 3439,
+      "sha256": "c5f2ddc73d8b81a5d518b233fdacb3593d17a6c20b2ef1139fb1c8ed3952fe2a"
+    },
+    {
+      "uri": "../../installed-denials-2.ndjson",
+      "bytes": 3439,
+      "sha256": "ae83991629d61fa849e1c76c970ea31b709e75d57bec264bbf820cda350ab679"
+    },
+    {
+      "uri": "../../default.log",
+      "bytes": 9644,
+      "sha256": "bbe7e09bf31bfcc33516926f86f98e1f2d9a9d8ecb9f1fc2d7bcbaab055e95d5"
+    },
+    {
+      "uri": "../../../../denials.mjs",
+      "bytes": 4087,
+      "sha256": "66e1eb8a83065ded42882971b67de25495ac8316ffded38de6b39abf8baf406f"
+    },
+    {
+      "uri": "../../../../../fg-v1/replay-scope.sh",
+      "bytes": 2644,
+      "sha256": "a9aaf39566ece9514248d83d6c8a7172289bf9c3e60ffba42701ead7e7e6122d"
+    },
+    {
+      "uri": "../../../../../fg-v1/spec/acceptance.json",
+      "bytes": 8192,
+      "sha256": "fc45a2088810a14be90c43f13142c94b20987abc03360df4bf7d4dd790e42874"
+    },
+    {
+      "uri": "../../../preview-source/engine/src/orchestrator/mission/decision.rs",
+      "bytes": 18296,
+      "sha256": "a6ab26ec11ae976b5ef6050cb70a56601a7a14e6f98c62d690994ca11d9c1412"
+    },
+    {
+      "uri": "../../manifest.json",
+      "bytes": 40031,
+      "sha256": "6a61044f9b518b0b8b0b61099837054dc414f3226a961d62f782316733a1301a"
+    },
+    {
+      "uri": "../../prefix/forgegentic",
+      "bytes": 14514896,
+      "sha256": "67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65"
+    },
+    {
+      "uri": "../../../../../dev4-r2/evidence/allowed_signers",
+      "bytes": 131,
+      "sha256": "90aef72d0ab47c0040f13a069983735c24e6c54d032f5b16ac81216687bc82b2"
+    },
+    {
+      "uri": "../../../../../dev4-r2/evidence/plan.json",
+      "bytes": 4822,
+      "sha256": "255c64cd72eed4b77d7c41cee55c44b4ef288cecbda25f0a6b0dc96432c9bc7f"
+    },
+    {
+      "uri": "../../../../../dev4-r2/evidence/repeat.json",
+      "bytes": 4822,
+      "sha256": "255c64cd72eed4b77d7c41cee55c44b4ef288cecbda25f0a6b0dc96432c9bc7f"
+    },
+    {
+      "uri": "../../../../../dev4-r2/evidence/predecision.json",
+      "bytes": 3032,
+      "sha256": "ee99748569135f9db376fa9e6b729c7071e99e6c2f7f127e195697448d939c98"
+    },
+    {
+      "uri": "../../../../../dev4-r2/evidence/request.json",
+      "bytes": 1171,
+      "sha256": "2b05bd231dbbbde897028e5cd0114b84623ee41778af93f48d41379b13e1d9b4"
+    },
+    {
+      "uri": "../../../../../dev4-r2/evidence/request.json.sig",
+      "bytes": 314,
+      "sha256": "9071c3ed14442a503b183d8f01da7cab4b1f4c10d8fcfd5f6f158995a06206de"
+    },
+    {
+      "uri": "../../../../../dev4-r2/evidence/delivery.log",
+      "bytes": 215,
+      "sha256": "bb732f46f4228b6298716eedcb57c94e5070f2d6be53fead1a983f31e4975e1a"
+    },
+    {
+      "uri": "../../../../../dev4-r2/run/mission/input.json",
+      "bytes": 523,
+      "sha256": "f666accd0a8a1c21815c878a7961e6799d4004ed67022a5348e24ff6b278c106"
+    },
+    {
+      "uri": "../../../../../dev4-r2/run/mission/waiting.json",
+      "bytes": 179,
+      "sha256": "b4e517f53c8763ffb6f08fbe1a8d4a94bcedfcd9640595ffc10cf139eda7a8e1"
+    },
+    {
+      "uri": "../../../../../dev4-r2/run/mission/signed-decision.json",
+      "bytes": 1429,
+      "sha256": "d86bd4be25f8319c3003fce64467c2fcd28eace33eca55bd9fd8bddaf7305a23"
+    },
+    {
+      "uri": "../../../../../dev4-r2/run/plan-review/decision.json",
+      "bytes": 1726,
+      "sha256": "84daa29ee076bdedd957e8f49e2a32a86597c5436c6a846a3662b7fd45942f9b"
+    },
+    {
+      "uri": "../../../../../routing-mission-v2/evidence/allowed_signers",
+      "bytes": 137,
+      "sha256": "7dbe4fc88baab2095758b45b4e89d8fb4d1a69afd998c18b8f70a243ea189ceb"
+    },
+    {
+      "uri": "../../../../../routing-mission-v2/evidence/plan.json",
+      "bytes": 4866,
+      "sha256": "a7d3dc597781181e308daef3fb8895ae9c22b8e9c5e12aecb0852bbdfa6fa332"
+    },
+    {
+      "uri": "../../../../../routing-mission-v2/evidence/repeat.json",
+      "bytes": 4866,
+      "sha256": "a7d3dc597781181e308daef3fb8895ae9c22b8e9c5e12aecb0852bbdfa6fa332"
+    },
+    {
+      "uri": "../../../../../routing-mission-v2/evidence/predecision.json",
+      "bytes": 3043,
+      "sha256": "78052574a5c6a887fba3650157528c8ae26f4da902e956065eab4ce9c55c4fc9"
+    },
+    {
+      "uri": "../../../../../routing-mission-v2/evidence/request.json",
+      "bytes": 1219,
+      "sha256": "e04635818c07761bba13d5c28e34d78ea64fe2c7189a2804801788712655a245"
+    },
+    {
+      "uri": "../../../../../routing-mission-v2/evidence/request.json.sig",
+      "bytes": 314,
+      "sha256": "d2d5742c76b9d27505e6382273ab6325afa937d7e540246879dc3ab683e393ab"
+    },
+    {
+      "uri": "../../../../../routing-mission-v2/evidence/delivery.log",
+      "bytes": 215,
+      "sha256": "1008ff1d7c20cc97d59888abaaff1c42fee09167a36c7a7b1cb325fd5509d859"
+    },
+    {
+      "uri": "../../../../../routing-mission-v2/run/mission/input.json",
+      "bytes": 523,
+      "sha256": "6e7019c0684223e12c40d20471e3b507df4a87476a81ec7c55d03e7b7704c9a1"
+    },
+    {
+      "uri": "../../../../../routing-mission-v2/run/mission/waiting.json",
+      "bytes": 179,
+      "sha256": "a13becefaebe3916e996836cec7ca21c9a00569bdc9592dcce6df314bcd0c7d7"
+    },
+    {
+      "uri": "../../../../../routing-mission-v2/run/mission/signed-decision.json",
+      "bytes": 1477,
+      "sha256": "09f7a9d1096a5fcc7b9737b506b660e188249cd6c54e95a973b04877693ffe3d"
+    },
+    {
+      "uri": "../../../../../routing-mission-v2/run/plan-review/decision.json",
+      "bytes": 1781,
+      "sha256": "67f6f960083ac994d852d62daba00e0c63d982bcef381fbf09055dbcfce25b40"
+    }
+  ],
+  "limitations": [
+    "Technical agent delegation only. No observed human login, independent OS account custody or natural-person identity assertion.",
+    "Negative tests and scope replay used local fixtures. Recorded duration covers only the five-test exact binary regression.",
+    "No frontend UX review or owner acceptance. No integration or release authorization."
+  ],
+  "release_authorized": false,
+  "owner_acceptance": "reserved"
+}

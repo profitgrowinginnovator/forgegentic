@@ -1,0 +1,36 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+base=$(cd ../.. && pwd)
+src=$(cd "$base/../preview-source" && pwd)
+deps="$base/build/debug/deps"
+bin="$base/prefix/forgegentic"
+test "$(git -C "$src" rev-parse HEAD)" = 58dd4728593b66fae2d3bce53c960d378389922eaade95a677639ed67478e918
+test "$(git -C "$src" rev-parse 'HEAD^{tree}')" = 65446db2aec31b4a2cb7a1ab2ff47c2fad589e97402afa24148793a3e0d89e96
+git -C "$src" show HEAD:engine/tests/orchestration.rs > orchestration.rs
+cmp orchestration.rs "$src/engine/tests/orchestration.rs"
+pin=67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65
+echo "$pin  $bin" | shasum -a 256 -c -
+scratch=$(mktemp -d "$PWD/trial.XXXXXXXX")
+trap 'node -e "require(\"node:fs\").rmSync(process.argv[1],{recursive:true,force:true})" "$scratch"' EXIT
+mkdir "$scratch/home"
+export TMPDIR="$scratch"
+args=()
+for crate in sha2 serde_json tempfile; do
+ libs=("$deps"/lib"$crate"-*.rlib)
+ test "${#libs[@]}" = 1
+ args+=(--extern "$crate=${libs[0]}")
+ shasum -a 256 "${libs[0]}"
+done
+shasum -a 256 orchestration.rs "$bin"
+rustc --version
+CARGO_BIN_EXE_forgegentic="$bin" rustc --edition=2024 --test orchestration.rs -L "dependency=$deps" "${args[@]}" -o "$scratch/regression"
+date -u +%FT%TZ > started.txt
+env -i PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin HOME="$scratch/home" TMPDIR="$scratch" FORGEGENTIC_HOME="$scratch/home/fg" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 "$scratch/regression" --test-threads=1 --nocapture --exact \
+ studio_idea_is_data_and_changed_attachments_block_dispatch \
+ solution_lost_receipt_or_revoked_approval_blocks_integration \
+ out_of_scope_and_post_verification_failures_cannot_publish \
+ solution_blocks_incomplete_or_stale_reports_without_retry \
+ correction_is_derived_from_a_verified_rejection_and_never_grants_approval >results.log 2>&1
+date -u +%FT%TZ > ended.txt
+grep 'test result: ok. 5 passed; 0 failed; 0 ignored;' results.log

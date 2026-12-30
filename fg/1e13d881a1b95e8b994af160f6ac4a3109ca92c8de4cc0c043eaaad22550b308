@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+mkdir -p isolation
+scratch=$(mktemp -d "$PWD/isolation/session.XXXXXX")
+lib=$(cd ../../../fastgentic-0.5.4/home/.cache/fastgentic/*/libexec/fastgentic && pwd)
+(cd ../../../runtime-replay && shasum -a 256 -c SHA256SUMS >/dev/null)
+(cd ../../../fg-v1 && grep -E '  (document-replay.zip|replay-document.mjs)$' DEVELOPMENT-SHA256SUMS | shasum -a 256 -c - >&2)
+unzip -q ../../../fg-v1/document-replay.zip -d "$scratch/inputs"
+env -i PATH="$PATH" HOME="$scratch" TMPDIR="$scratch" node ../../../fg-v1/replay-document.mjs "$lib/fastgentic-host" "$scratch/inputs" ../../../runtime-replay

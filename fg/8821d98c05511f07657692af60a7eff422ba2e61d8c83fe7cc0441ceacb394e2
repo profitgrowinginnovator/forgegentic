@@ -1,0 +1,10 @@
+
+running 5 tests
+test correction_is_derived_from_a_verified_rejection_and_never_grants_approval ... ok
+test out_of_scope_and_post_verification_failures_cannot_publish ... ok
+test solution_blocks_incomplete_or_stale_reports_without_retry ... ok
+test solution_lost_receipt_or_revoked_approval_blocks_integration ... ok
+test studio_idea_is_data_and_changed_attachments_block_dispatch ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 27 filtered out; finished in 32.64s
+

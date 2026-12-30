@@ -1,0 +1,27 @@
+
+running 17 tests
+test cancellation_stops_active_workers_and_prevents_retries_or_descendants ... active: cancelled []
+ok
+test draft_reconciles_ambiguous_push_and_create_without_duplicate_effects ... ok
+test draft_solution_stays_local_even_after_acceptance ... ok
+test empty_candidate_reports_development_block_without_retrying_verification ... ok
+test exhausted_solution_preserves_one_terminal_diagnostic_on_restart ... exhaustion journal [{"attempt":1,"identity":"dispatch/0/1","kind":"dispatch","outcome":null},{"attempt":1,"identity":"terminal/0/1","kind":"terminal","outcome":"acceptance_failed"},{"attempt":2,"identity":"dispatch/0/2","kind":"dispatch","outcome":null},{"attempt":2,"identity":"terminal/0/2","kind":"terminal","outcome":"acceptance_failed"},{"attempt":3,"identity":"dispatch/0/3","kind":"dispatch","outcome":null},{"attempt":3,"identity":"terminal/0/3","kind":"terminal","outcome":"acceptance_failed"},{"attempt":4,"identity":"dispatch/0/4","kind":"dispatch","outcome":null},{"attempt":4,"identity":"terminal/0/4","kind":"terminal","outcome":"acceptance_failed"},{"attempt":4,"identity":"failed/0","kind":"task","outcome":"failed"}]
+terminal diagnostic {"acceptance":["/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/candidate7d3/qualification/dev4/supplement/a08/trial.S2IMrB5F/.tmpJ8h4CO/accept","repair"],"attempt":4,"baseline":"961bb074cbced80ba188164b734692b7d48fae9b","candidate":{"base":"961bb074cbced80ba188164b734692b7d48fae9b","commit":"1813a55646a82bf4688bf97fbfcc38e60d7ccc6b","files":["result"],"tree":"6e04ec93ca2cd1fee0fe479b58a71812d0effe54"},"category":"verification","failed_checks":["TC-01"],"log_sha256":{"stderr":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","stdout":"eb415516243db9ae0a17f8f3445569d6f9d109b755ce9d6ed572f41c34f961cb"},"next_action":"stop","outcome":"acceptance_failed","reason":"acceptance_failed: attempt limit exhausted (4/4)","scope":["result"],"task":"a","verifier_sha256":"2ec063e69b84b94de50c7197a24b4bebcd610f985088e7177ff37a40d1ada840"}
+ok
+test immutable_integration_dispatches_from_the_published_commit_and_recovers ... ok
+test interrupted_review_cannot_dispatch_twice_or_admit_a_worker ... ok
+test legacy_effect_receipts_prevent_repair_and_integration ... ok
+test queued_legacy_repair_rechecks_effect_before_dispatch ... ok
+test scheduler_crash_resumes_under_lock_and_retries_in_a_clean_worktree ... ok
+test solution_budget_stop_survives_reopen_without_worker ... budget journal [{"attempt":null,"identity":"stop","kind":"stop","outcome":"budget_exhausted"}]
+ok
+test solution_rejects_changed_inputs_and_excess_repairs_before_dispatch ... ok
+test solution_repairs_explicit_failure_and_preserves_both_reports ... ok
+test solution_stops_identical_failed_repair_despite_new_attempt_number ... ok
+test timeout_stops_the_worker_process_group ... ok
+test unresolved_effect_stops_repairs_across_restart ... ok
+test usage_reports_observed_time_and_keeps_untrusted_output_private ... usage observation {"attempts":[{"acceptance_elapsed_ms":214,"attempt":1,"attempt_elapsed_ms":1070,"dispatch_utc":"2026-12-26T14:12:37.781Z","model_override":null,"outcome":"passed","position":0,"reported_tokens":{"cache_write_input_tokens":null,"cached_input_tokens":100,"input_tokens":500,"output_tokens":40,"reasoning_output_tokens":null},"reservation_seconds":20,"task":"example","terminal_utc":"2026-12-26T14:12:38.851Z","verification_only":false,"worker_elapsed_ms":328,"worker_stdout_sha256":"b7958c36cc84028bee9feea9094585397baa5929aa537502368dadfef9bb4608"}],"baseline":"9c0574857883962c1a6bd5f50ca70ec77e8bd253","human_active_minutes":null,"limitations":["Subscription billing and human activity are not metered.","Reservations are plan limits. Attempt spans include setup, verification and recovery.","Missing phase measurements, incomplete streams and unreported token counters are unknown."],"model_cost":null,"parallelism":1,"peak_dispatched_attempts":1,"reported_token_totals":{"cache_write_input_tokens":null,"cached_input_tokens":100,"input_tokens":500,"output_tokens":40,"reasoning_output_tokens":null},"reserved_attempt_seconds":20,"schema":"forgegentic-run-usage-v1"}
+ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 140.96s
+

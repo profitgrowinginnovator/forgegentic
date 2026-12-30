@@ -1,0 +1,3 @@
+{"mode":"PASS","simulatedQueue":false,"eligibleBefore":true,"eligibleAfter":false,"reportUnchanged":true,"branchUnchanged":true,"attempts":1,"rechecks":2}
+{"mode":"control","simulatedQueue":false,"eligibleBefore":true,"eligibleAfter":true,"reportUnchanged":true,"branchUnchanged":true,"attempts":1,"rechecks":2}
+{"mode":"FAIL","simulatedQueue":true,"eligibleBefore":false,"eligibleAfter":false,"reportUnchanged":true,"branchUnchanged":true,"attempts":1,"rechecks":2}

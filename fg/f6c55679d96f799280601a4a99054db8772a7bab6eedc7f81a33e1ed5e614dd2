@@ -1,0 +1,45 @@
+# Forgegentic 1.0 local checkpoint · 26 December 2026
+
+**Procurement Review passed the autonomous repair trial. Overall acceptance remains blocked.** The engine finished the mission and stopped before integration. Its advance command exited 1. The [final status](evidence/final.json) records passed on attempt 2, completed mission, no integration decision and no integrated commit. No release, deployment or payment occurred.
+
+## What changed
+
+The Studio request survived restart. The first plan missed a control. The reviewer rejected it and two revisions produced identical corrected bytes. A separate agent signed [this technical decision](evidence/request.json) for subject `176a75218078b3af015887d281b3f9b155eabd5754f54b05e80e8c3c3b70a626`. This authorization covers only the isolated trial. The older owner decision and the earlier waiting missions remain separate.
+
+| Case | Seed | Automatic repair |
+| --- | --- | --- |
+| 99,999 pence | Passed | Completed automatically |
+| 100,000 pence | Failed safely before provider writes | Required independent review |
+| 100,001 pence | Passed | Required independent review |
+| Review replay | Failed | Passed |
+
+The scheduler supplied both failed check IDs to the second worker. It copied just the previous three application files and [changed one comparator](evidence/repair.patch). The contract and acceptance criteria stayed pinned. The verifier also checked self-review, stale revision and duplicate delivery. Independent held-out inputs passed on the corrected commit. Both successful executions recorded three purchases, five outbox rows and receipts for every effect. See [journey evidence](run/task-0-attempt-2/journey.json).
+
+An independent technical reviewer checked the repair and flagged build provenance. [Independent clean rebuilds](rebuild/README.md) reproduced both commits and matched all seven routes. The local agents share an OS account, limiting credential and holdout isolation. The technical decision covers neither UX nor owner acceptance.
+
+## Evidence and boundaries
+
+Run `bash .bootstrap/routing-mission-v2/audit.sh` from the original checkout for read-only verification. It requires the retained local evidence. The manifest detects drift and is not a release signature. Keep provider stores and private fixtures local. Do not repeat the mission or replay unresolved effects.
+
+* Engine source `244d1bf25954f23f8bc7762e03e8f80706b5dafc96dacb98f460c13ce18385de` passed the [integration checks](../candidate7d3/integration-checks/README.md). The installed dev.3 Studio supplied intake only. Its sealed engine still has the reconciliation defect.
+* Repaired candidate `2b9c64424f0f2dba9791d993119174f5c0d98359` produced WASM `d25181533e5a8ce4c109969844c071528d98e0968734640b512efe6695d432e9`.
+* One worker at a time, one repair. [Worker usage](evidence/worker-usage.json) totals 116,505 input and 1,347 output tokens across the two attempts. This excludes coordination and review. Subscription cost and active owner time remain unknown.
+* The earlier diagnostic has unresolved automatic and SQL operations at revision 8. Preserve its stores and block retries pending authoritative receipts. A successful isolated run cannot resolve that history. [Fastgentic 0.5.4 reproduction](../candidate7d3/packet/FASTGENTIC-002-update.zip) covers the separate compiler limitation.
+
+## Independent gate disposition
+
+A third agent reviewed the mission and integration evidence against the [mandatory cases](../candidate7d3/packet/acceptance.json). This table records the scope of that review. Prior receipts remain useful for comparison.
+
+| Gate | Disposition |
+| --- | --- |
+| FG-A01 | [Reuse inventory](../fg-v1/reuse-map.json) still has partial qualifications. |
+| FG-A02 | Signed event, restart and completion observed. Separate account custody remains unproven. |
+| FG-A03 | Prior composition and rollback checks need confirmation on the frozen candidate. |
+| FG-A04 | Agent review fulfilled the delegated technical decision. It cannot demonstrate independent human authentication on a shared account. |
+| FG-A05 | Prior admission and denial checks need binding to the corrected build. |
+| FG-A06 | Independent technical pass for this isolated trial, including the unseen cases and rebuilt application. |
+| FG-A07 | Plan rejection, repeatable correction and independent decision observed. Full lifecycle gate coverage remains unverified on one revision. |
+| FG-A08 | Retry guard and budget checks passed locally. The older effects remain unresolved. |
+| FG-A09 | Withheld. The sealed installer differs from the corrected engine. A corrected signed install, exact-build walkthrough, CI receipt and final owner decision are missing. |
+
+No human reviewer action is requested for technical review. Independent technical sign-off does not authorize promotion. The frontend UX and owner acceptance checkpoints remain reserved.

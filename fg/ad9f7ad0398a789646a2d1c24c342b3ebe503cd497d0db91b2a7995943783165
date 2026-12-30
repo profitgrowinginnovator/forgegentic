@@ -1,0 +1,16 @@
+{
+  "purpose": "Local preview build only. No release, independent decision or promotion.",
+  "version": "1.0.0-alpha.7-dev.4",
+  "source": "58dd4728593b66fae2d3bce53c960d378389922eaade95a677639ed67478e918",
+  "tree": "65446db2aec31b4a2cb7a1ab2ff47c2fad589e97402afa24148793a3e0d89e96",
+  "platform": "darwin-arm64",
+  "files": {
+    "prefix/forgegentic": "67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65",
+    "studio.tar.gz": "ef0d8ccfa91a84348abc2737ae0646a4516ec648e0b3fb1ea937172c4a5275a8",
+    "../preview-source/engine/Cargo.lock": "30d6efe3689b9058b82acf00d1e386340408c00473f6f9f27f226a744800a2a8",
+    "../preview-source/forgegentic.verify.Dockerfile": "7e233ebda316d59dd6fcc302163c04a5f1e1a200577e4980b853d8ab9e1dee64",
+    "../preview.patch": "da6838a61fc32a4472ebe7d08dbf233457ff45b75ff4add754f69ac228830c13",
+    "install.sh": "d61c42c04f9f6ca1c9495748975522c27b5584db2029ad7fcfb9d6df0462388a",
+    "build.log": "36dd5101fa80227f543a90ffcffa0049dd4dcdb77b7b7a30f59085882596bf36"
+  }
+}

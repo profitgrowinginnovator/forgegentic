@@ -1,0 +1,19 @@
+# FG-A09 independent local technical review
+
+**PASS for the signed dev.4 Apple Silicon development candidate.** The independent operator installed a fresh copy, launched Studio, submitted the idea, performed the live mission and verified the repaired commit after restart. This closes the execution gap in [the preliminary review](preliminary.json). I separately reviewed the receipts and had signed only the isolated trial plan. No UX, integration, publication, owner acceptance or release decision is included.
+
+| Level | Checked evidence |
+| --- | --- |
+| Code | The [clean local job](local-job.json) used the exact revision and matching workflow hash. Code, functional, security and performance passed. The original job failed while writing its receipt. The rerun succeeded. The dev.4 regressions include 62 default and eight live passes. |
+| Component | [A03](../../components/RESULTS.md) covers fresh compilation, validation, signed composition parity, progress, cancellation and rollback. |
+| Integration | A01, A04, A05, A07 and A08 supplements plus A02 cover reuse, authorization, component controls, signed review, restart and recovery. The detached trial signature verified against the separate agent key. |
+| Solution | The [independent trial](../../../../../a09-trial/evidence/inventory.json) failed at 100,000 pence and replay. The worker corrected only the comparator. All four canonical cases then passed. The retained journey records complete effect receipts across seed, repair and blinded regression. No new unseen-input claim. |
+| Operations | [Install checks](independent/RESULTS.md) cover signed provenance, seven denial tests, startup, API and persistence. The fresh operator's [restart](../../../../../a09-trial/evidence/restart.ndjson) returned verified attempt 2 at commit 3bf25d196ed0bc741fb77a04d784db7d1cf84536 and stopped cleanly. The earlier [rollback test](../../independent/RESULTS.md) covers disposable recovery. |
+
+All 94 artifact entries matched size and SHA-256. The 95 checksums including the inventory verified. From the trial directory run `shasum -a 256 -c evidence/SHA256SUMS`. Inspect evidence/intake.ndjson, evidence/repair.patch, evidence/final.json and evidence/restart.ndjson in order. The advance command exited 1 with integration withheld. The task passed and the mission completed. No integration decision or integrated commit exists.
+
+**Timing finding.** [Automated timing](../../../../../a09-trial/evidence/timings.json) from preparation at 14:48:48 UTC through restart at 15:19:24 on 26 December 2026 was 30 min 36 s. Including final checks through 15:19:37 gives 30 min 49 s. Human walkthrough time remains unmeasured. The 30-minute human target is unverified.
+
+**P0 finding.** No unresolved candidate P0 was identified. [Older revision 8 operations](../../../reconciliation.json) for another application digest have unknown automatic and SQL outcomes. Keep both quarantined. This trial supplies no authority to retry or reconcile them.
+
+The local job satisfies the technical job evidence requirement. Credentials and fixtures share a machine and account. Independent and owner decisions on the final combined subject remain separate.

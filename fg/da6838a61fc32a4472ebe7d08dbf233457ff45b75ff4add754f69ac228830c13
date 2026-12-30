@@ -1,0 +1,60 @@
+diff --git a/apps/prototype/update-smoke.mjs b/apps/prototype/update-smoke.mjs
+index e247669..121a496 100644
+--- a/apps/prototype/update-smoke.mjs
++++ b/apps/prototype/update-smoke.mjs
+@@ -114,6 +114,10 @@ async function exercise(engine, fail) {
+ 
+ try {
+   await mkdir(runtime)
++  // Both temporary engine crates embed this module via a repository-relative include_str!.
++  const prototype = join(root, 'apps', 'prototype')
++  await mkdir(prototype, { recursive: true })
++  await cp('apps/prototype/studio-extensions.mjs', join(prototype, 'studio-extensions.mjs'))
+   for (const file of await readdir('apps/prototype')) {
+     if (file === 'dist' || (file.endsWith('.mjs') && !file.endsWith('.test.mjs') && file !== 'update-smoke.mjs'))
+       await cp(join('apps/prototype',file),join(runtime,file),{ recursive:true })
+diff --git a/engine/Cargo.lock b/engine/Cargo.lock
+index e6023e4..d20bff4 100644
+--- a/engine/Cargo.lock
++++ b/engine/Cargo.lock
+@@ -192,7 +192,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
+ 
+ [[package]]
+ name = "forgegentic"
+-version = "1.0.0-alpha.7-dev.3"
++version = "1.0.0-alpha.7-dev.4"
+ dependencies = [
+  "anyhow",
+  "clap",
+diff --git a/engine/Cargo.toml b/engine/Cargo.toml
+index 6ca3341..8569490 100644
+--- a/engine/Cargo.toml
++++ b/engine/Cargo.toml
+@@ -1,6 +1,6 @@
+ [package]
+ name = "forgegentic"
+-version = "1.0.0-alpha.7-dev.3"
++version = "1.0.0-alpha.7-dev.4"
+ edition = "2024"
+ description = "Forgegentic Studio and workflow engine"
+ license = "MIT"
+diff --git a/forgegentic.verify.Dockerfile b/forgegentic.verify.Dockerfile
+index 1aac9ee..71a0410 100644
+--- a/forgegentic.verify.Dockerfile
++++ b/forgegentic.verify.Dockerfile
+@@ -3,7 +3,7 @@ FROM rust:1.96-slim-bookworm
+ COPY --from=node /usr/local/bin/node /usr/local/bin/
+ COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+ RUN ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+-    && apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev git sqlite3 coreutils tar gzip chromium fonts-liberation \
++    && apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev git openssh-client sqlite3 coreutils tar gzip chromium fonts-liberation \
+     && rm -rf /var/lib/apt/lists/* \
+     && rustup component add rustfmt clippy
+ ENV CARGO_HOME=/opt/dependencies/cargo
+@@ -17,3 +17,6 @@ RUN mkdir -p /opt/dependencies/engine/src \
+     && npm ci --ignore-scripts --no-audit --no-fund \
+     && rm -rf /tmp/npm-cache /opt/dependencies/cargo/registry/src \
+     && chmod -R a+rX /opt/dependencies
++
++# ssh-keygen resolves the unprivileged UID selected by the verifier.
++RUN groupadd --gid 1000 verifier && useradd --uid 1000 --gid 1000 --no-create-home --home-dir /work/home --shell /usr/sbin/nologin verifier

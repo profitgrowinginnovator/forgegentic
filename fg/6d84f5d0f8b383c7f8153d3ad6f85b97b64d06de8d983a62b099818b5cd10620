@@ -1,0 +1,41 @@
+# Forgegentic 1.0.0-alpha.7-dev.4 · review walkthrough
+
+The case decisions use the installed dev.4 executable and the local Fastgentic 0.5.4 profile. The application passed on commit `66977d4461bd9428aa4a8795e82a84d088149e44`. No integration decision or production release was made.
+
+## Inspect the existing run
+
+Use Bash from the repository root. These commands do not dispatch workers or retry purchases.
+
+```bash
+cd .bootstrap/candidate7d3/qualification/dev4
+bash supplement/verify.sh
+prefix/forgegentic --version
+trial=../../../dev4-r2
+jq '{mission, restart_ms, installer_negative_tests}' supplement/a09/independent/summary.json
+jq -r '.cases[] | [.id,.status] | @tsv' "$trial"/run/task-0-attempt-{1,2}/boundary.json
+cat "$trial"/evidence/repair.patch
+jq '.checks[] | {mode,commit,purchases,outbox,all_effects_receipted}' "$trial"/run/task-0-attempt-2/journey.json
+jq '{attempt,status,decision,integrated}' supplement/a09/independent/comparison.json
+```
+
+1. **Install and restart.** The [offline installer](a09/README.md) verifies the signed bytes and refuses replacement. The [separate clean install](a09/independent/RESULTS.md) persisted the Studio idea and product across restart. The independent reviewer obtained the same mission status from the clean copy. Human walkthrough time was not measured. The automated timing excludes owner review.
+2. **Inspect planning.** [The first decision](../../../../dev4-r2/original/plan-review/decision.json) requires independent review. [The correction](../../../../dev4-r2/run/plan-review/decision.json) retains that control. [The agent decision](../../../../dev4-r2/evidence/request.json) binds the corrected subject, grants two attempts and excludes release.
+3. **Inspect the app.** The first boundary run failed at exactly 100,000 pence and at replay. The repair changed only the comparison to include the threshold. [The actual flow](../../../../dev4-r2/run/task-0-attempt-2/accepted-tree/submit.json) routes 99,999 automatically and requires independent review at 100,000 and 100,001. The corrected and blinded runs each recorded three purchases, five outbox rows and receipts for all effects. The blinded fixtures are retained regression inputs.
+4. **Check the stops.** The [omission probes](a07/omissions.log) individually remove each mandatory result from a scratch copy of the actual report. All four block. The [revocation test](a04/scope.log) retains the same protected state before and after denial. Do not reissue events from historical missions.
+5. **Inspect operational limits.** The first dev.4 plan rehearsal timed out before approval and worker dispatch. Its records are separate and preserved. The successful run used a new workspace and new state. The earlier dev.3 diagnostic still has two unknown operations at revision 8. The [quarantine receipt](../../reconciliation.json) remains unchanged. A corrected run does not settle those operations.
+
+The local job executed the repository verification suite from a clean checkout. It did not publish a branch or obtain a GitHub Actions receipt. Review identities share a local account. Local development signatures do not authorize publishing, integration or production activity. The owner and frontend UX decisions remain separate.
+
+## Independent end-to-end repeat
+
+A separate runner installed the archive in a clean prefix, submitted a new Studio request, obtained a one-use technical signature from a different agent, ran the mission and restarted Studio. The [post-restart API receipt](../../../../a09-trial/evidence/restart.ndjson) shows the same idea and verified second attempt at `3bf25d196ed0bc741fb77a04d784db7d1cf84536`. The [one-character patch](../../../../a09-trial/evidence/repair.patch) corrects the threshold. The two independent trial workspaces have different commit IDs.
+
+The automated run took 30 minutes 36 seconds through restart, 36 seconds over the 30-minute target. Including final checks, the recorded [elapsed time](../../../../a09-trial/evidence/timings.json) was 30 minutes 49 seconds. The scheduler portion took 24 minutes 26 seconds. This is an explicit timing finding. No human walkthrough time was observed. No customer system or payment was involved.
+
+Read the two attempts and verify the event count from the same dev4 directory.
+
+```bash
+jq '.attempts' ../../../a09-trial/evidence/timings.json
+jq '.missions // .status' ../../../a09-trial/evidence/restart.ndjson
+bash ../../../a09-trial/audit.sh
+```

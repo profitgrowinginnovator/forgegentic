@@ -1,0 +1,123 @@
+{
+  "scope": "FG-A09 offline installation, restart and retained proving mission inspection",
+  "runner": "Independent Codex technical reviewer",
+  "archive": "116fedf149da67d6075eb5cc3b57806b4f8b8ba930ee944c6a27db5822737fd8",
+  "platform": "darwin",
+  "arch": "arm64",
+  "node": "v24.18.0",
+  "binary": "67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65",
+  "installer_negative_tests": 7,
+  "restart_ms": 669,
+  "registered_products": 1,
+  "assets": 5,
+  "api": [
+    200,
+    200
+  ],
+  "ports_rebound": true,
+  "mission": {
+    "summary_sha256": "4b116ef6c34838c89a6102f0aa3bb7ea25cc19db464a033f0f113b50a6ee9b69",
+    "final_sha256": "4b116ef6c34838c89a6102f0aa3bb7ea25cc19db464a033f0f113b50a6ee9b69",
+    "byte_equal": true,
+    "changed_fields": [],
+    "subject": "f1979463dc7784175fb26d43bf22b840e42d0e7e40c9bf64f3124433ff0e0a39",
+    "phase": "completed",
+    "status": "passed",
+    "attempt": 2,
+    "commit": "66977d4461bd9428aa4a8795e82a84d088149e44",
+    "eligible": true,
+    "decision": null,
+    "integrated": null
+  },
+  "journey_match": true,
+  "install_start": "2026-12-26T14:33:48.460Z",
+  "inspection_end": "2026-12-26T14:44:45.841Z",
+  "release": false,
+  "artifacts": [
+    {
+      "uri": "install-test.mjs",
+      "sha256": "e78dcd9527b9dea1ed5adc0775b6569aeffa0d2174bbc0dab82882a1387edb7f",
+      "bytes": 3020
+    },
+    {
+      "uri": "install.ndjson",
+      "sha256": "969860a143cdb845fe6c3ed1c1f97f14d417d44ab6f427332aab4b0fea4f644e",
+      "bytes": 1689
+    },
+    {
+      "uri": "smoke.sh",
+      "sha256": "b39d01b4555e73f8626c1347126babfc5cd4b4dbf69d9b0031658ac8c4355c09",
+      "bytes": 403
+    },
+    {
+      "uri": "smoke.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "uri": "smoke.ndjson",
+      "sha256": "5daab20b3b1d57d50e793bd612f698b71c3ccadc35878e6871876302098f1d9f",
+      "bytes": 2191
+    },
+    {
+      "uri": "restart.mjs",
+      "sha256": "afd41da3318440b6d252daa96579fca5b945a37fa57de7d86305e24a5c2e3c7b",
+      "bytes": 4830
+    },
+    {
+      "uri": "inspect.sh",
+      "sha256": "390c1391699b398e872074c0120c2e3ce0758b7a8846de4b8e2ee3ada2b4886e",
+      "bytes": 1751
+    },
+    {
+      "uri": "wait.sh",
+      "sha256": "5507df58e066be043c5870da4026920d3406727e6749d525468009d04c6dc798",
+      "bytes": 147
+    },
+    {
+      "uri": "compare.mjs",
+      "sha256": "fb34a74b8b1b1afa1dcab0b0e841945fe0de0e456ff348876f9f022e835ff991",
+      "bytes": 827
+    },
+    {
+      "uri": "offline-summary.mjs",
+      "sha256": "4c6bec7630c08b1a0a5d3dc111e198655924b7f74864da5bec1390374218aa56",
+      "bytes": 2170
+    },
+    {
+      "uri": "before.sha256",
+      "sha256": "d95da638ce386fd463aaae9aa3c2f34cb189581e4ae0663ac3a09571fb4e5fc4",
+      "bytes": 1273
+    },
+    {
+      "uri": "after.sha256",
+      "sha256": "d95da638ce386fd463aaae9aa3c2f34cb189581e4ae0663ac3a09571fb4e5fc4",
+      "bytes": 1273
+    },
+    {
+      "uri": "comparison.json",
+      "sha256": "8fee7201978693a686576f15794cc1afdf7145475531a7252da8c13d9fc27f3d",
+      "bytes": 484
+    },
+    {
+      "uri": "inspection.log",
+      "sha256": "cb59b87d2dd14296a294b0a47d36e5e2984c070fba611f90cd6a5570b346c8e4",
+      "bytes": 489
+    },
+    {
+      "uri": "journey-match.txt",
+      "sha256": "a17fcf0a2f50e2d495e4f90ce263410edc183add6c62699a2facbccf60410f74",
+      "bytes": 5
+    },
+    {
+      "uri": "../Forgegentic-dev4-local-arm64.tar.gz",
+      "sha256": "116fedf149da67d6075eb5cc3b57806b4f8b8ba930ee944c6a27db5822737fd8",
+      "bytes": 5345273
+    },
+    {
+      "uri": "local/forgegentic",
+      "sha256": "67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65",
+      "bytes": 14514896
+    }
+  ]
+}

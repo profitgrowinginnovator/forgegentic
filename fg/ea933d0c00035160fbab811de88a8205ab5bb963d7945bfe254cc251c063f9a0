@@ -1,0 +1,49 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+base=$(cd ../.. && pwd)
+src=$(cd "$base/../preview-source" && pwd)
+deps="$base/build/debug/deps"
+bin="$base/prefix/forgegentic"
+test "$(git -C "$src" rev-parse HEAD)" = 58dd4728593b66fae2d3bce53c960d378389922eaade95a677639ed67478e918
+test "$(git -C "$src" rev-parse 'HEAD^{tree}')" = 65446db2aec31b4a2cb7a1ab2ff47c2fad589e97402afa24148793a3e0d89e96
+git -C "$src" show HEAD:engine/tests/orchestration.rs > orchestration.rs
+cmp orchestration.rs "$src/engine/tests/orchestration.rs"
+pin=67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65
+echo "$pin  $bin" | shasum -a 256 -c -
+scratch=$(mktemp -d "$PWD/trial.XXXXXXXX")
+trap 'node -e "require(\"node:fs\").rmSync(process.argv[1],{recursive:true,force:true})" "$scratch"' EXIT
+mkdir "$scratch/home"
+export TMPDIR="$scratch"
+args=()
+for crate in sha2 serde_json tempfile; do
+ libs=("$deps"/lib"$crate"-*.rlib)
+ test "${#libs[@]}" = 1
+ args+=(--extern "$crate=${libs[0]}")
+ shasum -a 256 "${libs[0]}"
+done
+shasum -a 256 orchestration.rs "$bin"
+rustc --version
+CARGO_BIN_EXE_forgegentic="$bin" rustc --edition=2024 --test orchestration.rs -L "dependency=$deps" "${args[@]}" -o "$scratch/regression"
+date -u +%FT%TZ > started.txt
+env -i PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin HOME="$scratch/home" TMPDIR="$scratch" FORGEGENTIC_HOME="$scratch/home/fg" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 "$scratch/regression" --test-threads=1 --nocapture --exact \
+ scheduler_crash_resumes_under_lock_and_retries_in_a_clean_worktree \
+ timeout_stops_the_worker_process_group \
+ immutable_integration_dispatches_from_the_published_commit_and_recovers \
+ cancellation_stops_active_workers_and_prevents_retries_or_descendants \
+ empty_candidate_reports_development_block_without_retrying_verification \
+ solution_repairs_explicit_failure_and_preserves_both_reports \
+ legacy_effect_receipts_prevent_repair_and_integration \
+ unresolved_effect_stops_repairs_across_restart \
+ solution_rejects_changed_inputs_and_excess_repairs_before_dispatch \
+ solution_stops_identical_failed_repair_despite_new_attempt_number \
+ exhausted_solution_preserves_one_terminal_diagnostic_on_restart \
+ interrupted_review_cannot_dispatch_twice_or_admit_a_worker \
+ draft_solution_stays_local_even_after_acceptance \
+ draft_reconciles_ambiguous_push_and_create_without_duplicate_effects \
+ solution_budget_stop_survives_reopen_without_worker \
+ usage_reports_observed_time_and_keeps_untrusted_output_private \
+ queued_legacy_repair_rechecks_effect_before_dispatch > results.log 2>&1
+date -u +%FT%TZ > ended.txt
+grep 'test result: ok. 17 passed; 0 failed; 0 ignored;' results.log
+echo "$pin  $bin" | shasum -a 256 -c -

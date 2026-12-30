@@ -1,0 +1,87 @@
+    Finished `test` profile [unoptimized] target(s) in 0.63s
+     Running unittests src/lib.rs (/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/candidate7d3/qualification/dev4/build/debug/deps/forgegentic-d272d0881f829f74)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/candidate7d3/qualification/dev4/build/debug/deps/forgegentic-3f3ecfaa0ad77bce)
+
+running 1 test
+test orchestrator::mission::verify_live_mission_store ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 7.24s
+
+     Running tests/extension_owner.rs (/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/candidate7d3/qualification/dev4/build/debug/deps/extension_owner-5ddb9febe0a5e5f1)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests/orchestration.rs (/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/candidate7d3/qualification/dev4/build/debug/deps/orchestration-987ba15c5d33c66a)
+
+running 1 test
+test signed_reviewer_precedes_worker_and_replays ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 31 filtered out; finished in 130.98s
+
+     Running tests/wire.rs (/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/candidate7d3/qualification/dev4/build/debug/deps/wire-09e9bb341d1058bb)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running unittests examples/check_lifecycle.rs (/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/candidate7d3/qualification/dev4/build/debug/examples/check_lifecycle-a9f670826521be06)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/fastgentic_probe.rs (/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/candidate7d3/qualification/dev4/build/debug/examples/fastgentic_probe-c1693f63a600f8a7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running unittests examples/lifecycle_registry.rs (/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/candidate7d3/qualification/dev4/build/debug/examples/lifecycle_registry-822553f41933a01e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/local_rationale.rs (/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/candidate7d3/qualification/dev4/build/debug/examples/local_rationale-4bef6d1a0a1de602)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running unittests examples/mission_acceptance.rs (/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/candidate7d3/qualification/dev4/build/debug/examples/mission_acceptance-fa5264686e075237)
+
+running 6 tests
+test reject_empty_request_id_at_threshold ... ok
+test reject_empty_request_id_below_threshold ... ok
+test replay_revoked_review ... ok
+test replay_signed_mission ... ok
+test routing_comparison_inclusive ... ok
+test routing_comparison_strict ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 1714.01s
+
+     Running unittests examples/procurement_journey.rs (/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/candidate7d3/qualification/dev4/build/debug/examples/procurement_journey-9c69caf72098bfea)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running unittests examples/runtime_admission.rs (/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/candidate7d3/qualification/dev4/build/debug/examples/runtime_admission-c3e7fe4a9d65c7df)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/verify_procurement.rs (/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/candidate7d3/qualification/dev4/build/debug/examples/verify_procurement-387a138af8423063)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

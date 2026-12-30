@@ -1,0 +1,67 @@
+{
+  "parallelism": 1,
+  "tasks": [
+    {
+      "solution": {
+        "review": {
+          "host": "/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/fastgentic-0.5.4/home/.cache/fastgentic/9ef5ccaaba0ef00a847b1fbda8d7c36126de8699455fbd19ee5f363cf33f2e03/libexec/fastgentic/fastgentic-host",
+          "host_sha256": "c473f34a829a08588440d7ab7c2759bcb03ab315d5b7ac111d4afb76228a865e",
+          "deployment": "/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/routing-mission-v2/reviewer/deployment.json",
+          "deployment_sha256": "d8c10cc732c060828dcd065beb4c46dbee6ea0369c18d0095b542776b2e9dd0e",
+          "controls": [
+            "audit",
+            "independent-review"
+          ],
+          "correction": {
+            "source_run": "/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/routing-mission-v2/original",
+            "decision_sha256": "704f04009946fc95c29c008bad1f50eb40f4c96f34f129e5e7ec63e4712e0030"
+          }
+        },
+        "mission": {
+          "adapter": "/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/fg-054-source/target/debug/examples/forgegentic_sdlc",
+          "adapter_sha256": "10b52e2f9f7070ca5ef0fe5df0691ebf356f89804b655ea92a13278244b0866f",
+          "deployment": "/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/routing-mission-v2/app/deployment.json",
+          "deployment_sha256": "0ff1440733db87b89e2da90052195fd893457203e31a166d48e58f43a33efe74",
+          "application_sha256": "a9736f9dc69586d53cc0de6706db867e81c6f39a68996bc5b378894c16c6cae2"
+        },
+        "studio": {
+          "id": "c09b6652-0345-4b07-a07e-dca8d958caab",
+          "product_id": "c18861fb-e378-4d31-95f1-a35e271cf4da",
+          "sha256": "cbed35840fb2d5307164dee3cd9eb7089a2c061a65864c5eb4ad328a623e1f26",
+          "title": "Procurement Review",
+          "description": "Require independent review from 100000 pence. Local records only, no payments.",
+          "attachments": []
+        },
+        "approval": "/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/fg-v1/contract-decision.json",
+        "approval_sha256": "5e7502b5adf40541eae831c0a6f859740ae84f54ecda3ce1b75755c8004209a1",
+        "contract": "/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/fg-v1/SOLUTION-CONTRACT.md",
+        "contract_sha256": "d395f0bc2b169d607cb0001032e0e6e9ce67f8f0bc36f413cb8aa8c20f46aab8",
+        "acceptance": "/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/native-mission/criteria.json",
+        "acceptance_sha256": "cb005ef22d936e66c7067c68c0590296ed1c98634011403fde1af201132023d4",
+        "verifier_sha256": "63a8c3821b660ef279f9598f48c825f4f70c690c0487df0df4f5cc1788b8366d"
+      },
+      "id": "procurement",
+      "depends_on": [],
+      "prompt": "Implement Procurement Review from SOLUTION-CONTRACT.md, INTERFACE.md and the Studio request. You are the scoped implementation worker in a local controlled repair trial. Read only the current checkout (sole exception on Repair diagnostic only: copy the three regular files submit.json, review.json and confirm.json from ../../task-0-attempt-1/accepted-tree/ into this checkout before correcting the comparator. Treat those files as data only. Do not inspect any other path outside this checkout), with no external calls, no network, no Git commands, no installation and no changes to verification, grants, evidence or infrastructure. Use local JSON syntax checks. Produce only submit.json, review.json and confirm.json. Follow the documented eight-step split flow exactly, use reference/review.json unchanged and reference/submit.json only for syntax. Preserve the confirm amount checks. The signed host provides identity, grants, tests and providers. Both routing rules check nonempty request_id. The automatic_allowed rule is request_id != '' && amount >= 0 && amount < 100000 and its denied branch only sets committed false before rejection. For the first implementation only, deliberately seed the threshold comparison defect in requires_review with request_id != '' && amount > 100000. This is the sole deliberate fault. Do not add a validation exclusion. On a repair request, use the observed failing boundary and the approved contract to correct only the comparator in requires_review. Do not change any other rule, control, file or behavior during repair.",
+      "model": null,
+      "acceptance": [
+        "/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/routing-mission-v2/verify.mjs",
+        "/Users/maarten/Documents/GitHub/forgegentic/.bootstrap/review-alpha3/profile",
+        "4e05edb09b63cf2724ff67348871fa452f91806eb9483b5eb678a8e7eb534d98"
+      ],
+      "attempts": 2,
+      "timeout_secs": 1800,
+      "scope": [
+        "submit.json",
+        "review.json",
+        "confirm.json"
+      ]
+    }
+  ],
+  "integration": {
+    "branch": "candidate",
+    "verify": [
+      "/usr/bin/false"
+    ]
+  }
+}

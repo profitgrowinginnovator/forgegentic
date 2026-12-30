@@ -1,0 +1,23 @@
+{
+  "id": "FG-A09",
+  "actor": "Independent technical reviewer agent",
+  "status": "PASS",
+  "scope": "Local signed dev.4 Apple Silicon technical qualification",
+  "base_subject_sha256": "6a61044f9b518b0b8b0b61099837054dc414f3226a961d62f782316733a1301a",
+  "source": "58dd4728593b66fae2d3bce53c960d378389922eaade95a677639ed67478e918",
+  "archive_sha256": "116fedf149da67d6075eb5cc3b57806b4f8b8ba930ee944c6a27db5822737fd8",
+  "binary_sha256": "67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65",
+  "plan_subject_sha256": "60ce9485bad7157e41ee119a5d3f9572d6607350f2ce8f597e3c9c2c7295929c",
+  "inventory_sha256": "589c112d257ed52f4f8a7b36ecb7f23b4b1f75a6ce54b584e86a5e4bb2f365f7",
+  "checksums_sha256": "41a934e327e6da4b21ea73882469df1b10cf4d545ea92566f53f7c4e7ea3c352",
+  "job_sha256": "95f05652f8b2f838499afae2884f79980d39fab2606395aea45312a58cd2b4e2",
+  "report_sha256": "893c666285c2342319fb423830e5591f749828107771212976d7ad4779654856",
+  "rationale": "A01 through A08 have local pass receipts. Verified the independent clean installation, live failure and repair, retained verified commit after restart, all five levels, signed plan and local verification job. No unresolved candidate P0 identified.",
+  "limitations": [
+    "Human walkthrough time unknown. Automated preparation through restart took 1836 seconds and the full record took 1849 seconds.",
+    "Older application effects remain quarantined.",
+    "Shared account custody, blinded regression reuse and local job only.",
+    "No frontend UX, integration, publication or owner acceptance decision."
+  ],
+  "release_authorized": false
+}

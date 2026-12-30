@@ -1,0 +1,52 @@
+{
+  "started": "2026-12-26T14:48:48Z",
+  "finished": "2026-12-26T15:19:37Z",
+  "elapsed_seconds": 1849,
+  "attempts": [
+    {
+      "attempt": 1,
+      "commit": "4bc25e6ef8d0dacb44542334b27f5b922f159646",
+      "worker_ms": 65599,
+      "acceptance_ms": 359382,
+      "outcome": "acceptance_failed",
+      "failed": [
+        "GBP-100000",
+        "REVIEW-REPLAY"
+      ],
+      "application": "b490d60383c8ab85457e0dad486e48baf7b57e70e68b2b692879bde6eb62843f"
+    },
+    {
+      "attempt": 2,
+      "commit": "3bf25d196ed0bc741fb77a04d784db7d1cf84536",
+      "worker_ms": 39218,
+      "acceptance_ms": 828170,
+      "outcome": "passed",
+      "failed": [],
+      "application": "d25181533e5a8ce4c109969844c071528d98e0968734640b512efe6695d432e9"
+    }
+  ],
+  "phases": {
+    "design": {
+      "start": "2026-12-26T14:49:06Z",
+      "end": "2026-12-26T14:51:58Z",
+      "seconds": 172
+    },
+    "delivery": {
+      "start": "2026-12-26T14:53:32Z",
+      "end": "2026-12-26T14:54:04Z",
+      "seconds": 32
+    },
+    "advance": {
+      "start": "2026-12-26T14:54:18Z",
+      "end": "2026-12-26T15:18:44Z",
+      "seconds": 1466
+    },
+    "restart": {
+      "start": "2026-12-26T15:19:08Z",
+      "end": "2026-12-26T15:19:24Z",
+      "seconds": 16
+    }
+  },
+  "owner_minutes": null,
+  "subscription_cost": null
+}

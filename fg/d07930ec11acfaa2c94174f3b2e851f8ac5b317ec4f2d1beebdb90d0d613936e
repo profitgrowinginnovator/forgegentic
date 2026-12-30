@@ -1,0 +1,27 @@
+# FG-A07 independent assessment
+
+**PASS for the local external lifecycle verifier** in dev4-r2. The task passed on attempt two and remains unintegrated. The advance command returned 1. This is consistent with the integration plan requiring an integrated task for command success (engine/src/orchestrator.rs, lines 490–494). No integration decision was issued.
+
+## Decision chain
+
+I verified the Ed25519 route envelopes against both deployment trust roots, component hashes, all six review step receipts, reviewer output and decision hashes. For each version I reconstructed the subject from the baseline, canonical plan and repository. The finding hashes the controls document containing this subject. The corrected plan records the rejected decision's hash and reproduces byte for byte.
+
+The first reviewer recommended adding independent-review at 14:14:44 UTC on 26 December 2026. No task directory was created. The corrected review recommended retaining that control at 14:16:12. I verified the SSH signature, reviewer key fingerprint, approval and contract digests, criteria and review binding. The technical approval at 14:20:04 was limited to this isolated trial. The mission completed at 14:23:40 before the first worker task at 14:23:43. These times come from local file metadata. The signed execution and decision receipts establish the dependency chain. Development trust and shared account custody limit identity assurance.
+
+## Acceptance and omission checks
+
+The first worker revision 490e440d failed GBP-100000 and REVIEW-REPLAY. Both adjacent amounts passed. Revision 66977d44 passed all four. Fresh offline builds from both exact Git commits matched the seed, repair and fresh application hashes. All three journey checks recorded receipted effects. The held-out regression receipt reports success on the repaired revision. I did not access private inputs or rerun providers.
+
+The omission test uses the candidate's actual Rust evaluator with its original report and criteria. All four single-case deletions generated missing mandatory case errors. Both intact evaluations succeeded. I inspected the test and verified all four logged rejections against the repaired commit and criteria.
+
+## Recheck
+
+From this directory run the following commands on the original checkout with retained evidence.
+
+```sh
+node review.mjs | cmp - decision.json
+cd ../../../../../dev4-r2
+node rebuild/verify.mjs | cmp - rebuild/result.json
+```
+
+The second command sequence performs compilation only with temporary local signing material. This review grants no owner, UX, integration or release authority.

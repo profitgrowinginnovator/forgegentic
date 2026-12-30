@@ -1,0 +1,30 @@
+
+#[test]
+fn exact_report_omissions() -> Result<()> {
+    let trial = PathBuf::from(std::env::var_os("TRIAL").unwrap());
+    let input = trial.join("run/task-0-attempt-2");
+    let plan: serde_json::Value = serde_json::from_slice(&fs::read(trial.join("evidence/plan.json"))?)?;
+    let gate: Solution = serde_json::from_value(plan["tasks"][0]["solution"].clone())?;
+    assert_eq!(repair::digest(&gate.acceptance)?, gate.acceptance_sha256);
+    assert_eq!(repair::digest(&gate.contract)?, gate.contract_sha256);
+    let raw = fs::read(input.join("acceptance.stdout"))?;
+    let report: serde_json::Value = serde_json::from_slice(&raw)?;
+    let commit = report["commit"].as_str().unwrap();
+    let summary: serde_json::Value = serde_json::from_slice(&fs::read(trial.join("evidence/final.json"))?)?;
+    assert_eq!(summary["tasks"][0]["solution"]["commit"], commit);
+    assert!(gate.evaluate(&input, commit, 2)?.is_empty());
+    assert_eq!(report["cases"].as_array().unwrap().len(), 4);
+    for idx in 0..4 {
+        let scratch = tempfile::tempdir()?;
+        let mut altered = report.clone();
+        let removed = altered["cases"].as_array_mut().unwrap().remove(idx);
+        let id = removed["id"].as_str().unwrap();
+        fs::write(scratch.path().join("acceptance.stdout"), serde_json::to_vec(&altered)?)?;
+        let error = gate.evaluate(scratch.path(), commit, 2).unwrap_err().to_string();
+        assert!(error.starts_with("missing mandatory cases:") && error.contains(id));
+        println!("{}", json!({"removed":id,"blocked":true,"reason":error,"commit":commit,"criteria":gate.acceptance_sha256}));
+    }
+    assert_eq!(raw, fs::read(input.join("acceptance.stdout"))?);
+    assert!(gate.evaluate(&input, commit, 2)?.is_empty());
+    Ok(())
+}

@@ -1,0 +1,40 @@
+{
+  "validated": 22,
+  "defaultMatchesHistorical": true,
+  "builds": {
+    "nonincremental": {
+      "guests": {
+        "guests/checker": "932b4e79e8ee187f4a4e336fff10e19e6062e30e419c9c81c1b12bdfb161a613",
+        "guests/collector": "959f80b98fec5295920c759cd1217cfa89bb8117d654a3f93411eaf81e6147d7",
+        "guests/reviewer": "4d08048fd36ad40c5055cae7cbdede5a0f51cda14b713adc0cc80ec112ca73b9",
+        "document/checker": "e29c84f14c1a3883c91d157062f1ca1a91e184be47d2ee93b13720ae65f6e804",
+        "guided-guests/reviewer": "cc3020bf88d5888906673f1397e1cb776896e539fd6569250d3a940637619afb"
+      },
+      "apps": {
+        "checker": "b2ce3c286dc7caffe3e3d3971e248d0accffcd2c6902d0c3ef35bee7a8447823",
+        "collector": "d618ab0e6cabef0497c4d967ef38230ad54b3208582ed19b1a82c848f0146f2a",
+        "reviewer": "efa20869804c9845c9a71ce805899787f4c2e2d7dddd9c4323b47020af4d8b79",
+        "composed": "20b28b2907e79c04d72231423582d997f2aaf7bb9588e4cb3cb0215c3a549e75",
+        "guided": "36e0f0d342941e788c772d8b95ac9a3a7fe0e4e446e63445fa052606cc85d817",
+        "baseline": "1da7222c34a2b790aca1bc3c5aaf212de97836eaf8bc6b949176d2f8b335346d"
+      }
+    },
+    "default": {
+      "guests": {
+        "guests/checker": "2a2afd5d3dd245ee335821b5ecc45323159227f5660b8a628f974eb5ef564aa9",
+        "guests/collector": "4152509c3a33dc9b3f2f0c4f34ac1f9054ca67d2d2ed509af270aaed0da33931",
+        "guests/reviewer": "27991eaacfbce520a4b64d31e5bdaadcee5545fff2e79b802a4b2c783b3319bf",
+        "document/checker": "c8765db8bb4e49380aa3e103e1ffba0999ae872c3efdde9f60473927efa78af1",
+        "guided-guests/reviewer": "23d7ce61597b8cae8b2d744d9588ca1559a73bacdff1ae86a50383c549567a77"
+      },
+      "apps": {
+        "checker": "04f41b2e9d7c6e1e0612eb4c34cae118e05c460bef537c972f6338c6c545d8b9",
+        "collector": "f5b627e3e5d6d09eefb852c0f21c950914e1367009242857c38a84301663ac3c",
+        "reviewer": "6d1db5e2977b555d1966de82c0e53fa9cc260334bff906e688cce608772a9f47",
+        "composed": "a8b8741f7bb63576148508f5c072ace4a2b848a90ec43bb2ed200c580ec9e73c",
+        "guided": "f520d976aa5bc5321e8a4cfc24f86dec2a64870317f9f3b48239c4b30db84c77",
+        "baseline": "074ae4a28fa7aac436d27752502b3980d83bd34405b31f5ea61dcd8648f4441e"
+      }
+    }
+  }
+}

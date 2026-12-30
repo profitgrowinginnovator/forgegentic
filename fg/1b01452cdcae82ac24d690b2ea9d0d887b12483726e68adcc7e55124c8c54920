@@ -1,0 +1,11 @@
+{"test":"control","status":0,"diagnostic":"","request":true,"store":false,"authorization":false}
+{"test":"grant","status":1,"diagnostic":"forgegentic: undeclared reviewer dependency invoke:checker","request":false,"store":false,"authorization":false}
+{"test":"scope","status":1,"diagnostic":"forgegentic: missing planner scope invoke:checker","request":false,"store":false,"authorization":false}
+{"test":"route","status":1,"diagnostic":"forgegentic: missing checker dependency route","request":false,"store":false,"authorization":false}
+{"test":"contract","status":1,"diagnostic":"forgegentic: incompatible checker dependency contract","request":false,"store":false,"authorization":false}
+{"test":"revoked","status":1,"diagnostic":"forgegentic: extension signature, validity or deployment pin check failed","request":false,"store":false,"authorization":false}
+{"test":"corrupt","status":1,"diagnostic":"forgegentic: extension signature, validity or deployment pin check failed","request":false,"store":false,"authorization":false}
+{"test":"unsigned","status":1,"diagnostic":"forgegentic: extension signature, validity or deployment pin check failed","request":false,"store":false,"authorization":false}
+{"test":"wrongSigner","status":1,"diagnostic":"forgegentic: extension signature, validity or deployment pin check failed","request":false,"store":false,"authorization":false}
+{"test":"restored","status":0,"diagnostic":"","request":true,"store":false,"authorization":false}
+{"status":"PASS","host":"c473f34a829a08588440d7ab7c2759bcb03ab315d5b7ac111d4afb76228a865e","engine":"67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65"}

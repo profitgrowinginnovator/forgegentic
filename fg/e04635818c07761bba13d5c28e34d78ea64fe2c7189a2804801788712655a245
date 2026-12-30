@@ -1,0 +1,20 @@
+{
+  "actor": "reviewer",
+  "choice": "approve",
+  "execution": "gateway-e163ac06d589cd0a37b03f7fac4294d518d1a2a5097b9e27a0ab608373cf8b34",
+  "note": "Agent technical review approves only this isolated two-attempt threshold trial. Verified original rejection, corrected control, independent oracle pins, guarded routing and diagnostic replay. Shared OS account limits custody. No UX, integration, payment, owner or release authority.",
+  "pins": {
+    "approval": "5e7502b5adf40541eae831c0a6f859740ae84f54ecda3ce1b75755c8004209a1",
+    "baseline": "f2c7afeb6325f425a3aaef3d4ce78f87fd6c8842",
+    "contract": "d395f0bc2b169d607cb0001032e0e6e9ce67f8f0bc36f413cb8aa8c20f46aab8",
+    "criteria": "cb005ef22d936e66c7067c68c0590296ed1c98634011403fde1af201132023d4",
+    "request_id": "176a75218078b3af015887d281b3f9b155eabd5754f54b05e80e8c3c3b70a626",
+    "review": "67f6f960083ac994d852d62daba00e0c63d982bcef381fbf09055dbcfce25b40",
+    "subject": "176a75218078b3af015887d281b3f9b155eabd5754f54b05e80e8c3c3b70a626"
+  },
+  "release_authorized": false,
+  "reviewer_key_sha256": "b4ead47b96c805f58e13e5efcaeede6b85f21f430e9964d213e11cf65ea62c9d",
+  "revision": 2,
+  "schema": "forgegentic-plan-v1",
+  "subscription": "review"
+}

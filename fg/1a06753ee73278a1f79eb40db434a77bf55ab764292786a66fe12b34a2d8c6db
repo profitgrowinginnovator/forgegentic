@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+home=$(mktemp -d "$PWD/controls.XXXXXX")
+mkdir "$home/project"
+printf 'protected\n' > "$home/canary"
+cd "$home/project"
+codex --version
+codex sandbox -c 'sandbox_mode="workspace-write"' -c 'sandbox_workspace_write.writable_roots=[]' -c 'sandbox_workspace_write.network_access=false' -- /bin/bash -c '
+set -eu
+printf "valid\n" > inside
+if printf "denied\n" >> ../canary; then exit 22; fi
+if printf "denied\n" > ../outside; then exit 23; fi
+'
+test "$(cat inside)" = valid
+test "$(cat ../canary)" = protected
+test ! -e ../outside
+echo 'PASS inside control, outside append and outside creation denied'

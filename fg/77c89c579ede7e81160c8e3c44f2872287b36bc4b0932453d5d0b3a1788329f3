@@ -1,0 +1,61 @@
+import {readFileSync as read, writeFileSync as write, mkdirSync,copyFileSync,existsSync as exists} from 'node:fs'
+import {join, resolve} from 'node:path'
+import {createHash} from 'node:crypto'
+import {spawn,execFileSync} from 'node:child_process'
+import {once} from 'node:events'
+import {setTimeout as delay} from 'node:timers/promises'
+import assert from 'node:assert/strict'
+process.umask(0o077)
+const base=resolve('../../../routing-mission-v2'),engine=resolve('prefix/forgegentic')
+const hash=p=>createHash('sha256').update(read(p)).digest('hex')
+const json=p=>JSON.parse(read(p))
+assert.equal(hash(engine),'67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65')
+const scratch=resolve(process.argv[2])
+mkdirSync(scratch)
+for(const kind of ['control','memory','fuel','deadline','changed']){
+ const dir=join(scratch,kind),run=join(dir,'run'),plan=json(join(base,'evidence/original.json'))
+ const t=plan.tasks[0]
+ assert.deepEqual(t.solution.review.controls,['audit'])
+ for(const key of ['review','mission']){
+  const gate=t.solution[key],cfg=json(gate.deployment),folder=join(dir,key)
+  assert.equal(hash(gate.deployment),gate.deployment_sha256)
+  mkdirSync(join(folder,'state'),{recursive:true})
+  for(const r of Object.values(cfg.routes))for(const name of [r.component,r.release]){
+   assert(/^[a-z.-]+$/.test(name))
+   copyFileSync(join(gate.deployment,'..',name),join(folder,name))
+  }
+  cfg.routes['execution-store'].files[0].path=join(folder,'state')
+  if(key==='review'){
+   if(kind==='memory')cfg.resource_policy.application.store.memory_bytes=65536
+   if(kind==='fuel')cfg.execution_limits.fuel=1
+   if(kind==='deadline')cfg.execution_limits.deadline_ms=1
+  }
+  gate.deployment=join(folder,'deployment.json')
+  write(gate.deployment,JSON.stringify(cfg))
+  gate.deployment_sha256=hash(gate.deployment)
+ }
+ const file=join(dir,'plan.json')
+ write(file,JSON.stringify(plan))
+ const before=hash(file),start=Date.now()
+ const child=spawn(engine,['run',join(base,'workspace'),file,run],{timeout:95000})
+ let err=''
+ child.stderr.on('data',b=>err+=b)
+ const finish=once(child,'close')
+ if(kind==='changed'){
+  const intent=join(run,'plan-review/step-0.intent')
+  while(!exists(intent)&&child.exitCode===null&&Date.now()-start<30000)await delay(20)
+  assert(exists(intent))
+  const path=t.solution.review.deployment,cfg=json(path)
+  cfg.execution_limits.fuel--
+  write(path,JSON.stringify(cfg))
+ }
+ const [exit,signal]=await finish
+ const db=join(run,'run.sqlite')
+ const attempts=Number(execFileSync('/usr/bin/sqlite3',['-readonly',db,'select count(*) from attempts'],{encoding:'utf8'}))
+ const decision=join(run,'plan-review/decision.json')
+ const receipt={kind,exit,signal,error:err.trim().slice(-240),attempts,decision:exists(decision)?json(decision).admitted:null,mission:exists(join(run,'mission')),inputUnchanged:hash(file)===before,ms:Date.now()-start}
+ console.log(JSON.stringify(receipt))
+ assert.equal(signal,null)
+ assert(exit!==0 && attempts===0 && !receipt.mission && receipt.inputUnchanged && receipt.decision!==true)
+ if(kind==='control')assert.equal(receipt.decision,false)
+}

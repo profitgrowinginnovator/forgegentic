@@ -1,0 +1,37 @@
+import {readFileSync as read} from 'node:fs'
+import {createHash} from 'node:crypto'
+import assert from 'node:assert/strict'
+const sha=p=>createHash('sha256').update(read(p)).digest('hex')
+const json=p=>JSON.parse(read(p))
+const prior=json('../reuse-map.json'),inventory=json('../../../fg-v1/reuse-map.json')
+const {source,tree}=json('provenance.json')
+const rationale=json('../../../fg-v1/evidence/rationale.json')
+const signature=json('../../../fastgentic-0.5.4/verification.json')
+assert(rationale.advisory&&rationale.adapter_sha256===prior.tools['rig-adapter'])
+assert(signature.verified&&signature.binaryPin===prior.tools[signature.asset])
+const host=prior.tools['fastgentic-host'],m=json('components/metrics.json')
+assert.equal(m.unchangedHost,host)
+assert(m.executions===18&&m.mutationsRejected===5&&m.overlap_ms>0&&m.cancel_ms<10000)
+assert.deepEqual(m.checkpoints,[['parsed','checked'],['parsed','checked']])
+const v=json('components/validation.json')
+assert(v.validated===22&&v.defaultMatchesHistorical)
+const proof=[
+ ['The P3 host dispatches independently compiled extensions. No second component runtime.','components/metrics.json','components/verification.json','components/validation.json'],
+ ['Rig supplies advice. The pinned CEL rules and persisted decisions determine routing. No general in-flow agent tools were needed.','../../../fg-v1/evidence/rationale.json','../../../routing-mission-v2/run/task-0-attempt-2/journey.json'],
+ ['The host stores mission progress. Forgegentic binds a plan to that execution and checks its event before workers can run.','live.log','independent/comparison.json'],
+ ['The plan event is separately signed. Business approvals enforce requester and revision checks independently.','../../../routing-mission-v2/evidence/request.json.sig','../../../routing-mission-v2/run/task-0-attempt-2/boundary.json'],
+ ['Fastgentic records and SQLite provide purchase state and outbox. The external inspector verifies them without a second business store.','../../../routing-mission-v2/rebuild/result.json','../../../routing-mission-v2/run/task-0-attempt-2/journey.json'],
+ ['Deferred. No retrieval or indexing in the local procurement contract.'],
+ ['The host retains execution receipts. The scheduler journal tracks worker attempts, budget and integration status. Distributed queues are outside this trial.','default.log','upgrade.ndjson','../reconciliation.json'],
+ ['Fastgentic enforces grants. Studio limits workspaces and the engine validates signer and input bindings. No production credentials.','installed-denials-1.ndjson','installed-profiles-1.ndjson','isolation.ndjson'],
+ ['Unqualified. Studio uses the existing browser UI. Native rendering and action transport have no conformance receipt here.'],
+ ['Pinned Fastgentic release verification and a separate development signature for the local Forgegentic build. No publisher identity is claimed.','../../../fastgentic-0.5.4/verification.json','provenance.json','independent/RESULTS.md']
+]
+const capabilities=prior.capabilities.map((c,i)=>{
+ const historical=inventory.capabilities[i]
+ assert.equal(c.area,historical.area)
+ const [boundary,...refs]=proof[i]
+ assert.equal(!!c.artifact,!!refs.length)
+ return {...c,boundary,migration:historical.migration??null,observations:refs.map(uri=>({uri,sha256:sha(uri)}))}
+})
+console.log(JSON.stringify({source,tree,lock:sha('../preview-source/engine/Cargo.lock'),fastgentic:inventory.active_profile.commit,host,artifacts:prior.tools,capabilities},null,2))

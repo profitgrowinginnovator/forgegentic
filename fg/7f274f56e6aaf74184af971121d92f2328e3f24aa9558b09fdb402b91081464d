@@ -1,0 +1,5 @@
+{"kind":"control","exit":1,"signal":null,"error":"forgegentic: plan blocked: add independent-review and obtain approval for the revised plan","attempts":0,"decision":false,"mission":false,"inputUnchanged":true,"ms":33805}
+{"kind":"memory","exit":1,"signal":null,"error":"forgegentic: mandatory plan reviewer unavailable","attempts":0,"decision":null,"mission":false,"inputUnchanged":true,"ms":10549}
+{"kind":"fuel","exit":1,"signal":null,"error":"forgegentic: mandatory plan reviewer unavailable","attempts":0,"decision":null,"mission":false,"inputUnchanged":true,"ms":20897}
+{"kind":"deadline","exit":1,"signal":null,"error":"forgegentic: mandatory plan reviewer unavailable","attempts":0,"decision":null,"mission":false,"inputUnchanged":true,"ms":17305}
+{"kind":"changed","exit":1,"signal":null,"error":"forgegentic: reviewer host or deployment changed","attempts":0,"decision":null,"mission":false,"inputUnchanged":true,"ms":16846}

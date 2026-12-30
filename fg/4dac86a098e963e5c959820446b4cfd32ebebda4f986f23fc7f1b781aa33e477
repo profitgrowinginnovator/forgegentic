@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+base=$(cd ../../../../.. && pwd)
+trial=$(mktemp -d "$PWD/isolation.XXXXXXXX")
+echo "$trial"
+mkdir "$trial/home" "$trial/tmp"
+host=$(cd "$base"/fastgentic-0.5.4/home/.cache/fastgentic/*/libexec/fastgentic && pwd)/fastgentic-host
+(cd "$base/fg-v1" && grep -E '  (runtime-replay.zip|document-replay.zip|replay-document.mjs|preview/check-document.mjs)$' DEVELOPMENT-SHA256SUMS | shasum -a 256 -c -)
+unzip -q "$base/fg-v1/runtime-replay.zip" -d "$trial/runtime"
+unzip -q "$base/fg-v1/document-replay.zip" -d "$trial/guests"
+(cd "$trial/runtime" && shasum -a 256 -c SHA256SUMS)
+node -e "console.log(JSON.stringify({controls:['audit',require('node:crypto').randomUUID()]}))" > "$trial/runtime/missing.json"
+shasum -a 256 "$trial/runtime/missing.json"
+env -i PATH="$PATH" HOME="$trial/home" TMPDIR="$trial/tmp" node "$base/fg-v1/replay-document.mjs" "$host" "$trial/guests" "$trial/runtime" > "$trial/effects.ndjson"
+shasum -a 256 "$trial/runtime/missing.json"
+echo PASS

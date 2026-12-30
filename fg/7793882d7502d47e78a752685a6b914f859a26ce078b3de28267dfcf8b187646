@@ -1,0 +1,13 @@
+infrastructure.wasm: OK
+application.wasm: OK
+application.release.json: OK
+infrastructure.release.json: OK
+template.json: OK
+decision.json: OK
+{"step":"no-deliver","before":"ab126dccb79eb9cdfee379574283a034242b8d688d7e191e8dcafe7fbb96bb2c","after":"ab126dccb79eb9cdfee379574283a034242b8d688d7e191e8dcafe7fbb96bb2c","exit":1,"result":"event delivery unavailable\n"}
+{"step":"restored-review","before":"ab126dccb79eb9cdfee379574283a034242b8d688d7e191e8dcafe7fbb96bb2c","after":"c5fd8f5a70707ee1b75bbd06a21bf65ead1ed3755a1142989393470019c7b13f","exit":0,"result":"{\"execution\":\"resident-47710-1798294314459279000\",\"revision\":9,\"status\":\"runnable\"}\n"}
+{"step":"no-resume","before":"c5fd8f5a70707ee1b75bbd06a21bf65ead1ed3755a1142989393470019c7b13f","after":"c5fd8f5a70707ee1b75bbd06a21bf65ead1ed3755a1142989393470019c7b13f","exit":1,"result":"step failed Denied\n"}
+{"step":"revoked","before":"c5fd8f5a70707ee1b75bbd06a21bf65ead1ed3755a1142989393470019c7b13f","after":"c5fd8f5a70707ee1b75bbd06a21bf65ead1ed3755a1142989393470019c7b13f","exit":1,"result":"identity revoked\n"}
+{"step":"restored","before":"c5fd8f5a70707ee1b75bbd06a21bf65ead1ed3755a1142989393470019c7b13f","after":"b9f8417cc2b37615963742789250b9f2f012838f47129c5363dab56003cff241","exit":0,"result":"{\"execution\":\"resident-47710-1798294314459279000\",\"failure\":null,\"output_json\":null,\"revision\":11,\"status\":\"runnable\",\"subscription\":null}\n"}
+{"step":"finish","before":"b9f8417cc2b37615963742789250b9f2f012838f47129c5363dab56003cff241","after":"c6b4a3a357e375715f2af7e33c798892600ec84fbe5f606c79132c665dec92e6","exit":0,"result":"{\"execution\":\"resident-47710-1798294314459279000\",\"failure\":null,\"output_json\":\"{\\\"amount\\\":100001,\\\"request_id\\\":\\\"0B0F1681-09C3-44E6-BE67-C940BB113037\\\"}\",\"revision\":13,\"status\":\"completed\",\"subscription\":null}\n"}
+true

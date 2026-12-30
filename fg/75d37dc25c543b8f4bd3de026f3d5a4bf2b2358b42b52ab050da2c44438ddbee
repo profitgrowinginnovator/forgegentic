@@ -1,0 +1,36 @@
+studio.tar.gz: OK
+prefix/forgegentic: OK
+assets.log: OK
+clean.log: OK
+restricted.log: OK
+run.sh: OK
+restart.mjs: OK
+RESULTS.md: OK
+engine/extensions/src/main.rs: OK
+engine/extensions/wit/LICENSE: OK
+engine/extensions/wit/deps/definition/definition.wit: OK
+engine/extensions/wit/deps/runtime/runtime.wit: OK
+engine/extensions/wit/lifecycle.wit: OK
+engine/extensions/Cargo.toml: OK
+engine/extensions/Cargo.lock: OK
+engine/examples/lifecycle_registry.rs: OK
+engine/extensions/replay-combined.mjs: OK
+Good "forgegentic-plan-v1" signature for reviewer with ED25519 key SHA256:YUvu0yP6PCDmqU7aUeN5ZOK6qtWdZib3jf3UX3LPc/I
+true
+true
+true
+true
+assets.log: OK
+clean.log: OK
+restricted.log: OK
+verification.log: OK
+run.sh: OK
+status.sh: OK
+verify.sh: OK
+compare.mjs: OK
+restart.mjs: OK
+comparison.json: OK
+before.sha256: OK
+after.sha256: OK
+RESULTS.md: OK
+Signed dev.4, admission, isolation, limits, replay, restart, regressions and corrected local container checks matched.

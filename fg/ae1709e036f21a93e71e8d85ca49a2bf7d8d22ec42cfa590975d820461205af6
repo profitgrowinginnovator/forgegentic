@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+export PR_HEAD=58dd4728593b66fae2d3bce53c960d378389922eaade95a677639ed67478e918
+start=$(date -u +%FT%TZ)
+job=$(mktemp -d "$PWD/job.XXXXXXXX")
+git clone --no-local -q ../../../preview-source "$job/repo"
+cd "$job/repo"
+git remote remove origin
+test "$(git rev-parse HEAD)" = "$PR_HEAD"
+test "$(git rev-parse --show-object-format)" = sha256
+test -z "$(git status --porcelain)"
+rustc --version | grep '^rustc 1.96\.'
+CARGO_NET_OFFLINE=true CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo build --locked --manifest-path engine/Cargo.toml
+engine/target/debug/forgegentic verifier-suite-run
+test -z "$(git status --porcelain)"
+jq -n --arg started "$start" --arg ended "$(date -u +%FT%TZ)" --arg revision "$PR_HEAD" --arg workflow "$(shasum -a256 .github/workflows/repository-verification.yml|cut -d' ' -f1)" --arg verifier "$(shasum -a256 engine/target/debug/forgegentic|cut -d' ' -f1)" '{runner:"Local clean macOS checkout with isolated Linux Docker suite",hosted:false,source:$revision,workflow_sha256:$workflow,verifier_sha256:$verifier,started:$started,ended:$ended,status:"PASS"}' > ../../local-job.json

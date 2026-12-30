@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+src=$(cd ../../../preview-source && pwd)
+export TRIAL=$(cd ../../../../../dev4-r2 && pwd)
+test "$(git -C "$src" rev-parse HEAD)" = 58dd4728593b66fae2d3bce53c960d378389922eaade95a677639ed67478e918
+scratch=$(mktemp -d "$PWD/test.XXXXXX")
+git -C "$src" archive HEAD engine apps/prototype/studio-extensions.mjs | tar -x -C "$scratch"
+f=engine/src/orchestrator/solution.rs
+cmp "$src/$f" "$scratch/$f"
+shasum -a 256 "$src/$f" mandatory.rs
+cat mandatory.rs >> "$scratch/$f"
+export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_BUILD_JOBS=2
+cargo test --locked --offline --manifest-path "$scratch/engine/Cargo.toml" --bin forgegentic -- exact_report_omissions --nocapture

@@ -1,0 +1,20 @@
+# FG-A01 · local baseline and reuse comparison
+
+The [matrix](matrix.json) follows all ten rows in the frozen master allocation in order. The first eight active entries across the table have measured upstream artifacts. Retrieval is deferred because this solution has no knowledge corpus. The generic JSON-render catalogue and action transport remain unqualified. The existing Studio browser and HTTP adapter supply the local walkthrough. Neither excluded capability contributes to a runtime pass.
+
+From the repository root run `cd .bootstrap/candidate7d3/qualification/dev4` and then `bash verify.sh && node supplement/a01/audit.mjs | cmp - supplement/a01/matrix.json`. The audit replays the pinned distribution comparison and checks the exact role contracts and recorded proof files. The dev.4 verification checks the active tool binaries, composition results and signed local build. The [independent launch record](../../independent/RESULTS.md) covers installation compatibility. The historical qualification archive provides the release, Rig, SQLite, wait and identity baselines. Separate dev.4 tests cover current orchestration.
+
+## Changes from the original Forgegentic baseline
+
+The Git ancestry check starts at 66abec19239be96768c9d5c6e4c189a5b7666bd1738e0cd08b572df398bbb68a. The [57 changed paths](architecture.diffstat) cover the engine, contracts, local launch and Studio. The candidate revision and dependency lock are pinned in the matrix. The following paths are relative to the preview source.
+
+| Boundary | Existing path and change | Data and enforcement |
+| --- | --- | --- |
+| Worker and VCS | engine/src/orchestrator/runtime.rs and engine/src/cli/draft_pr.rs | The existing Codex worker accepts bounded scope and a deadline. The adapter compares immutable base, destination and PR receipts. No additional worker runtime. |
+| Intake | apps/prototype/studio-files.mjs and engine/src/orchestrator/studio.rs | The approved attachment tuple includes name, index, size and digest. The bridge verifies bytes again before dispatch. |
+| Planning | engine/extensions and engine/src/orchestrator/review.rs | The P3 world imports the host and data interfaces. The reviewer and checker emit control, plan digest, presence and recommendation. Signed deployment and step receipts bind those findings. |
+| Mission and queue | engine/sdlc and engine/src/orchestrator/mission.rs | The Fastgentic submit flow owns the wait and review event. The existing scheduler records attempts and delivery eligibility. Its journal does not implement another execution store. Keep the local adapter until the released API supports equivalent submit, resume and event reconciliation. |
+| Contract and application | engine/src/orchestrator/solution.rs and engine/examples/mission_acceptance.rs | The approval binds the contract, mandatory cases and verifier. The three flow routes use Fastgentic branches. Four record routes use provider-backed state and the transaction outbox. No provider implementation lives in the coordinator. |
+| Approval and publication | engine/src/orchestrator/authority.rs and apps/prototype/studio-updates.mjs | The new review signature controls one execution. The pre-existing delivery and update paths retain separate release controls. A technical signature cannot publish a release. |
+
+Deployment providers, distributed queueing, production identity and general in-flow tool orchestration are outside the local profile. Open upstream compiler limitations remain documented in the [0.5.4 reproducer](../../../../packet/FASTGENTIC-002-update.zip). The split flow uses existing capability contracts.

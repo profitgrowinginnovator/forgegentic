@@ -1,0 +1,93 @@
+{
+  "lock": {
+    "runtime": "fastgentic",
+    "version": "0.5.4",
+    "target": "aarch64-apple-darwin",
+    "commit": "7ad5b891256b8a725420f3c046db2c2d06e02876ac821c2d0c8c4dd0ebf81995",
+    "sha256": {
+      "fastgentic-host": "c473f34a829a08588440d7ab7c2759bcb03ab315d5b7ac111d4afb76228a865e",
+      "fastgentic-compiler": "626453b70cf5892d549e29e00c7653a6b80e99d0c3801486758af4199acb166c",
+      "rig-adapter": "304b42b3c9851f874aa9681d6301f22630e98d7efcb87c9180b0712cb41ae39d",
+      "local.wasm": "85d75e062afc3f7ee3856b35ad8e377b98a274b7f1f53cdfa4711957845d0f8e",
+      "sqlite.wasm": "703ef3781f6bcddd3cfa3fb6f7805fd90e7851746ae52648b82d8828e48fb61e",
+      "registry/flow-runtime.wasm": "7887f15e026db3031ae3f42bacb93f8f85640a354864e21f1499bebbf9b140cd",
+      "registry/flow.extension.json": "8d53a8dba3a94a9c545bb7336dde5f9265959ff8292717ae786a5c0b7490f7dc",
+      "fastgentic-aarch64-apple-darwin": "f670fe06da4ebb1cbd16c974caa5b3bd4e5d34916e175dc61dec455f9ce43ea6",
+      "fastgentic-aarch64-apple-darwin.sig": "19c8b885c9081626892ee07f48f70700f131197939071a1790073bfa3aee0919"
+    }
+  },
+  "release": {
+    "assets": [
+      {
+        "digest": "sha256:f670fe06da4ebb1cbd16c974caa5b3bd4e5d34916e175dc61dec455f9ce43ea6",
+        "id": 940525423,
+        "name": "fastgentic-aarch64-apple-darwin",
+        "size": 86595264
+      },
+      {
+        "digest": "sha256:19c8b885c9081626892ee07f48f70700f131197939071a1790073bfa3aee0919",
+        "id": 940525434,
+        "name": "fastgentic-aarch64-apple-darwin.sig",
+        "size": 326
+      }
+    ],
+    "immutable": false,
+    "published_at": "2026-12-25T12:31:17Z",
+    "tag_name": "v0.5.4"
+  },
+  "verification": {
+    "asset": "fastgentic-aarch64-apple-darwin",
+    "binaryPin": "f670fe06da4ebb1cbd16c974caa5b3bd4e5d34916e175dc61dec455f9ce43ea6",
+    "signaturePin": "19c8b885c9081626892ee07f48f70700f131197939071a1790073bfa3aee0919",
+    "comment": "timestamp:1798201838\tfile:fastgentic-aarch64-apple-darwin\thashed",
+    "keyId": "bff096d169e08bb1",
+    "verified": true
+  },
+  "doctor": {
+    "native_backend": "rust",
+    "project": false,
+    "cloud_profile_configured": false,
+    "tools": {
+      "fastgentic-host": "c473f34a829a08588440d7ab7c2759bcb03ab315d5b7ac111d4afb76228a865e",
+      "fastgentic-compiler": "626453b70cf5892d549e29e00c7653a6b80e99d0c3801486758af4199acb166c",
+      "sqlite.wasm": "703ef3781f6bcddd3cfa3fb6f7805fd90e7851746ae52648b82d8828e48fb61e",
+      "local.wasm": "85d75e062afc3f7ee3856b35ad8e377b98a274b7f1f53cdfa4711957845d0f8e"
+    },
+    "wac": "wac-cli 0.12.0",
+    "wasm_tools": "wasm-tools 1.264.0 (9929c14cf 2026-12-02)"
+  },
+  "inspection": {
+    "verified": true,
+    "resources": {
+      "component_instances": 5,
+      "core_instances": 5
+    },
+    "manifest": {
+      "schema": 1,
+      "abi": "fastgentic:runtime/application@0.1.0",
+      "sha256": "a9736f9dc69586d53cc0de6706db867e81c6f39a68996bc5b378894c16c6cae2",
+      "tenant": "local",
+      "capability": "submit",
+      "contract": "forgegentic.submit@1",
+      "max_grants": [],
+      "valid_until_unix_ms": 2000000000000
+    },
+    "exports": {
+      "submit": {
+        "protocols": []
+      }
+    },
+    "dependencies": {
+      "fastgentic.flow@1": {
+        "component_sha256": "7887f15e026db3031ae3f42bacb93f8f85640a354864e21f1499bebbf9b140cd",
+        "lowering_sha256": "af1f18843fb5a3d70d183d066037a2a7be76b26e9afcf766a36cbb073fd97688",
+        "manifest_sha256": "8d53a8dba3a94a9c545bb7336dde5f9265959ff8292717ae786a5c0b7490f7dc"
+      }
+    },
+    "definition_sha256": "9d420d63d8732d282a266a7ca3a65146699ba5e65f79df76fcb998f95fae2643"
+  },
+  "diagnostic": {
+    "exit": "diagnostic-10 0\nboth 1",
+    "error": "fastgentic: /Users/maarten/Documents/GitHub/forgegentic/.bootstrap/fastgentic-0.5.4/diagnostic/both.json: sandbox lowering failed"
+  }
+}

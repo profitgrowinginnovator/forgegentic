@@ -1,0 +1,48 @@
+import {readFileSync as read,writeFileSync as write,copyFileSync as copy,mkdirSync as mkdir,readdirSync,existsSync} from 'node:fs'
+import {createHash,generateKeyPairSync,sign,verify} from 'node:crypto'
+import {execFileSync as exec,spawnSync} from 'node:child_process'
+import {join,resolve} from 'node:path'
+import assert from 'node:assert/strict'
+process.umask(0o077)
+const json=p=>JSON.parse(read(p))
+const hash=p=>createHash('sha256').update(read(p)).digest('hex')
+const engine=resolve('prefix/forgegentic'),base=resolve('../../../routing-mission-v2'),root=resolve(process.argv[2]),tool=process.argv[3]
+assert.equal(hash(engine),'67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65')
+mkdir(root)
+for(const name of ['valid','wrong-abi','empty-world']){
+ const dir=join(root,name),src=resolve('limit-run/control/review'),plan=json('limit-run/control/plan.json'),gate=plan.tasks[0].solution.review
+ mkdir(dir)
+ mkdir(join(dir,'state'))
+ const {privateKey,publicKey}=generateKeyPairSync('ed25519')
+ const cfg=json(join(src,'deployment.json'))
+ cfg.trust_roots.development.public_key=publicKey.export({type:'spki',format:'der'}).subarray(-32).toString('hex')
+ cfg.routes['execution-store'].files[0].path=join(dir,'state')
+ for(const [role,r] of Object.entries(cfg.routes)){
+  const f=join(dir,r.component)
+  if(name==='empty-world'&&r.component==='application.wasm'){
+   exec(tool,['parse','-','-o',f],{input:'(component)'})
+   exec(tool,['validate',f])
+   write(join(dir,'world.wit'),exec(tool,['component','wit',f]))
+  }else copy(join(src,r.component),f)
+  const release=json(join(src,r.release)),manifest=JSON.parse(release.manifest)
+  if(role==='reviewer'&&name==='wrong-abi')manifest.abi='fastgentic:runtime/application@2.0.0'
+  manifest.sha256=hash(f)
+  release.manifest=JSON.stringify(manifest)
+  const signature=sign(null,Buffer.from(release.manifest),privateKey)
+  assert(verify(null,Buffer.from(release.manifest),publicKey,signature))
+  release.signature=signature.toString('hex')
+  write(join(dir,r.release),JSON.stringify(release))
+ }
+ gate.deployment=join(dir,'deployment.json')
+ write(gate.deployment,JSON.stringify(cfg))
+ gate.deployment_sha256=hash(gate.deployment)
+ const file=join(dir,'plan.json'),run=join(dir,'run')
+ write(file,JSON.stringify(plan))
+ const before=hash(file)
+ const r=spawnSync(engine,['run',join(base,'workspace'),file,run],{timeout:95000,encoding:'utf8'})
+ const db=join(run,'run.sqlite'),attempts=existsSync(db)?Number(exec('/usr/bin/sqlite3',['-readonly',db,'select count(*) from attempts'])):null
+ const state=readdirSync(join(dir,'state')).length,mission=existsSync(join(run,'mission'))
+ console.log(JSON.stringify({name,engine:hash(engine),application:hash(join(dir,'application.wasm')),exit:r.status,reason:r.stderr.trim().slice(-180),attempts,mission,state,inputUnchanged:before===hash(file)}))
+ assert(r.status===1&&!mission&&!attempts&&before===hash(file))
+ if(name==='valid')assert(r.stderr.includes('add independent-review'))
+}

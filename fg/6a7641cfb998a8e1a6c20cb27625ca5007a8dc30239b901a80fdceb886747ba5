@@ -1,0 +1,37 @@
+#!/bin/bash
+source "$(dirname "$0")/environment.sh"
+ssh-keygen -Y verify -f evidence/allowed_signers -I reviewer -n forgegentic-plan-v1 -s evidence/request.json.sig < evidence/request.json
+echo '9ff66e578785e687765276ebfa5247fb9e751dbeaa95e831a2f5c8340b247361  evidence/request.json
+a45653092d8cbba71c8de77c5b608a1d0b2ea2c88ab3f108d82a09b0a5830187  evidence/request.json.sig
+0b2cbf0c4ff2dae2998d396b1886c60a30c6f32bd5ccaa703199d35e621c0c07  evidence/plan.json
+4536c57f774b8dd1edfe679e054568d08cfd459faeb53f28ae7a7c3027161325  verify.mjs
+82a13c2db257a04eb01e89c0f42f7cddea058d7815ef091e45d7b4f838f64db5  run/mission/input.json
+22fab9c4e27e877b0929c809771f7fd6218eac4e4291fc04c2929b6fe0ce0547  run/mission/waiting.json
+85ef7eb36654faff51f7b0c1fbbe06017b2480702114cdc8818f71dee93d6aa8  ../independent-oracle-a09/SHA256SUMS
+5c5abaadb60708324c95ca8c4e40151393a6578819da8dc28fe6bdd99c168ac2  ../independent-oracle-a09/runner-v2/SHA256SUMS
+e4caf322b9fb8632d00a78c9b2c1e47a129c806b014f9417662a6f923d6878ed  ../review-decisions/test-source/engine/target/debug/examples/mission_acceptance' | shasum -a 256 -c -
+(cd ../independent-oracle-a09 && shasum -a 256 -c SHA256SUMS >/dev/null && cd runner-v2 && shasum -a 256 -c SHA256SUMS >/dev/null)
+test -z "$(git -C workspace remote)"
+test -z "$(git -C workspace status --porcelain)"
+test "$(git -C workspace rev-parse HEAD)" = f2c7afeb6325f425a3aaef3d4ce78f87fd6c8842
+cmp evidence/plan.json evidence/repeat.json
+jq -e --slurpfile input run/mission/input.json --slurpfile final evidence/final.json --slurpfile done run/mission/completed.json '
+ .choice=="approve" and .release_authorized==false and .revision==2 and .pins==$input[0] and .execution==$done[0].execution and $done[0].status=="completed" and
+ (($done[0].output_json|fromjson|del(.decision,.reason))==.pins) and
+ (.pins as $p | $final[0].tasks[0] | .status=="passed" and .attempt==2 and .mission.phase=="completed" and .integrated==null and .decision==null and .solution.contract_sha256==$p.contract and .solution.acceptance_sha256==$p.criteria and .solution.approval_sha256==$p.approval and .key!=null)' evidence/request.json
+test "$(sqlite3 -readonly run/run.sqlite 'select number,outcome from attempts order by number')" = $'1|acceptance_failed\n2|passed'
+test "$(sqlite3 -readonly app/state/executions.sqlite 'select count(*) from events')" = 1
+test "$(sqlite3 -readonly app/state/executions.sqlite 'select count(*) from executions')" = 1
+a=run/task-0-attempt-1
+b=run/task-0-attempt-2
+jq -e '.failed_checks==["GBP-100000","REVIEW-REPLAY"] and .next_action=="retry"' "$a/diagnostic.json"
+cmp "$a/accepted-tree/review.json" "$b/accepted-tree/review.json"
+cmp "$a/accepted-tree/confirm.json" "$b/accepted-tree/confirm.json"
+sed 's/amount > 100000/amount >= 100000/' "$a/accepted-tree/submit.json" | cmp - "$b/accepted-tree/submit.json"
+for d in "$a" "$b"; do
+ cmp "$d/boundary.json" "$d/acceptance.stdout"
+ jq -e --arg hash "$(shasum -a 256 "$d/acceptance.stdout"|cut -d' ' -f1)" --arg verify "$(shasum -a 256 verify.mjs |cut -d' ' -f1)" --slurpfile input run/mission/input.json --slurpfile snap "$d/snapshot.json" '.report_sha256==$hash and .verifier_sha256==$verify and .acceptance_sha256==$input[0].criteria and .contract_sha256==$input[0].contract and .commit==$snap[0].commit' "$d/solution.json"
+done
+node ../independent-oracle-a09/journey.mjs "$b/journey-input.json" | jq -e --slurpfile retained "$b/journey.json" '.==$retained[0] and .observation=="BOUNDARY_AND_HELD_OUT_EVIDENCE_MATCH" and .release==false and (.checks|length)==3 and all(.checks[];.all_effects_receipted)'
+"$engine" integration-status-summary "$PWD/run" | cmp - evidence/final.json
+echo PASS

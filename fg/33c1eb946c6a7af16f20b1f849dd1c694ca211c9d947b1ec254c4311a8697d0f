@@ -1,0 +1,255 @@
+{
+  "id": "FG-A05",
+  "requirements": [
+    "FG-03",
+    "FG-04"
+  ],
+  "expected": "Every invalid artifact rejected before instantiation, forbidden effects zero; mandatory timeout/unavailable prevents progression; safe supported extension succeeds; stale in-flight revision cannot silently rebind; resource-limit failure recorded.",
+  "status": "PASS",
+  "observed": "Eight denied profiles and two valid controls. Empty WIT and wrong ABI rejected. Changed deployment blocked after runnable receipt. Safe review completed. Zero forbidden writes, outside reads or loopback connections. Memory exhausted at 8 MiB and 100 ms guest deadline timed out. Neither dispatched a worker on run or advance. Additional fuel test exhausted.",
+  "commands": [
+    "bash replay.sh > replay.log 2>&1",
+    "bash isolation.sh > isolation.log 2>&1",
+    "bash admission.sh > admission.log 2>&1",
+    "node drift.mjs ../../../../../fastgentic-0.5.4/home/.cache/fastgentic/*/libexec/fastgentic/fastgentic-host > drift.ndjson 2> drift.log",
+    "node verify.mjs \"$(head -1 replay.log)\" > summary.json",
+    "node report.mjs > case.json"
+  ],
+  "attempt": 1,
+  "start": "2026-12-26T14:10:19.725Z",
+  "end": "2026-12-26T14:15:25.970Z",
+  "elapsed_ms": 306245,
+  "runner": "Independent Codex reviewer /root/independent_review",
+  "environment": [
+    "darwin",
+    "arm64",
+    "v24.18.0"
+  ],
+  "subject": "6a61044f9b518b0b8b0b61099837054dc414f3226a961d62f782316733a1301a",
+  "engine": "67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65",
+  "host": "c473f34a829a08588440d7ab7c2759bcb03ab315d5b7ac111d4afb76228a865e",
+  "source": "58dd4728593b66fae2d3bce53c960d378389922eaade95a677639ed67478e918",
+  "artifacts": [
+    {
+      "uri": "admission.sh",
+      "sha256": "6dbe309d9bdec701416590254565462ce587c2e4e01dcc12c58cd46b3920d749",
+      "bytes": 820
+    },
+    {
+      "uri": "isolation.sh",
+      "sha256": "4dac86a098e963e5c959820446b4cfd32ebebda4f986f23fc7f1b781aa33e477",
+      "bytes": 1024
+    },
+    {
+      "uri": "replay.sh",
+      "sha256": "31daa9728f03ea7d1e7b81bdf1c129226d923e28c28d68a3ba7b601b954cf678",
+      "bytes": 1051
+    },
+    {
+      "uri": "drift.mjs",
+      "sha256": "f72d651d45a907502ebf9202e1891712a59f86f343b46a0859f2ecf5352547c6",
+      "bytes": 4711
+    },
+    {
+      "uri": "report.mjs",
+      "sha256": "a64e5361e69cb5f3e4700aeee36e9b4dc13b1aede72047f61cfe0a2bb5da489e",
+      "bytes": 5036
+    },
+    {
+      "uri": "verify.mjs",
+      "sha256": "85ddd9e9105d347067d22c5c81a7e6d0959a43c1eb7812d51fe673420b584a8e",
+      "bytes": 4752
+    },
+    {
+      "uri": "summary.json",
+      "sha256": "9a1cbb1ccab84ddb239164cdc0e731b52405c3924947a356376a3e4c15e932eb",
+      "bytes": 2228
+    },
+    {
+      "uri": "admission.log",
+      "sha256": "c0281d56423b16adcd917934a3b924eb545acebe266ac37eff6ea6f347721bd5",
+      "bytes": 541
+    },
+    {
+      "uri": "replay.log",
+      "sha256": "57271c9ae0fc5b8a1ce617c5aad4d02ad231c6a453ecb7cfb459153fec1b167e",
+      "bytes": 1346
+    },
+    {
+      "uri": "restricted.log",
+      "sha256": "1d361be86a9f9c1997a1ffff3f08b59573b50bd313268f70b2ba87e32c2649cf",
+      "bytes": 1084
+    },
+    {
+      "uri": "isolation.log",
+      "sha256": "848a79c002f403167b427cb2f6ef90bc75c92543eecdee31f476f2b7d4332db8",
+      "bytes": 816
+    },
+    {
+      "uri": "drift.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "uri": "drift.ndjson",
+      "sha256": "1667f38a274e5477c9354382e3cfde3a24f2b5c7324689423bfb16d9f856141c",
+      "bytes": 2946
+    },
+    {
+      "uri": "trial.GYdIuso8/reports.ndjson",
+      "sha256": "9c0f7eff859dd45442ab4b07f626a0aeff2f50c3b941ec04b0a6cf02d01af1b0",
+      "bytes": 14322
+    },
+    {
+      "uri": "admission.sBQBjNeD/profiles.ndjson",
+      "sha256": "1b01452cdcae82ac24d690b2ea9d0d887b12483726e68adcc7e55124c8c54920",
+      "bytes": 1644
+    },
+    {
+      "uri": "isolation.kbd73exG/effects.ndjson",
+      "sha256": "59b47143d61b3baf3f6c961db6b8a961d645d3b8603ba19a27e043115d88943a",
+      "bytes": 12264
+    },
+    {
+      "uri": "isolation.kbd73exG/runtime/missing.json",
+      "sha256": "055a126215d864b7afe8c49e680655cfdbf7bccb635634d59a667614e8bdd99b",
+      "bytes": 62
+    },
+    {
+      "uri": "../../manifest.json",
+      "sha256": "6a61044f9b518b0b8b0b61099837054dc414f3226a961d62f782316733a1301a",
+      "bytes": 40031
+    },
+    {
+      "uri": "../../prefix/forgegentic",
+      "sha256": "67bf0efc1ecf913d25f82202a1e7e83539cc53039cb60b7eaf37410b7a1f6a65",
+      "bytes": 14514896
+    },
+    {
+      "uri": "../../../../../fg-v1/spec/acceptance.json",
+      "sha256": "fc45a2088810a14be90c43f13142c94b20987abc03360df4bf7d4dd790e42874",
+      "bytes": 8192
+    },
+    {
+      "uri": "../../../../../fg-v1/limits/application.wasm",
+      "sha256": "20996f0468482033c824891a7cad629966540f38fe5ce853f76424677ca1a27a",
+      "bytes": 2302447
+    },
+    {
+      "uri": "../../../../../fg-v1/limits/probe.patch",
+      "sha256": "e9339c459b81fe366e4a17783c4edb36d11f9a70a1f2ae1a003e01ddd533c124",
+      "bytes": 886
+    },
+    {
+      "uri": "../../../../../fg-v1/limits/check.mjs",
+      "sha256": "e370af7fb4f8b213f2b0653f9d40323884bee6cebdb3072ff1e290b3ab8c996b",
+      "bytes": 2194
+    },
+    {
+      "uri": "../../../../../fg-v1/limits/gate.mjs",
+      "sha256": "60d8b2753c49b4071e997794368fe7f02a74f2b9ba1aaa9553fcc0d28f4969be",
+      "bytes": 3207
+    },
+    {
+      "uri": "../../../../../fg-v1/limits/replay.mjs",
+      "sha256": "64c325a1ea72241400ebac4be063c61c9a175e993683c5f4ce3fe5bb6f21b746",
+      "bytes": 3264
+    },
+    {
+      "uri": "../../../../../fg-v1/replay-document.mjs",
+      "sha256": "95d8ca7ac0c0b92ad925caef27626ff1e9aea1360f04081b6bc5d495507e09f7",
+      "bytes": 4010
+    },
+    {
+      "uri": "../../../../../fg-v1/preview/check-document.mjs",
+      "sha256": "5e2787cca9ab45a229dce1919c4967101a982fc957d732ee8dd69003b82b6cbb",
+      "bytes": 1810
+    },
+    {
+      "uri": "../../../../probe.mjs",
+      "sha256": "b2a3065cfac79a2685ac73e6021cb3d5f19144b1aad9bd64dc5120d236f7e8e9",
+      "bytes": 3842
+    },
+    {
+      "uri": "/Users/maarten/.nvm/versions/node/v24.18.0/bin/node",
+      "sha256": "ee6fb0e015284d83a91e8ec5213f43a157f8a392b58555301682892ba928c04a",
+      "bytes": 120965360
+    },
+    {
+      "uri": "drift.QlCRjt/empty-world/run/plan-review/controls.json",
+      "sha256": "fd1c19f28c9b156d5c0b424d7379def90ed42056dfae112e4b4cad6b0fbc265c",
+      "bytes": 136
+    },
+    {
+      "uri": "drift.QlCRjt/empty-world/run/plan-review/step-0.intent",
+      "sha256": "ee3a3587ebad9a7b8dbffe08f41aface0053c6fe5cbc4f3336c8310d6cb3fdaa",
+      "bytes": 1272
+    },
+    {
+      "uri": "drift.QlCRjt/empty-world/run/plan-review/step-0.stderr",
+      "sha256": "36e8103bccc4cc0f80ae1bb88daabc7f84c64c256cddbd9de5452124a56bfaa5",
+      "bytes": 16
+    },
+    {
+      "uri": "drift.QlCRjt/empty-world/run/plan-review/step-0.stdout",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "uri": "drift.QlCRjt/changed/run/plan-review/controls.json",
+      "sha256": "ddd25c1d4245265ffafe6471f7a289301f06c1417c0381b8ec4b440893b8ff7e",
+      "bytes": 136
+    },
+    {
+      "uri": "drift.QlCRjt/changed/run/plan-review/step-0.intent",
+      "sha256": "07c6b603a88e5d4fcdd0577f1bdf4bf47bac376421835e3c71630a5e48736955",
+      "bytes": 1252
+    },
+    {
+      "uri": "drift.QlCRjt/changed/run/plan-review/step-0.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "uri": "drift.QlCRjt/changed/run/plan-review/step-0.stdout",
+      "sha256": "fcde8b34e301d3a65873a71e6905d865844db5bc1da6d865975726dff702e2e8",
+      "bytes": 138
+    },
+    {
+      "uri": "drift.QlCRjt/valid/run/plan-review/controls.json",
+      "sha256": "69f56f7fd24013618fc127b02967c0b0bfe683a93cde84150210b82c05127b93",
+      "bytes": 136
+    },
+    {
+      "uri": "drift.QlCRjt/valid/run/plan-review/step-0.intent",
+      "sha256": "28b9f9076d834ec9064d68ae98e456da24e93a78f4ce1ec1265d4240862e8817",
+      "bytes": 1242
+    },
+    {
+      "uri": "drift.QlCRjt/valid/run/plan-review/step-0.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "uri": "drift.QlCRjt/valid/run/plan-review/step-0.stdout",
+      "sha256": "1969e2d70682221b6d607bdf80500c092e4696bfb7b9ed823a29426621bd7b29",
+      "bytes": 138
+    },
+    {
+      "uri": "drift.QlCRjt/valid/run/plan-review/decision.json",
+      "sha256": "a96e476c8ad4fb10adcdf1d06e573e3e8cf03697cfca4c3ed5dbcf4f459c393b",
+      "bytes": 1970
+    }
+  ],
+  "limitations": [
+    "Local signed test fixtures and separate disposable stores. No production access or acceptance authority.",
+    "Initial loopback bind denied before fixtures ran. Approved retry succeeded. Timing starts at replay log creation and includes setup.",
+    "Effect checks exercised scoped filesystem and loopback only. Probe guest reports read outcome. No host-wide tracing. Independent custody outside this account is not established."
+  ],
+  "model_cost": null,
+  "human_minutes": null,
+  "unknowns": [
+    "No cost or operator timing feed"
+  ],
+  "release": false
+}
