@@ -37,6 +37,7 @@ mkdir "$runtime/validator"
 for file in validator.wasm compatibility.json qualification.json qualification.sig; do
   cp "$root/deploy/local/validator/$file" "$runtime/validator/"
 done
+node "$root/deploy/local/package-acceptance.mjs" "$runtime"
 (cd "$runtime" && node "$root/deploy/local/verify-validator.mjs" .)
 tar -C "$runtime" -czf "$package/studio.tar.gz" .
 bundle=$package/studio.tar.gz

@@ -1,3 +1,4 @@
+import {fgSubject,restoreFG,restoreRegentic} from "./studio-release-evidence.mjs"
 // Only the local operator submits evidence. Candidate attachments select a gate,
 // never a trust key, a command, an approval or a path into the receipt store.
 import { fileURLToPath } from 'node:url'
@@ -268,8 +269,11 @@ export async function installReleaseSDK(root,version,lock,dir=fileURLToPath(new 
   const {q}=await verifyReleaseSDK(dir,version,lock)
   await mkdir(store(root),{recursive:true,mode:0o700})
   if(existing===undefined) await saveExact(pin,publisher)
-  if(!await ids(join(store(root),'subjects')).then(list=>list.includes(q.subject)))
-    return 'Awaiting matching FG acceptance'
+  if (!await accepted(root,q.subject).catch(error=>{if(error.code!=='ENOENT') throw error})) {
+    if (q.subject!==fgSubject) return 'Awaiting matching FG acceptance'
+    try {await restoreFG(root,importFG)}
+    catch(error) {if(error.code==='ENOENT') return 'Awaiting matching FG acceptance'; throw error}
+  }
   // The release publisher validated the component and its exports before signing.
   // Only these exact bytes may reuse that inspection. External imports always run wasm-tools.
   return qualify(root,dir,version,lock,async file=>{
@@ -616,5 +620,6 @@ export async function preflight(root,gate,history,localOnly=false) {
   const lock = await runtimeLock()
   const version = process.env.FORGEGENTIC_ENGINE_VERSION || (await readFile(new URL('./version.txt',import.meta.url),'utf8')).trim()
   await installReleaseSDK(root,version,lock).catch(error=>{if(error.code!=='ENOENT') console.warn(error.message)})
+  await restoreRegentic(root,history?.project?.repository)
   return prerequisites(root,gate,history,version,lock,localOnly)
 }

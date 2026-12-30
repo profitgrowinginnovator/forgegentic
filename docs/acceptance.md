@@ -148,3 +148,23 @@ The legacy R1 verifier retains the four offline logs with their digests. Its bou
 Studio retains the original subject and independent decision. Recovery uses a separate directory per attempt. A successful submission updates current-review.json and triggers independent review of the new subject. A blocked review can trigger one evidence retry. Use **Check acceptance evidence** after supplying missing evidence or restoring service access. The next package becomes eligible after independent approval and the owner's recorded walkthrough for the exact subject. Start or retry that build through Work.
 
 A failed test can start one repair candidate for the currently approved idea. Review and deployment permissions remain unchanged. A missing receipt, a stopped idea or an already active repair does not trigger another automatic product change.
+
+## Portable release evidence (1.0.18)
+
+Release packaging downloads reviewed snapshots from the public
+[Forgegentic](https://github.com/profitgrowinginnovator/forgegentic/tree/forgegentic-acceptance)
+and [Regentic](https://github.com/profitgrowinginnovator/regentic/tree/forgegentic-acceptance)
+branches. The package includes these records for offline recovery. Studio startup,
+preflight and acceptance status import missing FG history through the digest-pinned
+historical importer. A Regentic workspace restores its merge records at selection
+or preflight. Existing local decisions and custom publisher keys take precedence.
+A blocked review remains blocked. Check the same workspace with
+`forgegentic acceptance status` after upgrading.
+
+For a new snapshot, independently review the evidence for publication, including
+recordings and source archives. Publish only reviewed evidence to the project's
+forgegentic-acceptance branch. Update the commit pins in deploy/local/package-acceptance.mjs
+and the independently checked content digests and expected outcomes in the runtime
+and packaging checks. Moving branch heads cannot change a shipped decision.
+Do not upload signing keys or the entire Studio state. This is release-time
+distribution, separate from live workspace history.

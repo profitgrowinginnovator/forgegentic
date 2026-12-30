@@ -1,3 +1,4 @@
+import {restoreRegentic} from "./studio-release-evidence.mjs"
 import { installReleaseSDK, runtimeLock } from './studio-acceptance.mjs'
 import { missionReader } from "./studio-missions.mjs"
 import { ownerResponse } from "./studio-extension-owner.mjs"
@@ -39,6 +40,7 @@ delete process.env.FORGEGENTIC_LOCAL_RESTART_TOKEN
 delete process.env.FORGEGENTIC_UPDATE_TRANSACTION
 let studio
 const selected = process.env.FORGEGENTIC_SELECTED_REPOSITORY
+await restoreRegentic(stateRoot,selected).catch(error=>console.warn("Regentic recovery failed",error.message))
 const readMissions = missionReader(engine, selected)
 delete process.env.FORGEGENTIC_SELECTED_REPOSITORY
 const bridge = studioBridge({ updates, repositories: selected ? [selected] : [], stateRoot, engine, localUpgrade: selected ? undefined : localUpgrade, docker: process.env.FORGEGENTIC_STUDIO_DOCKER === '1', store: fileStudioStore(stateRoot), enableGitHubSetup: !selected })
