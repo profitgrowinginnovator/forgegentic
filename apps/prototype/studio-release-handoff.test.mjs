@@ -11,6 +11,43 @@ const revision = 'a'.repeat(64)
 const policyRevision = 'b'.repeat(64)
 const status = { action: 'release-handoff-status' }
 
+test('pinned release files yield the same intent and tags are checked again before approval', async () => {
+  const candidate = { commit: policyRevision, baseCommit: revision, approvalKey: 'key' }
+  const files = {
+    '.forgegentic/release.json': JSON.stringify({trigger:'github_workflow', workflow:'release.yml', dispatchDefault:true, outcomeJobs:['Install']}),
+    'Cargo.toml': '[package]\nname="demo"\nversion="1.2.3"\n[package.metadata.binstall]\npkg-url="{ repo }/releases/download/v{ version }/demo"',
+    '.github/workflows/release.yml': 'gh release create tag\ncargo publish',
+  }
+  const readBase = async (path, ref) => {
+    assert.equal(ref, revision)
+    return files[path]
+  }
+  const tags = new Set(['v1.2.3'])
+  const api = async path => {
+    assert.match(path, /\/git\/ref\/tags\//)
+    return tags.has(path.split('/').at(-1)) ? { object: { sha: revision } } : undefined
+  }
+  const options = { api, readBase, registryExists: async () => false }
+  const first = await releaseIntent(repository, candidate, options)
+  assert.equal(first.tag, 'v1.2.4')
+  const remote = await releaseIntent(repository, candidate, {
+    registryExists: options.registryExists,
+    api: async path => {
+      if (!path.includes('/contents/')) return api(path)
+      const raw = files[path.split('/contents/')[1].split('?')[0]]
+      return { type:'file', encoding:'base64', size:raw.length, content:Buffer.from(raw).toString('base64') }
+    },
+  })
+  assert.deepEqual(first, remote)
+  tags.add('v1.2.4')
+  const next = await releaseIntent(repository, candidate, options)
+  assert.equal(next.tag, 'v1.2.5')
+  assert.notEqual(next.token, first.token)
+  const blocked = await reviewReleasePlan(repository, candidate, { ...options, api: async () => { throw Error('Tag lookup failed') } })
+  assert.equal(blocked.approvalKey, undefined)
+  assert.equal(blocked.releasePlan, undefined)
+})
+
 test('a failed release lookup preserves verified changes and withholds deploy approval until refresh', async () => {
   const candidate = { commit: policyRevision, baseCommit: revision, approvalKey: 'approved',
     changedPaths: ['src/main.rs'], documents: ['README.md'], browserReview: { passed: true } }
@@ -22,15 +59,15 @@ test('a failed release lookup preserves verified changes and withholds deploy ap
     assert.match(path, /Cargo\.toml/)
     throw Object.assign(Error('rate limit'), {rateLimited:true, status:403})
   }
-  const review = await reviewReleasePlan(repository, candidate, api)
+  const review = await reviewReleasePlan(repository, candidate, { api })
   assert.match(review.publicationError, /rate-limiting/)
   assert.equal(review.approvalKey, undefined)
   assert.equal(review.releasePlan, undefined)
   assert.deepEqual(review.changedPaths, candidate.changedPaths)
   assert.deepEqual(review.documents, candidate.documents)
   assert.deepEqual(review.browserReview, candidate.browserReview)
-  await assert.rejects(releaseIntent(repository, candidate, api), /rate limit/)
-  const refreshed = await reviewReleasePlan(repository, candidate, async () => undefined)
+  await assert.rejects(releaseIntent(repository, candidate, { api }), /rate limit/)
+  const refreshed = await reviewReleasePlan(repository, candidate, { api: async () => undefined })
   assert.equal(refreshed.approvalKey, candidate.approvalKey)
   assert.ok(refreshed.releasePlan.token)
 })
@@ -72,7 +109,7 @@ async function fixture(profile) {
     throw new Error('Unexpected request: ' + endpoint)
   }
   const service = studioReleaseHandoff(root, api, async (_, version) => state.cratePublished === true || state.cratePublished === version)
-  return { state, intent: () => releaseIntent(repository,{commit:policyRevision,baseCommit:revision},api,async (_, version) => state.cratePublished === true || state.cratePublished === version), retry: approval => service(repository, prUrl, status, approval), inspect: () => service(repository, prUrl, status),
+  return { state, intent: () => releaseIntent(repository,{commit:policyRevision,baseCommit:revision},{ api, registryExists: async (_, version) => state.cratePublished === true || state.cratePublished === version }), retry: approval => service(repository, prUrl, status, approval), inspect: () => service(repository, prUrl, status),
     start: (plan, action = 'release-handoff-start', fields) => service(repository, prUrl,
       { action, token: plan.token, revision: plan.revision, ...fields }) }
 }

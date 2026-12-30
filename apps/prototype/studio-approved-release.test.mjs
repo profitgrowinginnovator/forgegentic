@@ -86,9 +86,9 @@ test('review proposes the next available patch and pins it to the verified candi
     }
     throw Object.assign(new Error('Missing tag'), { status: 404 })
   }
-  const plan = await releaseIntent(repository, target, api)
+  const plan = await releaseIntent(repository, target, { api })
   expect(plan).toMatchObject({ mode: 'patch', version: '0.3.5', tag: 'v0.3.5' })
-  expect((await releaseIntent(repository, { ...target, commit: 'e'.repeat(64) }, api)).token).not.toBe(plan.token)
+  expect((await releaseIntent(repository, { ...target, commit: 'e'.repeat(64) }, { api })).token).not.toBe(plan.token)
 })
 
 test('a previous workflow-only approval surfaces a fresh version decision without publishing', async () => {

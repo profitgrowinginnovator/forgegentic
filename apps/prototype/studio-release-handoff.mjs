@@ -135,23 +135,39 @@ async function readTracked(request, path, revision) {
 // Older default-branch publishers predate explicit versionSource support.
 // Only infer the standard root Cargo layout for a versioned Binstall URL
 // and a workflow publishing to both GitHub and crates.io.
-async function trackedProfile(request, raw, revision) {
+async function trackedProfile(readAt, raw, revision) {
   const profile = parseReleaseProfile(raw)
   if (!profile.dispatchDefault || profile.policy !== 'ask' || profile.versionSource ||
       profile.workflow !== 'release.yml' || !profile.outcomeJobs) return profile
-  const cargo = await readTracked(request, 'Cargo.toml', revision)
+  const cargo = await readAt('Cargo.toml', revision)
   if (!cargo) return profile
   const sections = cargo.split(/(?=^\[)/m)
   const pkg = sections.find(s => s.startsWith('[package]'))
   const binstall = sections.find(s => s.startsWith('[package.metadata.binstall]'))
   if (!/^pkg-url\s*=\s*["'][^"'\n]*\/releases\/download\/v\{\s*version\s*\}\//m.test(binstall ?? '')) return profile
-  const workflow = await readTracked(request, '.github/workflows/' + profile.workflow, revision)
+  const workflow = await readAt('.github/workflows/' + profile.workflow, revision)
   if (!workflow || !/\bgh release create\b/.test(workflow) || !/\bcargo publish\b/.test(workflow)) return profile
   const name = /^name\s*=\s*["']([a-z][a-z0-9_-]{0,63})["']/m.exec(pkg ?? '')?.[1]
   if (!name) throw Error('Configure the Cargo release package explicitly.')
   return { ...profile, versionSource:{path:'Cargo.toml',format:'cargo'},
     registry:{provider:'crates.io',package:name},
     versioning:{strategy:'patch',companions:[{path:'Cargo.lock',format:'cargo-lock',package:name}]} }
+}
+
+// Tags can change after checkout. Ask GitHub for the exact live ref and
+// distinguish an absent tag from an unavailable repository or partial result.
+async function liveTag(slug, tag) {
+  const [owner, name] = slug.split('/')
+  const query = 'query($owner:String!,$name:String!,$ref:String!){repository(owner:$owner,name:$name){ref(qualifiedName:$ref){target{oid}}}}'
+  const args = ['api', '--hostname', 'github.com', 'graphql', '-f', 'query=' + query,
+    '-f', 'owner=' + owner, '-f', 'name=' + name, '-f', 'ref=refs/tags/' + tag]
+  const { stdout } = await exec('gh', args, { timeout: 25000, maxBuffer: 65536 }).catch(error => {
+    throw Object.assign(Error('Could not check release tags.'), { rateLimited: /rate limit/i.test(error.stderr ?? '') })
+  })
+  const { data, errors } = JSON.parse(stdout)
+  const ref = data?.repository?.ref
+  if (errors?.length || (ref !== null && !oid.test(ref?.target?.oid ?? ''))) throw Error('Could not verify release tag.')
+  return ref
 }
 
 async function versionUsed(request, registryExists, profile, version) {
@@ -169,9 +185,9 @@ async function nextReleaseVersion(request, registryExists, profile, baseVersion)
 }
 
 // Review is read-only. A failed lookup must never yield a deployable proposal.
-export async function reviewReleasePlan(repository, candidate, api) {
+export async function reviewReleasePlan(repository, candidate, options) {
   try {
-    return { ...candidate, releasePlan: await releaseIntent(repository, candidate, api) }
+    return { ...candidate, releasePlan: await releaseIntent(repository, candidate, options) }
   } catch (error) {
     const review = { ...candidate }
     delete review.approvalKey
@@ -184,17 +200,20 @@ export async function reviewReleasePlan(repository, candidate, api) {
 }
 
 // Review sees this stable proposal before authorizing the PR or release.
-export async function releaseIntent(repository, candidate, api = github, registryExists = crateExists) {
+export async function releaseIntent(repository, candidate, { api = github, registryExists = crateExists, readBase } = {}) {
   const slug = repository.slice('https://github.com/'.length)
   if (!repoName.test(slug) || repository !== 'https://github.com/' + slug ||
       !oid.test(candidate.commit) || !oid.test(candidate.baseCommit)) throw new Error('The verified candidate could not be pinned.')
-  const request = path => api('repos/' + slug + '/' + path)
-  const raw = await readTracked(request, profilePath, candidate.baseCommit)
-  const profile = raw !== undefined ? await trackedProfile(request, raw, candidate.baseCommit) : undefined
+  const request = path => api === github && path.startsWith('git/ref/tags/')
+    ? liveTag(slug, decodeURIComponent(path.slice('git/ref/tags/'.length)))
+    : api('repos/' + slug + '/' + path)
+  const readAt = readBase ?? ((path, revision) => readTracked(request, path, revision))
+  const raw = await readAt(profilePath, candidate.baseCommit)
+  const profile = raw !== undefined ? await trackedProfile(readAt, raw, candidate.baseCommit) : undefined
   const plan = { mode: 'merge', profileKey: profile ? digest(profile) : undefined, workflow: profile?.workflow }
   if (profile?.policy === 'ask' && profile.trigger === 'github_workflow' && !profile.versionSource) plan.mode = 'workflow'
   if (profile?.policy === 'ask' && (profile.trigger === 'git_tag' || profile.dispatchDefault && profile.versionSource)) {
-    const source = await readTracked(request, profile.versionSource.path, candidate.baseCommit)
+    const source = await readAt(profile.versionSource.path, candidate.baseCommit)
     const version = source !== undefined ? versionFrom(source, profile.versionSource.format) : undefined
     if (typeof version === 'string' && semver.test(version) && version.length <= 64) {
       const used = await versionUsed(request, registryExists, profile, version)
@@ -243,7 +262,7 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
     if (!oid.test(profileRevision ?? '')) throw new Error('Could not pin the default branch release profile.')
     const raw = await readAt(profilePath, profileRevision)
     if (raw === undefined) return { status: 'unconfigured', revision, prUrl }
-    const profile = await trackedProfile(request, raw, profileRevision)
+    const profile = await trackedProfile(readAt, raw, profileRevision)
     const context = { slug, revision, profile, pr: number[2], base: pr.base.ref }
     const id = digest(context)
     const record = join(root, 'release-handoffs', id + '.json')

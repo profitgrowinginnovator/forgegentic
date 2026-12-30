@@ -388,7 +388,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
           if (candidate.status !== 'passed' || candidate.commit !== data.commit || !candidate.baseCommit) {
             return send(409, { error: 'Review the current verified candidate before approving deploy.' })
           }
-          const intent = await releaseIntent(product.repository, candidate)
+          const intent = await releaseIntent(product.repository, candidate, { readBase: candidates.releaseFiles(product, idea) })
           if (data.releaseToken !== intent.token) return send(409, { error: 'The deploy plan changed. Review the candidate again.' })
           if (!candidate.pr) {
             candidate = await candidates.handle('candidate-publish', product, idea, { commit: data.commit, approvalKey: data.approvalKey }, undefined, snapshot.ideas)
@@ -436,7 +436,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
           if (plan.status === 'waiting-merge' && candidate.status === 'passed' && candidate.baseCommit) {
             const target = await deployApprovals.target(product.repository, candidate)
             const approval = await deployApprovals.status(target)
-            const intent = !approval ? await releaseIntent(product.repository, candidate) : undefined
+            const intent = !approval ? await releaseIntent(product.repository, candidate, { readBase: candidates.releaseFiles(product, idea) }) : undefined
             return send(200, { releaseHandoff: { ...plan, candidateCommit: target.commit, mergeBase: target.base,
               deployApproval: approval?.status, releasePlan: intent } })
           }
@@ -471,7 +471,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
             bindings.find(item => item.repository === product.repository)?.checkout, snapshot.ideas)
           if (data.action === 'candidate-content') return send(200, candidate)
           if (data.action === 'candidate-review' && candidate.approvalKey && candidate.baseCommit && candidate.commit) {
-            const review = await reviewReleasePlan(product.repository, candidate)
+            const review = await reviewReleasePlan(product.repository, candidate, { readBase: candidates.releaseFiles(product, idea) })
             return send(200, { ...await load(), candidate: review })
           }
           return send(200, { ...await load(), candidate })

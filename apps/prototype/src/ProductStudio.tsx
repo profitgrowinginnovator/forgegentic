@@ -443,7 +443,9 @@ export default function ProductStudio({ workspace, globalSettings }: { workspace
       } catch (error) {
         if (!controller.signal.aborted) setError(error instanceof Error ? error.message : 'Workspace service is unavailable.')
       }
-      if ((shouldPoll || watchLocalDeployment) && !controller.signal.aborted) timer = setTimeout(load, 1500)
+      if ((shouldPoll || watchLocalDeployment) && !controller.signal.aborted) {
+        timer = setTimeout(load, shouldPoll ? 1500 : 30000)
+      }
     }
     void load()
     return () => { controller.abort(); clearTimeout(timer) }

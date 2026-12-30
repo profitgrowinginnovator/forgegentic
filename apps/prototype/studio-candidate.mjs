@@ -34,6 +34,21 @@ function reviewGit(evidence, ...args) {
     { timeout: 10000, maxBuffer: contentLimit })
 }
 
+// The mirror contains the original base and the candidate. Never resolve
+// release policy against HEAD, replacement refs or the worker's checkout.
+export async function releaseFile(evidence, revision, path) {
+  if (!oid.test(revision)) throw Error('Missing release base.')
+  const git = (...args) => reviewGit(evidence, '--no-replace-objects', '--literal-pathspecs', ...args)
+  const { stdout } = await git('ls-tree', '-z', revision, '--', path)
+  if (!stdout) return undefined
+  const blob = /^100(?:644|755) blob ([a-f0-9]+)\t/.exec(stdout)?.[1]
+  if (!blob || stdout !== stdout.split('\t')[0] + '\t' + path + '\0' ||
+      Number((await git('cat-file', '-s', blob)).stdout) > 32768) {
+    throw Error('The release configuration must be a small tracked file.')
+  }
+  return (await git('cat-file', 'blob', blob)).stdout
+}
+
 async function reviewContent(evidence, current, { kind, path }, idea) {
   const { commit, baseCommit } = current
   if (kind === 'verification') return { text: current.checks, truncated: current.outputTruncated }
@@ -683,5 +698,13 @@ ${await runtimeHint(projectContextText + evidenceText)}
     }
     return {jobs,continuing}
   }
-  return { enabled, handle, priorRecords, inspectJobs, hasCustomVerifier, planned: planned.configured }
+  function releaseFiles(product, idea) {
+    const directory = workspaceRun(product, idea)
+    let current
+    return async (path, revision) => {
+      current ??= await latest(directory)
+      return releaseFile(attempt(directory, current).evidence, revision, path)
+    }
+  }
+  return { enabled, handle, priorRecords, inspectJobs, hasCustomVerifier, planned: planned.configured, releaseFiles }
 }

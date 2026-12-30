@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { approveBugFix, bugFixToken } from './studio-lifecycle.mjs'
-import { candidateFingerprint, studioCandidates } from './studio-candidate.mjs'
+import { candidateFingerprint, releaseFile, studioCandidates } from './studio-candidate.mjs'
 
 it('passes the ZIP diagnosis to a fresh worker while retaining the first plan', async () => {
   const root = await mkdtemp(join(tmpdir(), 'studio-recovery-'))
@@ -160,6 +160,9 @@ esac
       git('commit', '-qm', 'verified')
       const commit = git('rev-parse', 'HEAD')
       git('clone', '-q', '--bare', '.', 'repo.git')
+      expect(await releaseFile(run, base, 'src/change.txt')).toBeUndefined()
+      await expect(releaseFile(run, commit, 'src/change.txt')).rejects.toThrow('small tracked file')
+      await expect(releaseFile(run, 'HEAD', 'src/change.txt')).rejects.toThrow('Missing release base')
       await writeFile(
         join(run, 'status.json'),
         JSON.stringify({
