@@ -149,6 +149,7 @@ pub(super) fn run(port: u16, workspace: Option<&Path>) -> Result<()> {
     lock.try_lock()
         .context("Could not lock installed Studio. Check for another running instance.")?;
     let mut command = Command::new("node");
+    super::codex_model::configure(&mut command);
     command.env_remove("FORGEGENTIC_SELECTED_REPOSITORY");
     if let Some(path) = repository {
         command.env("FORGEGENTIC_SELECTED_REPOSITORY", path);

@@ -348,7 +348,26 @@ fn worker_receives_model_override_and_keeps_the_sandbox() {
     let mut task = fixture.task("a", "model-override", &[], 1, 5);
     task["model"] = json!("test-model");
     assert_result(
-        fixture.command(&[task], 1).output().unwrap(),
+        fixture
+            .command(&[task], 1)
+            .env("FORGEGENTIC_STUDIO_MODEL", "other-model")
+            .output()
+            .unwrap(),
+        true,
+        "a\tpassed\t1\n",
+    );
+}
+
+#[test]
+fn studio_default_reaches_unpinned_worker() {
+    let fixture = Fixture::new();
+    let task = fixture.task("a", "model-override", &[], 1, 5);
+    assert_result(
+        fixture
+            .command(&[task], 1)
+            .env("FORGEGENTIC_STUDIO_MODEL", "test-model")
+            .output()
+            .unwrap(),
         true,
         "a\tpassed\t1\n",
     );

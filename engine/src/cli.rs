@@ -1,4 +1,5 @@
 mod cloud;
+mod codex_model;
 mod github_workspace;
 pub(crate) mod installed;
 mod local_release;
@@ -398,6 +399,7 @@ impl Checkout {
         let engine = env::current_exe()?;
         let state = self.state.join("studio");
         let mut command = Command::new("node");
+        codex_model::configure(&mut command);
         command
             .current_dir(studio)
             .arg(vite)

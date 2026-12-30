@@ -129,3 +129,9 @@ Studio checks the exact SHA-256 before uploading or restoring HTML. If neither
 the cache nor GitHub contains it, Studio checks matching local candidate attempts
 and the recorded discovery run. Conflicting files are preserved for inspection.
 A successful transfer changes neither the prototype digest nor its approval.
+
+### Codex model recovery (Studio 1.0.20)
+
+Installed Studio and `forgegentic dev` ask the local Codex CLI for its configuration at startup. For a ChatGPT account using the OpenAI provider, Studio checks a pinned model against the account catalog, including hidden entries. If the pin is missing from the catalog, Studio prints the selected default and uses it for workers in that session. Tasks with an explicit model keep their selection.
+
+The check starts no model turn and leaves Codex configuration files unchanged. If Codex is unavailable, the catalog is incomplete or the check times out, Studio keeps the existing settings. Restart Studio after changing accounts or model settings to repeat the check.

@@ -160,7 +160,8 @@ impl Worker for Codex {
         fs::create_dir(&state_dir)?;
         let sqlite_home = format!("sqlite_home={}", serde_json::to_string(&state_dir)?);
         let mut worker = Command::new("codex");
-        if let Some(model) = model {
+        let fallback = std::env::var("FORGEGENTIC_STUDIO_MODEL").ok();
+        if let Some(model) = model.or(fallback.as_deref()) {
             worker.args(["-m", model]);
         }
         worker
