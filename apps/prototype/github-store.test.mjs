@@ -41,9 +41,10 @@ function github(visibility = 'PRIVATE') {
       revision = '3'.repeat(40)
       return json({ data: { createCommitOnBranch: { commit: { oid: revision } } } })
     }
-    if (url.includes('/contents/idea-files/v1/')) {
+    if (url.includes('/contents/idea-files/v1/') || url.includes('/contents/designs/v1/')) {
       const path = new URL(url).pathname
-      expect(path).toMatch(/^\/repos\/example\/history\/contents\/idea-files\/v1\/[0-9a-f]{64}$/)
+      if (path.includes('/designs/')) expect(path).toMatch(/designs\/v1\/[a-f0-9]{64}\.html$/)
+      else expect(path).toMatch(/^\/repos\/example\/history\/contents\/idea-files\/v1\/[0-9a-f]{64}$/)
       if (options.method === 'PUT') {
         const input = JSON.parse(options.body)
         expect(input.branch).toBe('forgegentic-state')
@@ -160,4 +161,32 @@ test.each(['PUBLIC','PRIVATE'])('uploads and restores on the same %s repository 
     await expect(discoveryFiles(other,saved.ideas[0],product)).rejects.toThrow(/digest mismatch/)
     await expect(readFile(file.path)).rejects.toMatchObject({code:'ENOENT'})
   } finally {await rm(base,{recursive:true,force:true})}
+})
+
+test('GitHub design storage restores approved bytes under the local product and idea IDs',async()=>{
+  const {storeDesign,readDesign}=await import('./studio-design.mjs')
+  const {blobs,stored}=github()
+  const root=await mkdtemp(join(tmpdir(),'fg-github-designs-'))
+  try {
+    const open=attachmentRoot=>githubStudioStore({repository,credentials,attachmentRoot})
+    const sender=await open(root)
+    const product={id:'p',repository:'https://github.com/example/history'}
+    const idea={id:'r2',productId:'p'}
+    const html='<html>Approved review</html>'
+    const design=await storeDesign(root,idea,'generated','Generated design',html)
+    idea.prototype={digest:'revision',design,decision:{status:'approved'}}
+    await sender.change(s=>{s.products.push(product);s.ideas.push(idea)})
+    const path='/repos/example/history/contents/designs/v1/'+design.sha256+'.html'
+    expect(blobs.get(path)).toEqual(Buffer.from(html))
+    const before=structuredClone(stored())
+    const other=await mkdtemp(join(root,'ubuntu-'))
+    const receiver=await open(other)
+    const saved=await receiver.read()
+    expect(await readDesign(other,saved.ideas[0],design)).toBe(html)
+    await receiver.settled()
+    expect(stored()).toEqual(before)
+    blobs.set(path,Buffer.from('conflict'))
+    await expect(sender.syncFiles()).rejects.toThrow(/digest mismatch/)
+    expect(blobs.get(path).toString()).toBe('conflict')
+  } finally {await rm(root,{recursive:true,force:true})}
 })

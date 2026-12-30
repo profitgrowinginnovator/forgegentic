@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { privateDirectory, readApproved, restoreSlot } from './studio-files.mjs'
+import { lstat, readdir, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, posix, dirname } from 'node:path'
 
 const hash = data => createHash('sha256').update(data).digest('hex')
@@ -51,8 +52,94 @@ export async function storeDesign(root, idea, kind, name, html) {
   return design
 }
 
+const recoveries = new Map()
+export function registerDesignRecovery(path, recover) {
+  recoveries.set(path, recover)
+}
+
+// Look only in this idea's own recorded run and prototype attempt directories.
+// Never regenerate a design or use a different revision's bytes.
+async function archivedDesign(root,idea,sha256,archive) {
+  if (!archive) return
+  const {repository,digests,runId}=archive
+  const isDir=async path=>(await lstat(path).catch(()=>null))?.isDirectory()
+  async function directory(...parts) {
+    let path=root
+    for (const part of parts) {
+      path=join(path,part)
+      if (!await isDir(path)) return
+    }
+    return path
+  }
+  async function match(path,field) {
+    try {
+      const stat=await lstat(path)
+      if (!stat.isFile() || stat.size > (field ? 8*limit : limit)) return
+      const data=await readFile(path)
+      const bytes=field ? Buffer.from(JSON.parse(data)[field],'utf8') : data
+      if (hash(bytes)===sha256) return bytes
+    } catch { /* A partial attempt is not a usable backup. */ }
+  }
+  async function attempts(parent,pattern) {
+    if (!parent) return []
+    return (await readdir(parent,{withFileTypes:true})).filter(e=>e.isDirectory() && pattern.test(e.name))
+  }
+  for (const digest of digests) {
+    const key=hash(JSON.stringify([repository,idea.id,digest]))
+    const parent=await directory('candidates',key)
+    for (const {name} of await attempts(parent,/^attempt-[0-9]+$/)) {
+      const found=await match(join(parent,name,'approved-design.html')) ??
+        await match(join(parent,name,'ux-plan.json'),'html')
+      if (found) return found
+    }
+  }
+  if (typeof runId!=='string' || !/^[a-f0-9-]{36}$/.test(runId)) return
+  const run=await directory('discovery',runId)
+  if (!run) return
+  const identity=join(run,'workspace.json')
+  const stat=await lstat(identity).catch(()=>null)
+  if (!stat?.isFile() || stat.size>16384) return
+  const recorded=await readFile(identity,'utf8').then(JSON.parse).catch(()=>null)
+  if (recorded?.productId!==idea.productId || recorded?.ideaId!==idea.id) return
+  const parent=await directory('discovery',runId,'state')
+  for (const {name} of await attempts(parent,/^task-0-attempt-[0-9]+$/)) {
+    const tree=join(parent,name,'tree')
+    if (!await isDir(tree)) continue
+    const found=await match(join(tree,'forgegentic-discovery.json'),'designHtml')
+    if (found) return found
+  }
+}
+
+export async function syncDesign(root, idea, design, remote, archive) {
+  const path = designFile(root,idea,design)
+  const folder = dirname(path)
+  for (const dir of [join(root,'designs'),folder]) await privateDirectory(dir)
+  const local = await lstat(path).catch(error => {
+    if (error.code !== 'ENOENT') throw error
+  })
+  if (local && (!local.isFile() || local.size > limit)) throw Error('Unsafe local design')
+  const { sha256 } = design
+  let bytes = local
+    ? await readApproved(path,{size:local.size,sha256})
+    : await remote.getDesign(sha256,limit)
+  const backfill = !bytes
+  if (backfill) bytes = await archivedDesign(root,idea,sha256,archive)
+  if (!bytes) throw Error('Generated design missing. Open the workspace on the original machine or run acceptance sync-files there.')
+  if (bytes.length > limit || hash(bytes) !== sha256 || hash(bytes.toString('utf8')) !== sha256)
+    throw Error('Generated design digest mismatch')
+  checkDocument(bytes.toString('utf8'))
+  if (local || backfill) await remote.putDesign(sha256,bytes)
+  if (!local) await restoreSlot(folder,sha256+'.html',{size:bytes.length,sha256},bytes)
+}
+
 export async function readDesign(root,idea,design) {
-  const html = await readFile(designFile(root,idea,design),'utf8')
+  const path = designFile(root,idea,design)
+  const html = await readFile(path,'utf8').catch(async error => {
+    const recover = recoveries.get(path)
+    if (error.code !== 'ENOENT' || !recover) throw error
+    await recover()
+    return readFile(path,'utf8')
+  })
   if (hash(html) !== design.sha256) throw Error('The local design changed. Repeat discovery before review.')
   return html
 }

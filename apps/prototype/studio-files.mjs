@@ -121,7 +121,7 @@ export async function validateSubmission(root, idea, product) {
   await manifestFor(directory(root, idea, product), idea, true)
 }
 
-async function readApproved(path, item) {
+export async function readApproved(path, item) {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const stat = await file.stat()
@@ -144,13 +144,13 @@ export function registerRecovery(dir, recover) {
   recoveries.set(dir,recover)
 }
 
-async function privateDirectory(path) {
+export async function privateDirectory(path) {
   try { await mkdir(path,{mode:0o700}) }
   catch(error) { if(error.code!=='EEXIST') throw error }
   if(!(await lstat(path)).isDirectory()) throw Error('Unsafe attachment directory')
 }
 
-async function restoreSlot(folder,slot,item,bytes) {
+export async function restoreSlot(folder,slot,item,bytes) {
   const path=join(folder,String(slot))
   const temp=join(folder,'.restore-'+randomUUID())
   await writeFile(temp,bytes,{flag:'wx',mode:0o600})

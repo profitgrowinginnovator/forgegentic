@@ -233,12 +233,13 @@ export async function githubStudioStore({ repository, branch = 'forgegentic-stat
   async function connect() {
     const auth = await token()
     let { revision } = await head()
-    const path = digest => {
+    const path = (digest,design) => {
       if (!/^[a-f0-9]{64}$/.test(digest)) throw Error('Invalid attachment digest.')
-      return '/repos/' + owner + '/' + name + '/contents/idea-files/v1/' + digest
+      return '/repos/' + owner + '/' + name + '/contents/' +
+        (design ? 'designs/v1/' + digest + '.html' : 'idea-files/v1/' + digest)
     }
-    async function get(digest, size) {
-      const response = await request(path(digest) + '?ref=' + revision, auth, {
+    async function get(digest, size, design) {
+      const response = await request(path(digest,design) + '?ref=' + revision, auth, {
         accept:'application/vnd.github.raw+json', timeout:120000,
       })
       if (response.status === 404) return
@@ -252,25 +253,30 @@ export async function githubStudioStore({ repository, branch = 'forgegentic-stat
       }
       return Buffer.concat(chunks)
     }
-    async function create(digest, bytes) {
-      const existing = await get(digest, bytes.length)
+    async function create(digest, bytes, design) {
+      const existing = await get(digest, bytes.length, design)
       if (existing?.equals(bytes)) return
       if (existing) throw Error('Existing GitHub attachment digest mismatch.')
       // No sha means create only. A concurrent writer may have won the race.
-      const response = await request(path(digest), auth, { method:'PUT', timeout:120000,
-        body:{ branch, message:'Store Forgegentic idea attachment', content:bytes.toString('base64') },
+      const response = await request(path(digest,design), auth, { method:'PUT', timeout:120000,
+        body:{ branch, message:design ? 'Store Forgegentic generated design' : 'Store Forgegentic idea attachment', content:bytes.toString('base64') },
       })
       if (!response.ok && ![409,422].includes(response.status))
         throw Error('Cannot save GitHub attachment (HTTP ' + response.status + ').')
       attachmentWrites++
       revision = (await head()).revision
-      if (!(await get(digest,bytes.length))?.equals(bytes)) throw Error('Uploaded attachment could not be verified.')
+      if (!(await get(digest,bytes.length,design))?.equals(bytes)) throw Error('Uploaded attachment could not be verified.')
     }
-    return { get, put(digest,bytes) {
-      const result = writes.then(() => create(digest,bytes))
+    function put(digest,bytes,design) {
+      const result = writes.then(() => create(digest,bytes,design))
       writes = result.catch(() => {})
       return result
-    } }
+    }
+    return {
+      get, put,
+      getDesign:(digest,size)=>get(digest,size,true),
+      putDesign:(digest,bytes)=>put(digest,bytes,true),
+    }
   }
   return attachmentStore(store, attachmentRoot, githubWorkspaceIdentity(repository), connect)
 }

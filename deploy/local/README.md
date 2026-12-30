@@ -112,3 +112,20 @@ forgegentic acceptance sync-files OWNER/REPO
 The command reports how many attachment records were verified. Identical uploads share one stored object. Studio checks SHA-256 and byte counts, expands ZIPs under the original validation limits and builds new manifests with local paths. It refuses conflicting file contents. Each original upload can be up to 50,000,000 bytes. Files that are absent from every device and GitHub require the original bytes. Legacy files with names only must be resubmitted with checksums.
 
 Sync covers GitHub-backed desktop Studio workspaces. It does not transfer credentials, checkouts, running processes or the local acceptance receipt store.
+
+### Generated design recovery (Studio 1.0.19)
+
+GitHub-backed Studio stores generated HTML under `designs/v1/<sha256>.html`
+on the same workspace history branch. **Public workspaces publish the HTML
+publicly**, including generated discovery drafts and previous prototype revisions.
+Use local storage for designs that must remain on one device.
+
+Upgrade both machines. Open the workspace on the machine with the original
+design first, then on the new machine. To reconcile immediately, run
+`forgegentic acceptance sync-files OWNER/REPO` with the same account and
+workspace settings. This checks both source attachments and generated designs.
+
+Studio checks the exact SHA-256 before uploading or restoring HTML. If neither
+the cache nor GitHub contains it, Studio checks matching local candidate attempts
+and the recorded discovery run. Conflicting files are preserved for inspection.
+A successful transfer changes neither the prototype digest nor its approval.

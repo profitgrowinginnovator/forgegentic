@@ -1,3 +1,4 @@
+import { designFile, readDesign, storeDesign } from './studio-design.mjs'
 import { afterEach, expect, test, vi } from 'vitest'
 import { mkdtemp, readFile, rm, writeFile, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -70,4 +71,101 @@ test('a failed upload cannot publish new attachment metadata',async()=>{
   await saveFiles(root,draft,product,[{name:'new.md',data:'YQ=='}])
   await expect(wrapped.change(next=>next.ideas.push(draft))).rejects.toThrow('attachment storage unavailable')
   expect(commit).not.toHaveBeenCalled()
+})
+
+test('two machines backfill generated revisions and recover approved HTML without changing history',async()=>{
+  const first=await temp(),second=await temp()
+  const idea={id:'r2',productId:product.id}
+  const html='<html>Source review · Regentic</html>\n'
+  const design=await storeDesign(first,idea,'generated','Generated design',html)
+  const prior=await storeDesign(first,idea,'generated','Older','<html>Older</html>')
+  idea.prototype={design,digest:'approved-pin',decision:{status:'approved'}}
+  idea.discovery={result:{design}}
+  idea.prototypeHistory=[{design:prior}]
+  const state={products:[product],ideas:[idea]}
+  const original=structuredClone(state)
+  const files=new Map()
+  const remote={putDesign:vi.fn(async(k,b)=>files.set(k,b)),getDesign:async k=>files.get(k)}
+  const workspace=root=>attachmentStore({read:async()=>state},root,product.repository,async()=>remote)
+  const sender=workspace(first)
+  await sender.read()
+  await sender.settled()
+  expect(remote.putDesign).toHaveBeenCalledTimes(2)
+  expect(files.get(design.sha256)).toEqual(Buffer.from(html))
+  const receiver=workspace(second)
+  await receiver.read()
+  expect(await readDesign(second,idea,design)).toBe(html)
+  await receiver.settled()
+  expect(await readDesign(second,idea,prior)).toBe('<html>Older</html>')
+  const path=designFile(second,idea,design)
+  await rm(path)
+  expect(await readDesign(second,idea,design)).toBe(html)
+  await writeFile(path,'corrupt')
+  await expect(receiver.syncFiles()).rejects.toThrow(/digest/)
+  expect(await readFile(path,'utf8')).toBe('corrupt')
+  await rm(path)
+  files.set(design.sha256,Buffer.from('<html>other</html>'))
+  await expect(readDesign(second,idea,design)).rejects.toThrow(/digest/)
+  await expect(readFile(path)).rejects.toMatchObject({code:'ENOENT'})
+  expect(state).toEqual(original)
+})
+
+test('a generated discovery is uploaded before history, with failures blocking the write',async()=>{
+  const root=await temp(),idea={id:'one',productId:product.id}
+  const design=await storeDesign(root,idea,'generated','Generated design','<main>New</main>')
+  const state={products:[product],ideas:[idea]}
+  const events=[]
+  const store={change:async fn=>{await fn(structuredClone(state));events.push('history')}}
+  const putDesign=vi.fn(async()=>events.push('upload')).mockRejectedValueOnce(Error('offline'))
+  const wrapped=attachmentStore(store,root,product.repository,async()=>({putDesign}))
+  const update=s=>{s.ideas[0].discovery={result:{design}}}
+  await expect(wrapped.change(update)).rejects.toThrow(/offline/)
+  expect(events).toEqual([])
+  await wrapped.change(update)
+  expect(events).toEqual(['upload','history'])
+})
+
+test('design recovery refuses linked folders and ignores other repositories',async()=>{
+  const root=await temp(),other=await temp()
+  const idea={id:'one',productId:product.id,prototype:{design:{kind:'generated',sha256:'a'.repeat(64)}}}
+  const state={products:[product],ideas:[idea]}
+  const connect=vi.fn(async()=>({}))
+  await symlink(other,join(root,'designs'),'dir')
+  const store={read:async()=>state}
+  const foreign=attachmentStore(store,root,'https://github.com/example/other',connect)
+  await foreign.read()
+  await foreign.settled()
+  expect(connect).not.toHaveBeenCalled()
+  const own=attachmentStore(store,root,product.repository,connect)
+  await expect(own.syncFiles()).rejects.toThrow(/Unsafe/)
+})
+
+test('backfill can recover the exact discovery bytes after local cache loss',async()=>{
+  const {mkdir}=await import('node:fs/promises')
+  const root=await temp(),idea={id:'one',productId:product.id}
+  const html='<main>Original</main>'
+  const design=await storeDesign(root,idea,'generated','Generated design',html)
+  const path=designFile(root,idea,design)
+  await rm(path)
+  const runId='12345678-1234-1234-1234-123456789012'
+  idea.discovery={runId,result:{design}}
+  const dir=join(root,'discovery',runId,'state','task-0-attempt-1','tree')
+  await mkdir(dir,{recursive:true})
+  const identity=join(root,'discovery',runId,'workspace.json')
+  await writeFile(identity,JSON.stringify({ideaId:idea.id,productId:idea.productId}))
+  const draft=join(dir,'forgegentic-discovery.json')
+  const remote={getDesign:async()=>undefined,putDesign:vi.fn()}
+  const store={read:async()=>({products:[product],ideas:[idea]})}
+  const workspace=attachmentStore(store,root,product.repository,async()=>remote)
+  await writeFile(draft,JSON.stringify({designHtml:'<main>unapproved</main>'}))
+  await expect(workspace.syncFiles()).rejects.toThrow(/missing/)
+  expect(remote.putDesign).not.toHaveBeenCalled()
+  await writeFile(draft,JSON.stringify({designHtml:html}))
+  await writeFile(identity,JSON.stringify({ideaId:'other',productId:idea.productId}))
+  await expect(workspace.syncFiles()).rejects.toThrow(/missing/)
+  expect(remote.putDesign).not.toHaveBeenCalled()
+  await writeFile(identity,JSON.stringify({ideaId:idea.id,productId:idea.productId}))
+  await workspace.syncFiles()
+  expect(remote.putDesign).toHaveBeenCalledWith(design.sha256,Buffer.from(html))
+  expect(await readFile(path,'utf8')).toBe(html)
 })
