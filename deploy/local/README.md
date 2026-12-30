@@ -135,3 +135,9 @@ A successful transfer changes neither the prototype digest nor its approval.
 Installed Studio and `forgegentic dev` ask the local Codex CLI for its configuration at startup. For a ChatGPT account using the OpenAI provider, Studio checks a pinned model against the account catalog, including hidden entries. If the pin is missing from the catalog, Studio prints the selected default and uses it for workers in that session. Tasks with an explicit model keep their selection.
 
 The check starts no model turn and leaves Codex configuration files unchanged. If Codex is unavailable, the catalog is incomplete or the check times out, Studio keeps the existing settings. Restart Studio after changing accounts or model settings to repeat the check.
+
+### Reviewing a candidate during GitHub rate limits (Studio 1.0.21)
+
+If GitHub cannot confirm the release plan, Studio keeps the verified changes, project documents and verification results available for review. Deployment stays disabled. Refresh the review when GitHub access recovers to fetch the plan for the same candidate. A release lookup failure alone does not require a rebuild.
+
+Studio still checks repository access and the workspace history branch on each read. It reuses the in-memory history document only when GitHub confirms the same branch ID and commit. If the workspace itself is unavailable, retry after access returns. Writes always fetch the remote document and check the expected branch head.

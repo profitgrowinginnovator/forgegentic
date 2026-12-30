@@ -28,6 +28,9 @@ async function github(path, fields) {
     return stdout.trim() ? JSON.parse(stdout) : undefined
   } catch (error) {
     const status = Number((error.stderr ?? '').match(/\(HTTP (4\d\d)\)/)?.[1])
+    if (status === 429 || (status === 403 && /rate limit/i.test(error.stderr ?? ''))) {
+      throw Object.assign(new Error('GitHub has rate-limited release requests.'), { status, rateLimited: true })
+    }
     throw Object.assign(new Error(status === 404 ? 'GitHub resource unavailable.' :
       'GitHub could not complete the release request. Check account permissions and refresh the release status.'), { status })
   }
@@ -162,6 +165,21 @@ async function nextReleaseVersion(request, registryExists, profile, baseVersion)
   for (let offset = 1n; offset <= 8n; offset++) {
     const version = current[1] + '.' + current[2] + '.' + (BigInt(current[3]) + offset)
     if (!await versionUsed(request, registryExists, profile, version)) return version
+  }
+}
+
+// Review is read-only. A failed lookup must never yield a deployable proposal.
+export async function reviewReleasePlan(repository, candidate, api) {
+  try {
+    return { ...candidate, releasePlan: await releaseIntent(repository, candidate, api) }
+  } catch (error) {
+    const review = { ...candidate }
+    delete review.approvalKey
+    delete review.releasePlan
+    review.publicationError = error?.rateLimited
+      ? 'GitHub is rate-limiting release checks. Refresh the review after the limit resets to enable deployment.'
+      : 'Studio could not verify the release plan. Check the release settings and GitHub access, then refresh the review.'
+    return review
   }
 }
 

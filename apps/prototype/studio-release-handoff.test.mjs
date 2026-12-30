@@ -3,13 +3,37 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { onTestFinished, test } from 'vitest'
-import { bugOutcome, releaseIntent, parseReleaseProfile, studioReleaseHandoff } from './studio-release-handoff.mjs'
+import { bugOutcome, releaseIntent, reviewReleasePlan, parseReleaseProfile, studioReleaseHandoff } from './studio-release-handoff.mjs'
 
 const repository = 'https://github.com/example/project'
 const prUrl = repository + '/pull/9'
 const revision = 'a'.repeat(64)
 const policyRevision = 'b'.repeat(64)
 const status = { action: 'release-handoff-status' }
+
+test('a failed release lookup preserves verified changes and withholds deploy approval until refresh', async () => {
+  const candidate = { commit: policyRevision, baseCommit: revision, approvalKey: 'approved',
+    changedPaths: ['src/main.rs'], documents: ['README.md'], browserReview: { passed: true } }
+  const api = async path => {
+    if (path.includes('release.json')) {
+      const raw = JSON.stringify({trigger:'github_workflow', workflow:'release.yml', dispatchDefault:true, outcomeJobs:['Install']})
+      return {type:'file', encoding:'base64', size:raw.length, content:Buffer.from(raw).toString('base64')}
+    }
+    assert.match(path, /Cargo\.toml/)
+    throw Object.assign(Error('rate limit'), {rateLimited:true, status:403})
+  }
+  const review = await reviewReleasePlan(repository, candidate, api)
+  assert.match(review.publicationError, /rate-limiting/)
+  assert.equal(review.approvalKey, undefined)
+  assert.equal(review.releasePlan, undefined)
+  assert.deepEqual(review.changedPaths, candidate.changedPaths)
+  assert.deepEqual(review.documents, candidate.documents)
+  assert.deepEqual(review.browserReview, candidate.browserReview)
+  await assert.rejects(releaseIntent(repository, candidate, api), /rate limit/)
+  const refreshed = await reviewReleasePlan(repository, candidate, async () => undefined)
+  assert.equal(refreshed.approvalKey, candidate.approvalKey)
+  assert.ok(refreshed.releasePlan.token)
+})
 
 async function fixture(profile) {
   const root = await mkdtemp(join(tmpdir(), 'forgegentic-release-test-'))

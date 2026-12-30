@@ -65,6 +65,25 @@ function github(visibility = 'PRIVATE') {
 
 afterEach(() => vi.unstubAllGlobals())
 
+test('review reads reuse only the current history revision and isolate local changes', async () => {
+  github()
+  const fetch = globalThis.fetch
+  let reads = 0
+  vi.stubGlobal('fetch', async (url, options) => {
+    if (url.includes('/contents/studio.json')) reads++
+    return fetch(url, options)
+  })
+  const store = await githubStudioStore({ repository, credentials })
+  await store.import({products:[], ideas:[{title:'Saved'}]})
+  const first = await store.read()
+  first.ideas[0].title = 'Decorated'
+  const count = reads
+  expect((await store.read()).ideas[0].title).toBe('Saved')
+  expect(reads).toBe(count)
+  vi.stubGlobal('fetch', async () => new Response(null, {status:403}))
+  await expect(store.read()).rejects.toThrow(/403/)
+})
+
 test('changes retry at the new head and preserve the concurrent commit', async () => {
   const remote = github()
   const store = await githubStudioStore({ repository, credentials })

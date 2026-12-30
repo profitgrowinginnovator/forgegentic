@@ -172,14 +172,22 @@ export async function githubStudioStore({ repository, branch = 'forgegentic-stat
     }
     return { revision, branchId }
   }
-  async function snapshot() {
+  // Recheck access and the branch head every time. Only the document at an
+  // immutable revision can be reused, and callers decorate their own copy.
+  let history
+  async function snapshot(readOnly = false) {
     const { revision, branchId } = await head()
+    if (readOnly && history?.revision === revision && history.branchId === branchId) {
+      return { revision, branchId, exists: true, state: structuredClone(history.state) }
+    }
     const response = await request(`/repos/${owner}/${name}/contents/studio.json?ref=${revision}`, await token(), {
       accept: 'application/vnd.github.raw+json',
     })
     if (response.status === 404) return { revision, branchId, exists: false, state: { products: [], ideas: [] } }
     if (!response.ok) throw new Error(`GitHub Studio could not read history (HTTP ${response.status}).`)
-    return { revision, branchId, exists: true, state: await decodeHistory(response) }
+    const state = await decodeHistory(response)
+    if (readOnly) history = { revision, branchId, state: structuredClone(state) }
+    return { revision, branchId, exists: true, state }
   }
   async function save({ revision, branchId }, state) {
     const encoded = await encodeHistory(state)
@@ -198,7 +206,7 @@ export async function githubStudioStore({ repository, branch = 'forgegentic-stat
   }
   await head()
   const store = {
-    async read() { return (await snapshot()).state },
+    async read() { return (await snapshot(true)).state },
     async change(mutation) {
       for (let attempt = 0; attempt < 5; attempt++) {
         if (Date.now() < retryGraphAt) throw Error("GitHub is rate limiting history updates. Retry after " + new Date(retryGraphAt).toISOString() + ".")

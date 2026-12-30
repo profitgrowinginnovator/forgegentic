@@ -20,7 +20,7 @@ import { approveBugFix, bugFixToken, workflowChoices, checkBugRepository, genera
 import { studioApprovedReleases } from './studio-approved-release.mjs'
 import { studioVersionReleases } from './studio-version-release.mjs'
 import { studioDeployApprovals } from './studio-deploy-approval.mjs'
-import { bugOutcome, releaseHandoffActions, releaseIntent, studioReleaseHandoff } from './studio-release-handoff.mjs'
+import { bugOutcome, releaseHandoffActions, releaseIntent, reviewReleasePlan, studioReleaseHandoff } from './studio-release-handoff.mjs'
 import { releaseActions, runReleaseAction } from './studio-releases.mjs'
 import { discoveryStatus, startDiscovery, stopDiscovery, discoveryTimeout, discoveryFailure } from './studio-discovery.mjs'
 
@@ -471,7 +471,8 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
             bindings.find(item => item.repository === product.repository)?.checkout, snapshot.ideas)
           if (data.action === 'candidate-content') return send(200, candidate)
           if (data.action === 'candidate-review' && candidate.approvalKey && candidate.baseCommit && candidate.commit) {
-            candidate.releasePlan = await releaseIntent(product.repository, candidate)
+            const review = await reviewReleasePlan(product.repository, candidate)
+            return send(200, { ...await load(), candidate: review })
           }
           return send(200, { ...await load(), candidate })
         }
