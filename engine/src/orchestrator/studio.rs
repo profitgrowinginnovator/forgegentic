@@ -13,6 +13,8 @@ pub(super) struct Idea {
     title: String,
     description: String,
     attachments: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    repair: Option<Repair>,
 }
 
 fn hash(value: &Value) -> Result<String> {
@@ -47,6 +49,100 @@ fn file(base: &Path, path: &Path, item: &Value) -> Result<()> {
     }
     Ok(())
 }
+// Admission creates a planning record, never permission to run the worker.
+// Recheck the operator's enrollment at every existing Studio authority check.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+struct Repair {
+    mission: String,
+    baseline: String,
+    path: String,
+}
+
+// The intake operator's key is independent of the Regentic issuer and reviewer.
+// Verify the original receipt again before binding the mission to a real plan.
+fn verify_receipt(receipt: &Value, policy: &Path) -> Result<()> {
+    let trust: Value = serde_json::from_slice(&solution::read(policy)?)?;
+    let key = text(&trust, "receiptKey", 64)?;
+    let script = r#"
+const {createPublicKey,verify}=require('node:crypto')
+const {payload,publicKey,signature}=JSON.parse(require('node:fs').readFileSync(0))
+const raw=Buffer.from(publicKey)
+if (raw.length!==32 || raw.toString('hex')!==process.argv[1]) process.exit(1)
+const key=createPublicKey({format:'jwk',key:{kty:'OKP',crv:'Ed25519',x:raw.toString('base64url')}})
+if (!verify(null,Buffer.from(payload),key,Buffer.from(signature))) process.exit(1)
+"#;
+    let mut child = Command::new("node")
+        .env_remove("NODE_OPTIONS")
+        .env_remove("NODE_PATH")
+        .args(["-e", script, "--", key])
+        .stdin(Stdio::piped())
+        .spawn()?;
+    let result = serde_json::to_writer(child.stdin.take().ok_or("missing receipt input")?, receipt);
+    let status = child.wait()?;
+    result?;
+    if !status.success() {
+        return Err("invalid repair receipt signature".into());
+    }
+    Ok(())
+}
+
+impl Repair {
+    fn load(base: &Path, repo: &Path, state: &Value, idea: &Value) -> Result<Option<Self>> {
+        use std::os::unix::fs::MetadataExt;
+        let link = &idea["repair"];
+        if link.is_null() {
+            return Ok(None);
+        }
+        let mission = text(link, "mission", 64)?;
+        let policy = base.join("repair-trust.json");
+        let meta = policy.symlink_metadata()?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_secs();
+        let receipt = &state["repairMissions"][mission]["receipt"];
+        let payload = text(receipt, "payload", 16384)?;
+        let mut expected = link.clone();
+        expected["schema"] = json!("forgegentic.repair.receipt.v1");
+        expected["phase"] = json!("planning");
+        if !meta.is_file()
+            || meta.nlink() != 1
+            || meta.uid() != base.metadata()?.uid()
+            || meta.mode() & 0o077 != 0
+            || link["trust"] != repair::digest(&policy)?
+            || now >= link["expires"].as_u64().ok_or("missing repair expiry")?
+            || mission.len() != 64
+            || !mission.bytes().all(|c| c.is_ascii_hexdigit())
+            || idea["id"] != format!("repair-{mission}")
+            || idea["id"] != link["idea"]
+            || idea["productId"] != link["productId"]
+            || link["repository"] != json!(repo)
+            || serde_json::from_str::<Value>(payload)? != expected
+            || receipt["sha256"] != format!("{:x}", Sha256::digest(payload.as_bytes()))
+            || link["baseline"]
+                != git(integration::git_at(repo).args([
+                    "--no-replace-objects",
+                    "rev-parse",
+                    "HEAD",
+                ]))?
+        {
+            return Err("expired, changed or revoked repair mission".into());
+        }
+        verify_receipt(receipt, &policy)?;
+        Ok(Some(Self {
+            mission: mission.to_owned(),
+            baseline: text(link, "baseline", 64)?.into(),
+            path: text(link, "path", 256)?.into(),
+        }))
+    }
+
+    fn check_scope(&self, task: &Task) -> Result<()> {
+        if task.scope.as_slice() != std::slice::from_ref(&self.path) {
+            return Err("repair requires the exact approved workflow path".into());
+        }
+        Ok(())
+    }
+}
+
 impl Idea {
     fn load(repo: &Path, root: &Path, id: &str) -> Result<Self> {
         let base = crate::cli::installed::studio_root(repo)?.canonicalize()?;
@@ -111,11 +207,25 @@ impl Idea {
             title: text(idea, "title", 640)?.into(),
             description: text(idea, "description", 16000)?.into(),
             attachments,
+            repair: Repair::load(&base, repo, &state, idea)?,
         })
     }
     pub(super) fn check(&self, repo: &Path, root: &Path) -> Result<()> {
         if Self::load(repo, root, &self.id)? != *self {
             return Err("Studio idea changed, review a new plan".into());
+        }
+        Ok(())
+    }
+    pub(super) fn check_run(&self, run: &Run, root: &Path) -> Result<()> {
+        self.check(&run.repo, root)?;
+        if let Some(repair) = &self.repair {
+            repair.check_scope(&run.plan.tasks[0])?;
+            let runs = crate::cli::installed::studio_root(&run.repo)?
+                .canonicalize()?
+                .join("repair-runs");
+            if run.baseline != repair.baseline || root != runs.join(&repair.mission) {
+                return Err("use the original repair revision and mission run directory".into());
+            }
         }
         Ok(())
     }
@@ -131,6 +241,10 @@ pub(super) fn prepare(repo: &Path, id: &str, template: &Path) -> Result<bool> {
     let repo = repo.canonicalize()?;
     let mut plan: Plan = serde_json::from_slice(&solution::read(template)?)?;
     validate(&plan)?;
+    let idea = Idea::load(&repo, &repo, id)?;
+    if let Some(repair) = &idea.repair {
+        repair.check_scope(plan.tasks.first().ok_or("missing repair task")?)?;
+    }
     let gate = plan
         .tasks
         .first_mut()
@@ -143,7 +257,7 @@ pub(super) fn prepare(repo: &Path, id: &str, template: &Path) -> Result<bool> {
         .as_mut()
         .ok_or("missing reviewer")?
         .bind_profile(&repo)?;
-    gate.studio = Some(Idea::load(&repo, &repo, id)?);
+    gate.studio = Some(idea);
     println!("{}", serde_json::to_string_pretty(&plan)?);
     Ok(true)
 }
@@ -171,7 +285,7 @@ pub(super) fn track(run: &Run, root: &Path) -> Result<()> {
         .and_then(|task| task.solution.as_ref())
         .and_then(|solution| solution.studio.as_ref())
         .ok_or("expected a Studio mission")?;
-    idea.check(&run.repo, root)?;
+    idea.check_run(run, root)?;
     let file = link_file(&run.repo, &idea.product_id, &idea.id)?;
     let parent = file.parent().ok_or("missing Studio state")?;
     fs::create_dir_all(parent)?;
@@ -329,12 +443,22 @@ pub(super) fn missions(repo: &Path, product: &str) -> Result<bool> {
         let id = text(idea, "id", 128)?;
         let path = link_file(&repo, product, id)?;
         if matches!(path.symlink_metadata(),Err(e) if e.kind()==io::ErrorKind::NotFound) {
+            if !idea["repair"].is_null() {
+                let valid = Idea::load(&repo, &repo, id).is_ok();
+                rows.push(
+                    json!({"idea":id,"phase":if valid {"planning"} else {"blocked"},
+                    "mission":idea["repair"]["mission"],"proposal":idea["repair"]["proposal"]}),
+                );
+            }
             continue;
         }
-        rows.push(
-            observe(&repo, product, id, &path)
-                .unwrap_or_else(|_| json!({"idea":id,"phase":"blocked"})),
-        );
+        let mut row = observe(&repo, product, id, &path)
+            .unwrap_or_else(|_| json!({"idea":id,"phase":"blocked"}));
+        if !idea["repair"].is_null() {
+            row["mission"] = idea["repair"]["mission"].clone();
+            row["proposal"] = idea["repair"]["proposal"].clone();
+        }
+        rows.push(row);
     }
     println!("{}", serde_json::to_string(&rows)?);
     Ok(true)

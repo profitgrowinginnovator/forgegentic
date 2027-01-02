@@ -7,6 +7,11 @@ import { createInterface } from 'node:readline/promises'
 import { bindContract, freeze, importFG, inventory, subject, recordDecision, qualify, runtimeLock, packageSDK, acceptanceStatus } from './studio-acceptance.mjs'
 
 async function main([root,version,action,arg,pin,extra]) {
+  if (action === 'repair-intake') {
+    if (!arg || pin !== undefined) throw Error('Supply one Regentic repository report.')
+    const {repairIntake} = await import('./studio-repair-intake.mjs')
+    return repairIntake(root,process.env.FORGEGENTIC_REPAIR_CHECKOUT,arg)
+  }
   if (action === 'sync-files') {
     if(!arg || pin) throw Error('Supply one workspace as OWNER/REPO')
     const {syncWorkspace} = await import('./studio-attachment-sync.mjs')

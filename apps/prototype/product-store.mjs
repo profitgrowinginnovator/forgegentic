@@ -43,15 +43,27 @@ async function saveStudio(root, state) {
   }
 }
 
-export async function changeStudio(root, mutation) {
+export async function changeStudio(root, mutation, shared = false) {
   await mkdir(root, { recursive: true, mode: 0o700 });
   const directory = await realpath(root);
   const previous = pendingMutations.get(directory) ?? Promise.resolve();
   const change = previous.then(async () => {
-    const state = await readStudio(directory);
-    const result = await mutation(state);
-    await saveStudio(directory, state);
-    return result;
+    // Installed checkout Studio and the repair CLI can mutate the same JSON.
+    // A process exit frees the SQLite reservation without a stale lock file.
+    let lock;
+    try {
+      if (shared) {
+        const { DatabaseSync } = await import('node:sqlite');
+        lock = new DatabaseSync(join(directory, 'mutation.sqlite'));
+        lock.exec('PRAGMA busy_timeout=15000; BEGIN IMMEDIATE');
+      }
+      const state = await readStudio(directory);
+      const result = await mutation(state);
+      await saveStudio(directory, state);
+      return result;
+    } finally {
+      lock?.close();
+    }
   });
   const settled = change.catch(() => {});
   pendingMutations.set(directory, settled);
@@ -65,9 +77,9 @@ export async function changeStudio(root, mutation) {
   }
 }
 
-export function fileStudioStore(root) {
+export function fileStudioStore(root, shared = false) {
   return {
     read: () => readStudio(root),
-    change: mutation => changeStudio(root, mutation),
+    change: mutation => changeStudio(root, mutation, shared),
   };
 }

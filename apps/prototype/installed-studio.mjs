@@ -43,7 +43,7 @@ const selected = process.env.FORGEGENTIC_SELECTED_REPOSITORY
 await restoreRegentic(stateRoot,selected).catch(error=>console.warn("Regentic recovery failed",error.message))
 const readMissions = missionReader(engine, selected)
 delete process.env.FORGEGENTIC_SELECTED_REPOSITORY
-const bridge = studioBridge({ updates, repositories: selected ? [selected] : [], stateRoot, engine, localUpgrade: selected ? undefined : localUpgrade, docker: process.env.FORGEGENTIC_STUDIO_DOCKER === '1', store: fileStudioStore(stateRoot), enableGitHubSetup: !selected })
+const bridge = studioBridge({ updates, repositories: selected ? [selected] : [], stateRoot, engine, localUpgrade: selected ? undefined : localUpgrade, docker: process.env.FORGEGENTIC_STUDIO_DOCKER === '1', store: fileStudioStore(stateRoot, Boolean(selected)), enableGitHubSetup: !selected })
 bridge.configureServer({ middlewares: { use: (_, handler) => { studio = handler } } })
 
 const server = createServer((request, response) => {

@@ -74,3 +74,47 @@ The command derives the control addition from the retained recommendation and re
 ### Protected solution inputs
 
 The development build after alpha.6 requires a separate regular file with one hard link for each of the owner decision, contract, acceptance criteria and verifier executable. Provision independent copies outside the checkout and run directory. A shared inode blocks dispatch and resume with the audit code `shared_solution_input`. The operator still controls write access and verifier isolation.
+
+## Admit a signed Regentic workflow repair
+
+This Unix integration needs Node 24 and a local Git checkout registered in installed Studio with `forgegentic dev --workspace "$REPO"`. Select the target product there. Use the same Forgegentic home for every command. The Regentic workspace is the source of the request. The Studio product is the destination.
+
+The operator provisions two private regular files, mode 0600, in the checkout's installed Studio state directory. Set `STATE` to `$FORGEGENTIC_HOME/installed/local-studio/<sha256>`, where the hash covers the canonical checkout path bytes without a newline. The default Forgegentic home is `$XDG_STATE_HOME/forgegentic` or `~/.local/state/forgegentic`. Keep the state outside the checkout.
+
+* `repair-receipt.pem` holds a dedicated Ed25519 private key in PEM format. Only the operator controls this key. Distribute its public key separately to receipt consumers.
+* `repair-trust.json` pins one active enrollment. Independently verify all pins against operator records, the reviewed Regentic release, checkout and approved workflow scope. Never automatically enroll keys from an incoming report. The issuer, independent reviewer and receipt signer must be distinct. Encode public keys as 64 lowercase hexadecimal characters from the raw 32 bytes. Use Unix seconds for the validity limit.
+
+```json
+{
+  "schema": "forgegentic.repair.trust.v1",
+  "repository": "<canonical local checkout path>",
+  "productId": "<Studio product ID>",
+  "workspace": "<Regentic workspace ID>",
+  "workflow": ".github/workflows/test.yml",
+  "owner": "<approved Regentic owner digest>",
+  "issuer": "<Regentic workspace public key>",
+  "reviewer": "<reviewer public key>",
+  "receiptKey": "<Forgegentic receipt public key>",
+  "scope": "<approved Regentic scope digest>",
+  "checker": "<approved Regentic checker digest>",
+  "validUntil": 1800000000
+}
+```
+
+Submit the complete approved report from Regentic's `repository-report` command. Keep a copy of the signed input for audit. The v1 contract covers the zero-budget default workflow permissions correction only. It validates the original finding, proposal, independent recommendation and owner-approved request against the trust file, Git HEAD, tree and workflow bytes. Expiry is the earlier of the operator deadline and 24 hours after collection. Removal or replacement of the enrollment blocks pending work. Reassess after a revision change.
+
+```sh
+forgegentic acceptance --workspace "$REPO" repair-intake "$REPORT" > receipt.json
+forgegentic studio-missions "$REPO" "$PRODUCT_ID"
+```
+
+Verify the returned Ed25519 signature on the exact UTF-8 payload using the independently pinned receipt key. Check the SHA-256 digest, schema `forgegentic.repair.receipt.v1`, request and proposal hashes, workspace, product, repository, baseline, tree, path, evidence and expiry. Persist the idea and mission IDs. Replaying the same valid submission returns the same receipt. Conflicting requests for that proposal fail. A receipt proves admission to planning only. Query live status separately.
+
+Use the approved solution template with the single exact workflow path in the task scope. Follow the normal independent review procedure above. The run directory is fixed per mission to prevent duplicate execution journals.
+
+```sh
+forgegentic studio-plan "$REPO" "$IDEA_ID" "$TEMPLATE" > "$NEW_PLAN"
+forgegentic run "$REPO" "$NEW_PLAN" "$STATE/repair-runs/$MISSION_ID"
+```
+
+No build, review decision, source change or publication is authorized by intake. Operators must separately qualify the Fastgentic deployment, solution contract, criteria, reviewers and verification tools before execution.

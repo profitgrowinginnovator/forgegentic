@@ -20,7 +20,7 @@ export function missionReader(engine, selected) {
         pending.set(product, status.finally(() => pending.delete(product)))
       }
       const {stdout} = await pending.get(product)
-      const rows = JSON.parse(stdout).map(({idea,phase,attempt,subject,commit}) => ({idea,phase,attempt,subject,commit}))
+      const rows = JSON.parse(stdout).map(({idea,phase,attempt,subject,commit,mission,proposal}) => ({idea,phase,attempt,subject,commit,mission,proposal}))
       response.end(JSON.stringify(rows))
     } catch { response.writeHead(409).end() }
   }

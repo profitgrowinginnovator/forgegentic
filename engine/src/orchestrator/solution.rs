@@ -135,7 +135,7 @@ impl Solution {
             if self.mission.is_none() {
                 return Err("Studio requires the mission approval gate".into());
             }
-            idea.check(&run.repo, root)?;
+            idea.check_run(run, root)?;
         }
         if self.review.is_none() && profile::enrolled(&run.repo)? {
             return Err("enrolled checkout requires the approved extension profile".into());

@@ -257,7 +257,13 @@ pub(super) fn acceptance(workspace: Option<&Path>, args: &[std::ffi::OsString]) 
     } else {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../apps/prototype")
     };
-    let status = Command::new("node")
+    let mut command = Command::new("node");
+    command.env_remove("FORGEGENTIC_REPAIR_CHECKOUT");
+    if args.first().is_some_and(|s| s == "repair-intake") {
+        let path = workspace.context("Use repair-intake with --workspace CHECKOUT")?;
+        command.env("FORGEGENTIC_REPAIR_CHECKOUT", path.canonicalize()?);
+    }
+    let status = command
         .arg(runtime.join("studio-acceptance-cli.mjs"))
         .arg(state)
         .arg(env!("CARGO_PKG_VERSION"))
