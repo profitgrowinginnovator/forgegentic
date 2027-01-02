@@ -1,3 +1,4 @@
+mod release_preflight;
 use crate::orchestrator::{Integration, ProcessResult, Result, git, run_process};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
@@ -222,6 +223,7 @@ pub(crate) fn freeze(tree: &Path, base: &str, scope: &[String], task: &str) -> R
         return Err("candidate produced no changes".into());
     }
     ensure_scope(&files, scope)?;
+    release_preflight::check(tree, &hash, &files)?;
     let id = commit(
         tree,
         &hash,

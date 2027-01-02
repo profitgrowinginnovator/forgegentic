@@ -700,6 +700,13 @@ fn supervise(dir: &Path, freeze: Option<(&str, u32)>) -> Result<bool> {
     if let Some(source) = task.solution.as_ref().and_then(|gate| gate.studio.as_ref()) {
         prompt.push_str(&source.brief()?);
     }
+    let brief = prompt.to_ascii_lowercase();
+    if ["release", "publish", "preflight"]
+        .iter()
+        .any(|word| brief.contains(word))
+    {
+        prompt.push_str("\nWhen implementing GitHub release automation, authenticate API checks on api.github.com with the workflow GH_TOKEN or GITHUB_TOKEN and least privilege. Never forward credentials to redirects, public asset hosts or registries. Preserve anonymous public availability checks separately. Test offline with mocked responses: in tag preflight, 200 means occupied, only a confirmed 404 means absent, and 403, 429 or server errors must stop publication with sanitized diagnostics. Never log tokens.\n");
+    }
     if let Some((_, attempt)) = freeze
         && attempt > 1
         && let Some((prefix, _)) = dir
