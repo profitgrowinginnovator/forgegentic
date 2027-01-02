@@ -104,3 +104,21 @@ test('a previous workflow-only approval surfaces a fresh version decision withou
   state.view.profileRevision = 'e'.repeat(64)
   expect((await status()).status).toBe('release-blocked')
 })
+
+test('a failed recovery lookup stays read-only and can recover on the next poll', async () => {
+  const {state,service,handoff,approve,status,waitForChecks} = await fixture()
+  await approve({...intent,mode:'workflow',workflow:'release.yml'})
+  await waitForChecks()
+  state.merge = 'merged'
+  state.view = {...state.view, status:'release-blocked', version:intent.version, tag:intent.tag,
+    workflow:'release.yml', releaseBase:'main'}
+  await service.reconcile()
+  handoff.mockRejectedValueOnce(new Error('offline'))
+  await service.reconcile()
+  expect((await status()).status).toBe('release-blocked')
+  state.view.status = 'released'
+  state.view.evidence = repository + '/releases/tag/' + intent.tag
+  await service.reconcile()
+  expect(await status()).toMatchObject({status:'released',external:true})
+  expect(handoff.mock.calls.every(([, , data]) => data.action === 'release-handoff-status')).toBe(true)
+})

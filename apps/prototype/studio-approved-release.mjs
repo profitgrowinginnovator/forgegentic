@@ -33,6 +33,12 @@ export function studioApprovedReleases(root, handoff, merges, versions, remainsA
       await rename(temporary, file(key))
     } finally { await rm(temporary, { force: true }) }
   }
+  function publicationEvidence(view) {
+    const {environments, artifactRevision, external, outcomeVerified, outcomeFailures, retrying,
+      revision, trigger, workflow, runUrl, evidence, guideUrl} = view
+    return {environments, artifactRevision, external, outcomeVerified, outcomeFailures, retrying,
+      revision, trigger, workflow, runUrl, evidence, guideUrl}
+  }
   function summary(record) {
     if (record.status === 'handoff-complete') return
     return { prUrl: record.target.pr, candidateCommit: record.target.commit, mergeBase: record.target.base,
@@ -46,7 +52,27 @@ export function studioApprovedReleases(root, handoff, merges, versions, remainsA
     try {
       const record = await read(key)
       if (record?.status === 'released') {
-        await onPublished?.(record.target, summary(record))
+        if (!record.evidence?.external) await onPublished?.(record.target, summary(record))
+        return
+      }
+      if (record?.status === 'release-blocked' && record.mergeStatus === 'merged' &&
+          record.intent.mode === 'workflow' && record.intent.version && record.revision && await remainsActive(record)) {
+        const view = await handoff(record.repository, record.target.pr, {action:'release-handoff-status'},
+          {revision:record.revision, profileKey:record.intent.profileKey, observeOnly:true})
+        if (view.revision !== record.revision || view.profileKey !== record.intent.profileKey ||
+            view.tag !== record.intent.tag || view.version !== record.intent.version ||
+            view.workflow !== record.intent.workflow || view.releaseBase !== record.target.base) return
+        if (view.status === 'released' && view.evidence === record.repository + '/releases/tag/' + record.intent.tag &&
+            await verifyBase(record, view.revision) && await remainsActive(record)) {
+          record.status = 'released'
+          record.evidence = { ...publicationEvidence(view), external:true }
+          delete record.error
+          await save(key, record)
+        } else if (view.status === 'release-blocked' && view.releaseError && record.error !== view.releaseError) {
+          record.error = view.releaseError
+          record.evidence = publicationEvidence(view)
+          await save(key, record)
+        }
         return
       }
       if (!record || terminal.has(record.status)) return
@@ -93,8 +119,7 @@ export function studioApprovedReleases(root, handoff, merges, versions, remainsA
               throw new Error('The repository release plan changed. Publication was paused.')
             } else record.status = view.status
             record.error = view.releaseError
-          record.evidence = { outcomeVerified:view.outcomeVerified, outcomeFailures:view.outcomeFailures, retrying:view.retrying, revision: view.revision, trigger: view.trigger, workflow: view.workflow,
-              runUrl: view.runUrl, evidence: view.evidence, guideUrl: view.guideUrl }
+            record.evidence = publicationEvidence(view)
           }
         }
       } catch (error) {
@@ -102,7 +127,7 @@ export function studioApprovedReleases(root, handoff, merges, versions, remainsA
         record.error = error.code ? 'GitHub could not verify the approved release. Inspect the pull request and release status.' : error.message
       }
       await save(key, record)
-      if (record.status === 'released') await onPublished?.(record.target, summary(record))
+      if (record.status === 'released' && !record.evidence?.external) await onPublished?.(record.target, summary(record))
     } finally { running.delete(key) }
   }
   async function reconcile() {
@@ -110,7 +135,7 @@ export function studioApprovedReleases(root, handoff, merges, versions, remainsA
       if (error.code !== 'ENOENT') throw error
       return []
     })
-    for (const entry of entries) if (/^[a-f0-9]{64}\.json$/.test(entry)) await advance(entry.slice(0, -5))
+    for (const entry of entries) if (/^[a-f0-9]{64}\.json$/.test(entry)) await advance(entry.slice(0, -5)).catch(() => {})
   }
   const timer = setInterval(() => void reconcile().catch(() => {}), 15000)
   timer.unref()

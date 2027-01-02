@@ -66,3 +66,6 @@ On 2026-12-25 the operator approved the Gentics master architecture v1.0 (SHA-25
 The initial Procurement Review trial has two working days, up to two implementation workers, three repair attempts per root cause, existing subscriptions only and no additional paid infrastructure. Use Fastgentic 0.5.3 for preliminary tests. Qualify 0.5.4 before integration. Solution Contract approval, prototype approval, independent verification, owner acceptance and release authorization remain separate decisions.
 
 The owner approved Procurement Review draft 1, SHA-256 `d395f0bc2b169d607cb0001032e0e6e9ce67f8f0bc36f413cb8aa8c20f46aab8`, on 2026-12-25. This covers local synthetic requests, independent review starting at 100000 GBP pence and no payments. It grants no publication authority. The [solution verification protocol](lifecycle/SOLUTION-VERIFICATION.md) covers pinned inputs and pre-build review.
+
+### 2027-01-02 · Release handoff
+The owner approved interactive preview revision 1 (SHA-256 `071c424d0489b420f5f9429e17391165871a8ca6e3b868bf5b52fd0839486c00`) before implementation. Show environment review in the plan, link to pending GitHub approval, explain blocked replacements and identify both revisions on verified recovery. Recovery observes existing publications only. GitHub approval remains separate.

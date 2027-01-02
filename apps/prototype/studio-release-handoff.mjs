@@ -1,3 +1,4 @@
+import { observeReplacement, reviewEnvironments } from './studio-release-recovery.mjs'
 import { releasePath, releaseWorkflow, releaseProfile } from './studio-github-checks.mjs'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -32,7 +33,10 @@ async function github(path, fields) {
       throw Object.assign(new Error('GitHub has rate-limited release requests.'), { status, rateLimited: true })
     }
     throw Object.assign(new Error(status === 404 ? 'GitHub resource unavailable.' :
-      'GitHub could not complete the release request. Check account permissions and refresh the release status.'), { status })
+      status === 403 ? 'GitHub denied access to the release request (403).' :
+      status === 401 ? 'GitHub authentication failed (401). Sign in again.' :
+      status ? 'GitHub rejected the release request (HTTP ' + status + ').' :
+      'Could not reach GitHub to check the release. Refresh the release status.'), { status })
   }
 }
 
@@ -221,6 +225,15 @@ export async function releaseIntent(repository, candidate, { api = github, regis
       if (next) Object.assign(plan, { mode: used ? 'patch' : profile.dispatchDefault ? 'workflow' : 'tag', version: next, tag: profile.prefix + next })
     }
   }
+  if (profile?.workflow && plan.mode !== 'merge') {
+    try {
+      const workflow = await readAt('.github/workflows/' + profile.workflow, candidate.baseCommit)
+      const names = await reviewEnvironments(workflow ?? '', request)
+      if (names.length) plan.reviewEnvironments = names
+    } catch {
+      plan.reviewUnknown = true
+    }
+  }
   return { ...plan, token: digest([repository, candidate.commit, candidate.baseCommit, plan]) }
 }
 
@@ -247,7 +260,7 @@ export async function bugOutcome(root, idea, plan, data) {
 }
 
 export function studioReleaseHandoff(root, api = github, registryExists = crateExists) {
-  async function resolve(repository, prUrl) {
+  async function resolve(repository, prUrl, observation) {
     const slug = repository.slice('https://github.com/'.length)
     if (!repoName.test(slug) || repository !== 'https://github.com/' + slug) throw new Error('A GitHub workspace is required.')
     const number = prUrl?.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)$/)
@@ -332,6 +345,15 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
       if (ref) {
         const resolved = ref.object?.type === 'tag' ? await request('commits/' + part('tags/' + tag)) : ref.object
         if (resolved?.sha !== revision) {
+          if (observation?.revision === revision && observation.profileKey === result.profileKey &&
+              versionedWorkflow && profile.registry && profile.outcomeJobs && oid.test(resolved?.sha)) {
+            try {
+              return await observeReplacement({ repository, request, result, profile, sha:resolved.sha, matchingRun, registryExists })
+            } catch (error) {
+              return { ...result, status:'release-blocked', releaseError:'The tag points to a different commit. ' +
+                (error.status || error.rateLimited ? error.message : 'Replacement evidence could not be verified.') + ' No new release was started.' }
+            }
+          }
           return profile.trigger === 'git_tag' || versionedWorkflow ? versionBump() : { ...result, status: 'ref-conflict' }
         }
         result.tagExists = true
@@ -343,6 +365,11 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
     if (!result.tagExists && (profile.trigger === 'git_tag' || versionedWorkflow) &&
         profile.registry && await registryExists(profile.registry, result.version, true)) return versionBump()
 
+    if (run?.status === 'waiting') {
+      const pending = await request('actions/runs/' + run.id + '/pending_deployments').catch(() => [])
+      const environments = (pending ?? []).filter(item => item.reviewers?.length).map(item => item.environment?.name).filter(Boolean)
+      if (environments.length) return { ...result, status:'waiting-approval', environments }
+    }
     if (profile.outcomeJobs && run?.status === 'completed') {
       const report = await request('actions/runs/' + run.id + '/jobs?filter=latest&per_page=100')
       const jobs = report.jobs ?? []
@@ -391,10 +418,10 @@ export function studioReleaseHandoff(root, api = github, registryExists = crateE
   }
 
   return async (repository, pr, data, retryApproval) => {
-    const { request, record, tagExists, ...status } = await resolve(repository, pr)
+    const { request, record, tagExists, ...status } = await resolve(repository, pr, data.action === 'release-handoff-status' ? retryApproval : undefined)
     if (data.action === 'release-handoff-status') {
       // Only the background reconciler holding the original approval may retry.
-      if (status.retryRun && retryApproval?.revision === status.revision &&
+      if (status.retryRun && !retryApproval?.observeOnly && retryApproval?.revision === status.revision &&
           retryApproval.profileKey === status.profileKey) {
         const directory = join(root, 'release-handoffs')
         await mkdir(directory, {recursive:true, mode:0o700})

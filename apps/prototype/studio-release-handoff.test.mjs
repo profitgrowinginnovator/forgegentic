@@ -105,6 +105,7 @@ async function fixture(profile) {
       return sha ? { object: { sha, type: 'commit' } } : missing()
     }
     if (endpoint.startsWith('releases/tags/')) return state.published ? { draft: false, published_at: '2026-12-20' } : missing()
+    if (endpoint === 'actions/runs/123/pending_deployments') return state.pending ?? []
     if (endpoint === 'actions/runs/123/artifacts') return { artifacts: state.artifacts ?? [] }
     throw new Error('Unexpected request: ' + endpoint)
   }
@@ -284,4 +285,19 @@ test('a failed dispatch cannot mask a registry-only collision', async () => {
   assert.equal((await intent()).tag, 'v1.2.5')
   assert.equal((await inspect()).nextVersion, '1.2.5')
   assert.deepEqual(state.mutations, [])
+})
+
+test('a pending reviewer gate links to the pinned run and clears when it resumes', async () => {
+  const {state,inspect} = await fixture({trigger:'github_workflow',workflow:'release.yml',dispatchDefault:true})
+  state.head = revision
+  state.runs = [{id:123,head_branch:'main',head_sha:revision,event:'workflow_dispatch',status:'waiting'}]
+  assert.equal((await inspect()).status,'running')
+  state.pending = [{environment:{name:'release'},reviewers:[{type:'User'}]}]
+  const plan = await inspect()
+  assert.equal(plan.status,'waiting-approval')
+  assert.deepEqual(plan.environments,['release'])
+  assert.equal(plan.runUrl,repository+'/actions/runs/123')
+  state.runs[0].status = 'in_progress'
+  assert.equal((await inspect()).status,'running')
+  assert.deepEqual(state.mutations,[])
 })

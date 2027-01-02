@@ -1,3 +1,4 @@
+import { ApprovalNotice } from './ReleaseHandoff'
 import BrowserReview from './BrowserReview'
 import ChangeRequest from './ChangeRequest'
 import { useId, useState } from 'react'
@@ -112,6 +113,7 @@ export default function CandidateReview({ candidate, busy, deployment, onFiles,e
         <p>Approve this verified commit to open a pull request and merge it after GitHub’s checks and required reviews pass.
           {candidate.releasePlan?.tag && <> This also approves release <code>{candidate.releasePlan.tag}</code>.</>}
           {candidate.releasePlan?.mode === 'workflow' && <> This also approves the <code>{candidate.releasePlan.workflow}</code> release workflow.</>}
+          <ApprovalNotice plan={candidate.releasePlan} />
         </p>}
       {decision === 'rework' && <ChangeRequest title="Rework build" action="Send feedback and rebuild" {...{existing,revision,error,busy}}
         context={attached?'Attached document · '+attached:undefined}

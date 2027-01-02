@@ -6,6 +6,8 @@ export type Handoff = {
   prUrl: string
   revision?: string
   artifactRevision?: string
+  external?: boolean
+  environments?: string[]
   localDeployment?: { status: string }
   profileRevision?: string
   token?: string
@@ -38,6 +40,7 @@ const states: Record<string, string> = {
   'release-blocked': 'Release paused',
   'approval-required': 'Release approval required',
   requested: 'Release requested',
+  'waiting-approval': 'Waiting for GitHub approval',
   'waiting-run': 'Waiting for release workflow',
   running: 'Release workflow running',
   failed: 'Release workflow failed',
@@ -78,6 +81,12 @@ export function completedHandoff(plan: Handoff | undefined, pr: string | undefin
   if (plan.status === 'workflow-succeeded' && plan.runUrl) return plan
 }
 
+export function ApprovalNotice({ plan }: { plan?: ReleaseIntent }) {
+  if (plan?.reviewUnknown) return <> Studio could not check GitHub environment rules. A separate approval may be required.</>
+  if (!plan?.reviewEnvironments?.length) return null
+  return <> GitHub also requires reviewer approval for {plan.reviewEnvironments.join(', ')}. Studio will link to the workflow when it is ready.</>
+}
+
 export default function ReleaseHandoff({ ideaId, pr, busy, request, onPlan }: {
   onPlan: (plan: Handoff) => void
   ideaId: string
@@ -106,7 +115,7 @@ export default function ReleaseHandoff({ ideaId, pr, busy, request, onPlan }: {
     void readOnMount(controller.signal)
     return () => controller.abort()
   }, [ideaId, pr])
-  const observing = ['waiting-merge', 'requested', 'waiting-run', 'running', 'waiting-artifact', 'release-preparing', 'release-verifying'].includes(plan?.status ?? '')
+  const observing = ['waiting-merge', 'requested', 'waiting-approval', 'release-blocked', 'waiting-run', 'running', 'waiting-artifact', 'release-preparing', 'release-verifying'].includes(plan?.status ?? '')
   useEffect(() => {
     if (!observing || busy) return
     const controller = new AbortController()
@@ -138,6 +147,7 @@ export default function ReleaseHandoff({ ideaId, pr, busy, request, onPlan }: {
           <p>Approve commit <code>{plan.candidateCommit}</code> for <code>{plan.mergeBase}</code>. Studio will reuse the pull request and merge after GitHub’s requirements pass.
             {plan.releasePlan?.tag && <> This also approves release <code>{plan.releasePlan.tag}</code>.</>}
             {plan.releasePlan?.mode === 'workflow' && <> This also approves the <code>{plan.releasePlan.workflow}</code> release workflow.</>}
+            <ApprovalNotice plan={plan.releasePlan} />
           </p>
           <button className="button primary" disabled={busy} onClick={async () => {
             const result = await request({ action: 'candidate-deploy-approve', ideaId, commit: plan.candidateCommit, releaseToken: plan.releasePlan?.token })
@@ -153,6 +163,10 @@ export default function ReleaseHandoff({ ideaId, pr, busy, request, onPlan }: {
       </> : <p>This repo uses versioned releases. Follow its release process to update the version before publishing.</p>)}
       {plan.status === 'release-verifying' && plan.deployApproval &&
         <p>{mergeStatuses[plan.deployApproval] ?? 'Checking the release PR.'}</p>}
+      {plan.status === 'waiting-approval' && <p>Review the {plan.environments?.join(', ')} deployment on GitHub. Studio checks for updates automatically.</p>}
+      {plan.status === 'released' && plan.external && plan.artifactRevision && <p>
+        Studio verified <code>{plan.tag}</code> from replacement commit <code>{plan.artifactRevision}</code>. No new release was started.
+      </p>}
       {plan.releaseError && <p role="alert">{plan.releaseError}</p>}
       {plan.status === 'approval-required' && (confirm ? <div className="studio-form studio-decision">
         {plan.dispatchDefault
@@ -179,7 +193,7 @@ export default function ReleaseHandoff({ ideaId, pr, busy, request, onPlan }: {
       <div className="actions">
         {plan.guideUrl && <a className="wp-link" href={plan.guideUrl} target="_blank" rel="noreferrer">Open deployment guide</a>}
         {plan.releasePr && <a className="wp-link" href={plan.releasePr} target="_blank" rel="noreferrer">Open release pull request</a>}
-        {plan.runUrl && <a className="wp-link" href={plan.runUrl} target="_blank" rel="noreferrer">Open release workflow</a>}
+        {plan.runUrl && <a className="wp-link" href={plan.runUrl} target="_blank" rel="noreferrer">{plan.status === 'waiting-approval' ? 'Review deployment on GitHub' : 'Open release workflow'}</a>}
         {plan.evidence && <a className="wp-link" href={plan.evidence} target="_blank" rel="noreferrer">Open release evidence</a>}
       </div>
     </> : <p role="status">{loadFailed ? 'Could not load repository release status.' : 'Checking repository release status…'}</p>}

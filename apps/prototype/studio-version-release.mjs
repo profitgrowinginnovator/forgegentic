@@ -196,8 +196,8 @@ export function studioVersionReleases(root, engine, handoff, remainsActive, depe
   })
 
   function releaseEvidence(view) {
-    const { outcomeVerified, outcomeFailures, revision, runUrl, evidence, trigger, workflow } = view
-    return { outcomeVerified, outcomeFailures, revision, runUrl, evidence, trigger, workflow }
+    const { outcomeVerified, outcomeFailures, revision, runUrl, evidence, trigger, workflow, artifactRevision, environments, external } = view
+    return { outcomeVerified, outcomeFailures, revision, runUrl, evidence, trigger, workflow, artifactRevision, environments, external }
   }
 
   function projection(operation) {
@@ -220,7 +220,13 @@ export function studioVersionReleases(root, engine, handoff, remainsActive, depe
       // External completion is observation only. Never dispatch from a changed head.
       if (operation.status === 'release-blocked') {
         if (!operation.target || !['commit-changed', 'merged', 'github-blocked'].includes(operation.mergeStatus)) return
-        const view = await handoff(operation.repository, operation.target.pr, { action:'release-handoff-status' })
+        const view = await handoff(operation.repository, operation.target.pr, { action:'release-handoff-status' },
+          operation.releaseRevision && {revision:operation.releaseRevision, profileKey:operation.plan.profileKey, observeOnly:true})
+        if (view.status === 'release-blocked' && view.releaseError && view.releaseError !== operation.error) {
+          operation.error = view.releaseError
+          operation.evidence = releaseEvidence(view)
+          await save(key, operation)
+        }
         if (view.status !== 'released' || view.evidence !== operation.repository + '/releases/tag/' + operation.plan.nextTag ||
             view.releaseBase !== operation.target.base || view.profileKey !== operation.plan.profileKey ||
             view.version !== operation.plan.nextVersion || view.tag !== operation.plan.nextTag ||
@@ -292,7 +298,7 @@ export function studioVersionReleases(root, engine, handoff, remainsActive, depe
           ? 'Version preparation could not complete. Review the GitHub release pull request and local repository access.' : message
       }
       await save(key, operation)
-      if (operation.status === 'released') await dependencies.onPublished?.(operation, projection(operation))
+      if (operation.status === 'released' && !operation.evidence?.external) await dependencies.onPublished?.(operation, projection(operation))
     } finally { active.delete(key) }
   }
 

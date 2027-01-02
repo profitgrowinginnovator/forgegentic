@@ -1,4 +1,6 @@
 export type ReleaseIntent = {
+  reviewEnvironments?: string[]
+  reviewUnknown?: boolean
   mode: 'merge' | 'patch' | 'tag' | 'workflow'
   token: string
   version?: string

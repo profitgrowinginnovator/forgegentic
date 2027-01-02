@@ -417,7 +417,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
           }
           async function sendHandoff(plan, approved = false) {
             plan = await bugOutcome(stateRoot, idea, plan, data)
-            const localDeployment = approved ? await localUpgrade?.consider(product.repository, idea, plan) : undefined
+            const localDeployment = approved && !plan.external ? await localUpgrade?.consider(product.repository, idea, plan) : undefined
             return send(200, { releaseHandoff: { ...plan, localDeployment } })
           }
           const submittingOutcome = data.action === 'release-handoff-external' &&
