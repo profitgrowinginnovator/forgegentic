@@ -1,3 +1,5 @@
+import { beginRefinement, finishRefinement } from './studio-refinement.mjs'
+import { audiences, productDecisions } from './studio-decisions.mjs'
 import { mergeReviews } from './studio-merge-review.mjs'
 import { approvedEntries, entryPoint, suppliedDesign, readDesign } from './studio-design.mjs'
 import { fieldsError } from './studio-verify.mjs'
@@ -27,6 +29,7 @@ import { discoveryStatus, startDiscovery, stopDiscovery, discoveryTimeout, disco
 const exec = promisify(execFile)
 const text = (value, limit) => typeof value === 'string' && value.trim() && value.length <= limit
 
+const revisions = new Map([['refine-prototype','prototype'], ['update-discovery','update'], ['restart-discovery','restart']])
 const lifecycleActions = ['fix-bug', 'archive-workspace', 'restore-workspace', 'delete-workspace', 'create-feature', 'retire-feature',
   'generate-prototype', 'test-prototype', 'decide-prototype']
 const candidateActions = ['acceptance-repair','acceptance-refresh','acceptance-owner','candidate-exception', 'candidate-pause', 'candidate-resume', 'candidate-cancel', 'candidate-start', 'candidate-refresh', 'candidate-status', 'candidate-review', 'candidate-content', 'candidate-rework', 'candidate-publish']
@@ -109,7 +112,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
       return false
     }
   }
-  async function discover(activeStore,id,allowed,localCheckout,scheduled) {
+  async function discover(activeStore,id,allowed,localCheckout,scheduled, options = {}) {
     const runId = randomUUID()
     const input = await activeStore.change(async state => {
       const idea = state.ideas.find(item => item.id === id)
@@ -119,7 +122,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
       if (idea.workType === 'bug-fix') checkBugRepository(product, idea)
       if (idea.pendingFiles) throw Error('Approve pending files before resuming discovery.')
       if (idea.lifecycle === 'stopped') throw new Error('Send this idea for rework before starting discovery.')
-      if (state.ideas.some(item => item.discovery?.status === 'running')) throw new Error('A discovery run is already active.')
+      if (state.ideas.some(item => item.discovery?.status === 'running' || item.refinement)) throw new Error('A discovery run is already active.')
       if (scheduled && (idea.discovery || idea.prototype || idea.lifecycle || scheduler.pin(idea)!==scheduled.pin ||
         !(await scheduler.read(product,idea))?.waiting)) throw Error('Scheduled idea changed.')
       if (idea.afterId) {
@@ -127,6 +130,14 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
         if (!implemented(product, prerequisite, await localUpgrade?.receipt(idea.afterId))) throw Error('Waiting for the prerequisite to be implemented.')
       }
       dequeue(product,idea.id)
+      if (options.operation) {
+        return {idea:beginRefinement(idea, options, runId), product, operation:options.operation}
+      }
+      if (options.level !== undefined) {
+        if (typeof options.level !== 'string' || !Object.hasOwn(audiences,options.level)) throw Error('Unknown discovery detail.')
+        idea.discoveryLevel = options.level
+      }
+      if (idea.discovery?.status === 'passed') throw Error('Use Update discovery or Restart discovery to revise completed work.')
       const input = { ...idea }
       if (idea.prototype) {
         idea.prototypeHistory ??= []
@@ -156,6 +167,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
     } catch (error) {
       await activeStore.change(state => {
         const idea = state.ideas.find(item => item.id === id)
+        if (idea?.refinement?.runId === runId) finishRefinement(idea,{runId,status:'failed',error:'Could not start the revision.'})
         if (idea?.discovery?.runId === runId) idea.discovery = { ...idea.discovery, status: 'failed', error: files && !(error instanceof RangeError) ? 'Forgegentic could not start discovery.' : error.message }
       })
     }
@@ -167,7 +179,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
     const idea=state.ideas.find(t=>t.id===entry.ideaId&&t.productId===entry.productId)
     if (!product || !idea || idea.lifecycle || !await scheduler.read(product,idea)) return
     if(entry.weekly) return scheduler.check(product,idea,true)
-    if (idea.discovery || idea.prototype || idea.pendingFiles || state.ideas.some(t=>t.discovery?.status==='running')) return
+    if (idea.discovery || idea.prototype || idea.pendingFiles || state.ideas.some(t=>t.discovery?.status==='running'||t.refinement)) return
     const dependency=state.ideas.find(t=>t.productId===product.id&&t.id===idea.afterId)
     if(!implemented(product,dependency,await localUpgrade?.receipt(idea.afterId))) return
     const binding=state.bindings?.find(b=>b.repository===product.repository)
@@ -211,6 +223,18 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
     }
     for (const idea of state.ideas) {
       if (!state.products.some(product => product.id === idea.productId && !product.archivedAt)) continue
+      if (idea.refinement) {
+        const job = idea.refinement
+        if (!await ownDiscovery(state,idea,job.runId)) continue
+        const current = await discoveryStatus(stateRoot,job,job.operation === 'prototype' || wantsPreview({...idea,reason:job.reason}))
+        if (current.status !== 'running') await (await scope(state,idea.productId)).change(async data => {
+          const saved = data.ideas.find(item => item.id === idea.id)
+          if (saved?.refinement?.runId !== job.runId) return
+          finishRefinement(saved,current)
+          await initialPlan(data,saved)
+        })
+        continue
+      }
       const discovery = idea.discovery
       const recover = discovery?.status === 'failed' && [fieldsError,discoveryTimeout,discoveryFailure].includes(discovery.error) &&
         !idea.prototype && !idea.pendingFiles && !idea.cancellation && idea.lifecycle !== 'stopped'
@@ -223,6 +247,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
           if (saved?.discovery?.runId !== current.runId || saved.discovery.status !== discovery.status) return
           if (recover && (saved.discovery.error !== discovery.error || saved.pendingFiles || saved.prototype ||
               saved.cancellation || saved.lifecycle === 'stopped' || saved.productId !== idea.productId)) return
+          if (current.status === 'passed') current.result = productDecisions(current.result, saved.discoveryLevel ?? 'owner', guidance(saved).rounds)
           saved.discovery = current
           await initialPlan(data, saved)
         })
@@ -351,10 +376,10 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
         }
         if (answering && data?.action !== 'answer') return send(400, {})
         if (uploading && !['submit-idea','rework','decide-release'].includes(data?.action)) return send(400, {})
-        if (!data || !['plan-idea','source-check','connect-account', 'github-workspace', 'register', 'submit-idea', 'discover', 'answer', 'stop', 'rework', 'approve-files', ...candidateActions, ...verifierActions, ...lifecycleActions, ...releaseActions, ...releaseHandoffActions, 'release-handoff-version-approve', 'candidate-deploy-approve'].includes(data.action)) {
+        if (!data || !['plan-idea','source-check','connect-account', 'github-workspace', 'register', 'submit-idea', 'discover', ...revisions.keys(), 'answer', 'stop', 'rework', 'approve-files', ...candidateActions, ...verifierActions, ...lifecycleActions, ...releaseActions, ...releaseHandoffActions, 'release-handoff-version-approve', 'candidate-deploy-approve'].includes(data.action)) {
           return send(400, { error: 'Unknown studio action.' })
         }
-        if (hosted && ['discover', 'stop', 'rework','approve-files'].includes(data.action)) {
+        if (hosted && ['discover', ...revisions.keys(), 'stop', 'rework','approve-files'].includes(data.action)) {
           return send(403, { error: 'Run or manage local discovery from the development Studio.' })
         }
         if (data.action === 'connect-account') {
@@ -490,6 +515,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
         if (lifecycleActions.includes(data.action)) {
           const approved = await activeStore.change(async state => {
             const target = state.ideas.find(item => item.id === data.ideaId)
+            if (target?.refinement) throw Error('Wait for the current revision before continuing.')
             if (data.action === 'fix-bug') {
               const product = workspace(state, target?.productId)
               if (!managed || !candidates || !bound(product) || product.id !== productId)
@@ -586,7 +612,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
             const product = workspace(state, data.productId)
             if (!allowed.includes(product.repository)) throw new Error('Unknown managed product.')
             if (data.featureId && !product.features?.some(feature => feature.id === data.featureId && !feature.retiredAt)) throw new Error('Choose an active feature in this workspace.')
-            state.ideas.push({ ...planningFields(state,data), featureId: data.featureId || undefined, ...draft, productId: data.productId, title: data.title.trim(),
+            state.ideas.push({ ...planningFields(state,data), discoveryLevel:typeof data.discoveryLevel === 'string' && Object.hasOwn(audiences,data.discoveryLevel) ? data.discoveryLevel : 'owner', featureId: data.featureId || undefined, ...draft, productId: data.productId, title: data.title.trim(),
               description: data.description.trim(), createdAt: new Date().toISOString() })
           })
           if(data.schedule){
@@ -618,9 +644,9 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
             delete idea.discovery
             delete idea.answers
           })
-        } else if (data.action === 'discover') {
+        } else if (data.action === 'discover' || revisions.has(data.action)) {
           await load()
-          await discover(activeStore, data.ideaId, allowed, localCheckout)
+          await discover(activeStore, data.ideaId, allowed, localCheckout, undefined, {...data, operation:revisions.get(data.action)})
         } else if (data.action === 'stop' || data.action === 'rework') {
           if (!text(data.reason, 500)) return send(400, { error: 'Describe why the idea needs to change.' })
           if (data.action === 'rework' && !text(data.description, 4000)) return send(400, { error: 'Enter a revised brief.' })
@@ -643,6 +669,11 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
             const idea = state.ideas.find(item => item.id === data.ideaId)
             if (!idea) throw new Error('Unknown managed idea.')
             dequeue(workspace(state, idea.productId),idea.id)
+            if (idea.refinement) {
+              if (data.action !== 'stop') throw Error('Wait for the current revision before reworking this idea.')
+              idea.cancellation = idea.refinement.runId
+              delete idea.refinement
+            }
             if(data.digest && idea.prototype?.digest!==data.digest) throw Error('Refresh the current revision.')
             if (draft) {
               if (idea.pendingFiles || JSON.stringify(idea.sources) !== JSON.stringify(draft.sources)) throw Error('Review current files first.')
@@ -677,6 +708,7 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
           await activeStore.change(async state => {
             const idea = state.ideas.find(item => item.id === data.ideaId)
             workspace(state, idea?.productId)
+            if (idea?.refinement) throw Error('Wait for the current revision before answering.')
             const questions = idea?.discovery?.result?.questions
             if (idea.lifecycle === 'stopped' || idea.discovery?.status !== 'passed' ||
                 idea.discovery.runId !== data.runId || !questions) throw Error('Reopen the current discovery run.')
@@ -710,8 +742,8 @@ export function studioBridge({ repositories, stateRoot, engine, localUpgrade, up
     for (const idea of state.ideas) {
       const product = state.products.find(p => p.id === idea.productId)
       if (verifyFiles) await verifyStudioFiles(stateRoot, idea, product)
-      if (idea.discovery?.status === 'running') {
-        const independent = await readFile(join(stateRoot, 'discovery', idea.discovery.runId, 'independent-job'), 'utf8').catch(() => '')
+      if (idea.refinement || idea.discovery?.status === 'running') {
+        const independent = await readFile(join(stateRoot, 'discovery', (idea.refinement ?? idea.discovery).runId, 'independent-job'), 'utf8').catch(() => '')
         const list = independent === '1' ? continuing : jobs
         list.push('Discovery · ' + idea.title)
       }

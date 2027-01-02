@@ -99,7 +99,7 @@ export function lifecycleMutation(state, data) {
   if (['archive-workspace', 'restore-workspace', 'delete-workspace'].includes(data.action)) {
     const product = workspace(state, data.productId, true)
     if (data.action === 'archive-workspace') {
-      if (state.ideas.some(idea => idea.productId === product.id && (idea.discovery?.status === 'running' || idea.cancellation))
+      if (state.ideas.some(idea => idea.productId === product.id && (idea.discovery?.status === 'running' || idea.refinement || idea.cancellation))
         || product.environment?.operation || product.test?.status === 'starting') throw new Error('Wait for active work or stop it before archiving.')
       product.archivedAt ??= stamp()
     } else if (data.action === 'restore-workspace') {

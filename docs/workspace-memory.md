@@ -69,3 +69,6 @@ The owner approved Procurement Review draft 1, SHA-256 `d395f0bc2b169d607cb00010
 
 ### 2027-01-02 · Release handoff
 The owner approved interactive preview revision 1 (SHA-256 `071c424d0489b420f5f9429e17391165871a8ca6e3b868bf5b52fd0839486c00`) before implementation. Show environment review in the plan, link to pending GitHub approval, explain blocked replacements and identify both revisions on verified recovery. Recovery observes existing publications only. GitHub approval remains separate.
+
+### 2027-01-02 · Discovery and prototype refinement
+The owner approved interactive preview revision 1 (SHA-256 `d4407e38e0bced29dd87aedf18329f504bd36411183c6c275f896e4252e24435`) before implementation. Default to product decisions, keep engineering blockers separate and support zero questions. Prototype-only feedback preserves discovery. Updating requirements and full reassessment are separate actions.

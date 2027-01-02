@@ -6,6 +6,7 @@ export default function ChangeRequest({
   title,
   revision,
   existing = [],
+  allowFiles = true,
   brief,
   context,
   busy,
@@ -17,6 +18,7 @@ export default function ChangeRequest({
   title: string
   revision?: number
   existing?: string[]
+  allowFiles?: boolean
   brief?: string
   context?: string
   busy: boolean
@@ -114,7 +116,7 @@ export default function ChangeRequest({
                 <p>{existing.join(', ')}</p>
               </details>
             )}
-            <FilePicker files={files} setFiles={attach} busy={locked} />
+            {allowFiles && <FilePicker files={files} setFiles={attach} busy={locked} />}
             {!!files.length && (
               <p>
                 Matching names propose replacements. Review the new sources before discovery and prototype
@@ -128,7 +130,7 @@ export default function ChangeRequest({
             )}
           </div>
           <div className="dialog-foot">
-            <small>{!note.trim() && !files.length ? 'Add a note or files to continue.' : ''}</small>
+            <small>{!note.trim() && !files.length ? (allowFiles ? 'Add a note or files to continue.' : 'Describe the change to continue.') : ''}</small>
             <button type="button" disabled={locked} className="wp-link" onClick={close}>
               Cancel
             </button>

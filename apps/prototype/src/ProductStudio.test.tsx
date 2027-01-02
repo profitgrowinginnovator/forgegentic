@@ -200,5 +200,5 @@ it('starts discovery for a regular idea even when the repository supplies a repa
   expect(screen.queryByRole('button',{name:'Fix bug'})).toBeNull()
   expect(button.classList.contains('primary')).toBe(true)
   fireEvent.click(button)
-  expect(requests).toEqual([{action:'discover',ideaId:idea.id}])
+  expect(requests).toEqual([{action:'discover',ideaId:idea.id,level:'owner'}])
 })

@@ -53,16 +53,28 @@ export default function DiscoveryForm({ idea, questions, disabled, submit }: Pro
       const optional = i === questions.length
       const size = bytes(values[i])
       const limit = optional ? limits.instructions : limits.answer
-      return <label key={i}>{label}
+      const suggestion = idea.discovery?.result?.suggestions?.[i]
+      const setAnswer = (text:string) => save(values.map((v,j) => i === j ? text : v))
+      return <div key={i} className="discovery-decision">
+        {suggestion && <fieldset disabled={disabled || submitted}>
+          <legend>{label}</legend>
+          {suggestion.options.map((option,index) => <label className="discovery-choice" key={option}>
+            <input type="radio" name={'choice-'+i} checked={values[i]===option} onChange={()=>setAnswer(option)}/>
+            <span>{option}{index === 0 && <strong> · Recommended</strong>}</span>
+          </label>)}
+          <small>{suggestion.why}</small>
+        </fieldset>}
+        <label>{suggestion ? 'Your answer · choose above or write your own' : label}
         {optional && <small>Add guidance, constraints, corrections or priorities that apply to this discovery submission.</small>}
-        <textarea aria-label={label} required={!optional} rows={6} disabled={disabled} readOnly={submitted}
-          value={values[i]} onChange={e => save(values.map((v,j) => i === j ? e.target.value : v))}/>
+        <textarea aria-label={label} required={!optional} rows={suggestion ? 2 : 6} disabled={disabled} readOnly={submitted}
+          value={values[i]} onChange={e => setAnswer(e.target.value)}/>
         <small>{size} / {limit} bytes{size > limit && ' · Shorten this field before submitting.'}</small>
-      </label>
+        </label>
+      </div>
     })}
     <small>{total} / {limits.total} bytes combined</small>
     {(error || warning) && <p role="alert">{error} {warning}</p>}
-    {!submitted && <button className="button primary" disabled={disabled}>Refine Discovery</button>}
+    {!submitted && <button className="button primary" disabled={disabled}>Continue to prototype</button>}
     {!submitted && draft && <button type="button" disabled={disabled} onClick={() => save(null)}>Discard draft</button>}
   </form>
 }

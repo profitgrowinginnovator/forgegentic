@@ -39,7 +39,7 @@ try {
     }
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
     await page.reload()
-    await page.getByText('Refine Discovery',{exact:true}).click()
+    await page.getByText('Continue to prototype',{exact:true}).click()
     await page.getByText(/Could not confirm submission/).waitFor()
     assert.equal(posts.length,1)
     assert.deepEqual([...posts[0].answers,posts[0].additionalInstructions], texts.map(t=>t+' edited'))

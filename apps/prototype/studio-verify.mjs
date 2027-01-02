@@ -1,3 +1,4 @@
+import { checkDecisions } from './studio-decisions.mjs'
 import { checkDocument } from './studio-design.mjs'
 import { checkScreens, discoveryBytes, maxItems } from './studio-screen-model.mjs'
 import { execFile } from 'node:child_process'
@@ -24,17 +25,18 @@ export function validateDiscovery(result, preview = false, requireWrapper = fals
         Object.keys(prototype).length !== 1) invalid('fields', fieldsError)
     result = { ...rest, screens: prototype.screens }
   } else if (requireWrapper) invalid('fields', fieldsError)
-  if (!result || Object.keys(result).filter(key => key !== 'screens' && key !== 'designHtml' && key !== 'journey').sort().join() !== fields.join())
+  if (!result || Object.keys(result).filter(key => key !== 'screens' && key !== 'designHtml' && key !== 'journey' && key !== 'suggestions' && key !== 'blockers').sort().join() !== fields.join())
     invalid('fields', fieldsError)
   for (const field of fields) {
     const entries = result[field]
-    if (!Array.isArray(entries) || (!entries.length && field !== 'assumptions'))
+    if (!Array.isArray(entries) || (!entries.length && field !== 'assumptions' && field !== 'questions'))
       invalid(field, 'Missing discovery list or required entries in ' + field + '.')
     if (entries.length > maxItems)
       invalid(field + '-limit', 'Discovery returned ' + entries.length + ' ' + field + '. The limit is ' + maxItems + '.')
     if (entries.some(value => typeof value !== 'string' || !value.trim() || value.length > 500))
       invalid(field + '-text', 'Each entry in ' + field + ' needs 1–500 characters.')
   }
+  checkDecisions(result)
   if (result.journey !== undefined && (!Array.isArray(result.journey) || !result.journey.length || result.journey.length > 20 ||
     result.journey.some(step => !step || Object.keys(step).sort().join() !== 'action,expect' ||
       ![step.action,step.expect].every(text => typeof text === 'string' && text.trim() && text.length <= 120))))
@@ -53,7 +55,7 @@ export function validateDiscovery(result, preview = false, requireWrapper = fals
 }
 
 export async function inspectDiscovery(root, name, preview = false, requireWrapper = false) {
-  if (name !== 'forgegentic-discovery.json') throw new Error('Unexpected output path')
+  if (!['forgegentic-discovery.json','forgegentic-prototype.json'].includes(name)) throw new Error('Unexpected output path')
   const { stdout } = await exec('git', [
     '--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain=v1', '--untracked-files=all', '-z',
   ], { cwd: root, maxBuffer: 8192, timeout: 3000 })
@@ -67,6 +69,12 @@ export async function inspectDiscovery(root, name, preview = false, requireWrapp
     const { bytesRead } = await file.read(bytes, 0, bytes.length, 0)
     if (bytesRead > discoveryBytes) throw new Error('Discovery output exceeds its size limit')
     const result = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, bytesRead)))
+    if (name === 'forgegentic-prototype.json') {
+      if (!result?.designHtml || !result.journey || Object.keys(result).some(k => !['designHtml','journey','screens'].includes(k)))
+        invalid('design','A revision needs an interactive design and a journey only.')
+      validateDiscovery({...result, requirements:['unchanged'], acceptance:['unchanged'], questions:[], assumptions:[]},true)
+      return result
+    }
     return validateDiscovery(result, preview, requireWrapper)
   } finally {
     await file.close()

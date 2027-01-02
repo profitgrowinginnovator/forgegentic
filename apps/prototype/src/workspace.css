@@ -206,3 +206,22 @@
 .extension-content summary { cursor: pointer; font-weight: 600; font-size: 14px; color: #225841; }
 .extension-content details[open] > summary { margin-bottom: 10px; }
 .extension-content input[type=file] { display: block; margin: 6px 0 12px; max-width: 100%; }
+
+.discovery-decision fieldset {
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid currentColor;
+  border-radius: .7rem;
+  margin: 0 0 .7rem;
+}
+.discovery-decision legend { font-weight: 600; padding: 0 .35rem; overflow-wrap: anywhere; }
+.discovery-decision .discovery-choice {
+  display: flex;
+  align-items: baseline;
+  gap: .65rem;
+  margin-bottom: .65rem;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.discovery-decision .discovery-choice input { width: auto; flex: none; min-height: 0; }
+.discovery-decision textarea { width: 100%; }
