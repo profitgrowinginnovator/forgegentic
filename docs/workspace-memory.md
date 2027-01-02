@@ -72,3 +72,6 @@ The owner approved interactive preview revision 1 (SHA-256 `071c424d0489b420f5f9
 
 ### 2027-01-02 · Discovery and prototype refinement
 The owner approved interactive preview revision 1 (SHA-256 `d4407e38e0bced29dd87aedf18329f504bd36411183c6c275f896e4252e24435`) before implementation. Default to product decisions, keep engineering blockers separate and support zero questions. Prototype-only feedback preserves discovery. Updating requirements and full reassessment are separate actions.
+
+### 2027-01-02 · Offline reviewer verification
+R4 candidate 51824ecf replayed in isolated Docker with a temporary test reviewer and an uncommitted fixture harness. Both 390px and 1440px accepted the signed recommendation. Both failed the next mission creation assertion because the saved application always denies dispatch. Rebuild the candidate with the fixture harness and implement authorized dispatch. No live approval or mission was created.

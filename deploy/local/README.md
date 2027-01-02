@@ -141,3 +141,11 @@ The check starts no model turn and leaves Codex configuration files unchanged. I
 If GitHub cannot confirm the release plan, Studio keeps the verified changes, project documents and verification results available for review. Deployment stays disabled. Refresh the review when GitHub access recovers to fetch the plan for the same candidate. A release lookup failure alone does not require a rebuild.
 
 Studio still checks repository access and the workspace history branch on each read. It reuses the in-memory history document only when GitHub confirms the same branch ID and commit. If the workspace itself is unavailable, retry after access returns. Writes always fetch the remote document and check the expected branch head.
+
+### Signed decisions in offline browser checks
+
+For a journey that needs an independent signed file, track `forgegentic.verify/reviewer.json` in the candidate. For example, `{"4":"Signed decision"}` selects the visible file input labelled “Signed decision” before the fourth approved action. Steps start at one. Omit the file for ordinary click journeys.
+
+Start a disposable test reviewer from `forgegentic.verify/ux.sh` in each isolated viewport. Register its fresh public key in the test workspace using the application's trust mechanism. Once the test proposal exists, sign that exact proposal and action using the application protocol and atomically rename the 64-byte binary signature to `/work/review-4.sig`. The browser waits up to five seconds for the file. It uploads the bytes through the form and checks the original expected outcome. No real reviewer credentials or production approvals belong in this environment.
+
+Test absent, invalid and valid decisions separately. A denial test alone cannot establish a successful handoff. Use **Fix and rebuild** for an unmet journey expectation. Retrying an unchanged snapshot cannot add a missing fixture or implement a missing operation.

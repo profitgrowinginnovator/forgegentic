@@ -78,6 +78,7 @@ async function review(browser,width,height) {
     if(view.observed.overflow>2) throw Error('Eliminate horizontal page scrolling ('+view.observed.overflow+'px).')
     if(!view.observed.actions.length) throw Error('No visible starting action. Provide a clear first step.')
     const expected = journey.length ? journey : [{action:view.expected.actions.find(text=>/try demo|start demo|get started/i.test(text)) || view.expected.actions[0]}]
+    const fixtures = JSON.parse(fixture('forgegentic.verify/reviewer.json',4096) ?? '{}')
     for(const step of expected) {
       if(!step.action) throw Error('The reference has no identifiable first action.')
       const before = await app.locator('body').innerText()
@@ -93,9 +94,12 @@ async function review(browser,width,height) {
         throw Error('Could not focus “'+step.action+'” on “'+heading+'”. Visible actions: '+(screen.actions.slice(0,6).join(', ') || 'none'))
       }
       if(!await action.evaluate(el=>document.activeElement===el)) report.findings.push(width+'px: make '+step.action+' keyboard focusable.')
+      await signedDecision(app, step, view.steps.length+1, fixtures)
       await action.click({timeout:4000})
       view.steps.push(step)
-      if(step.expect) await app.getByText(step.expect,{exact:false}).filter({visible:true}).first().waitFor().catch(()=>{
+      if(step.expect) await app.getByText(step.expect,{exact:false}).filter({visible:true}).first().waitFor().catch(async ()=>{
+        if (await app.locator('input[type=file]:visible').count())
+          throw Error('After “'+step.action+'”, expected “'+step.expect+'”. Check the required upload and offline reviewer fixture at step '+view.steps.length+'.')
         throw Error('After “'+step.action+'”, expected to see “'+step.expect+'”.')
       })
       await app.waitForTimeout(250)

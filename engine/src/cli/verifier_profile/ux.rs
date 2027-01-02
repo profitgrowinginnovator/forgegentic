@@ -77,7 +77,12 @@ fn run_view(
     spec: &[u8],
     width: u32,
 ) -> Result<(bool, serde_json::Value)> {
-    let runner = include_bytes!("ux.cjs");
+    let runner = concat!(
+        include_str!("review-fixture.cjs"),
+        "\n",
+        include_str!("ux.cjs")
+    )
+    .as_bytes();
     let mut input = tempfile::tempfile()?;
     input.write_all(runner)?;
     input.write_all(spec)?;
